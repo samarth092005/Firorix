@@ -125,11 +125,12 @@ export const ModernizationDecisionPanel: React.FC<ModernizationDecisionPanelProp
     'F-53': 'SAP_S4FIN_BC_AP_PAYMENTS_PC'
   };
 
+  const cleanRole = (r?: string | null) => (r && !/dummy\s*role/i.test(r) ? r : null);
   const resolvedRole =
-    roleValidation?.[0]?.roleName ||
-    selectedCandidate?.businessRoles?.[0] ||
-    assessment.matchingFioriApp?.businessRoles?.[0] ||
-    assessment.applicationRequirements?.relevantBusinessRole ||
+    cleanRole(roleValidation?.[0]?.roleName) ||
+    cleanRole(selectedCandidate?.businessRoles?.[0]) ||
+    cleanRole(assessment.matchingFioriApp?.businessRoles?.[0]) ||
+    cleanRole(assessment.applicationRequirements?.relevantBusinessRole) ||
     knownRoleFallback[tcodeUpper] ||
     'Pending Basis Check (Not resolved from SAP S21)';
 

@@ -48,9 +48,11 @@ export const RequirementsDesigner: React.FC<RequirementsDesignerProps> = ({
   onProjectUpdated,
   onNavigateView
 }) => {
-  const [requirements, setRequirements] = useState<GenerationRequirement[]>([]);
+  const [requirements, setRequirements] = useState<GenerationRequirement[]>(project.requirementsSpec?.items || []);
   const [summary, setSummary] = useState<RequirementsSummary | null>(null);
-  const [selectedReqId, setSelectedReqId] = useState<string | null>(null);
+  const [selectedReqId, setSelectedReqId] = useState<string | null>(
+    project.requirementsSpec?.items?.[0]?.requirementId || null
+  );
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
@@ -354,15 +356,18 @@ export const RequirementsDesigner: React.FC<RequirementsDesignerProps> = ({
               alignItems: 'center',
               gap: '6px',
               padding: '9px 16px',
-              background: summary?.allConfirmedOrResolved
-                ? 'linear-gradient(180deg, #1A75FF 0%, #005CE6 100%)'
-                : '#0F172A',
-              color: '#FFFFFF',
+              background: isLoading
+                ? '#CBD5E1'
+                : summary?.allConfirmedOrResolved
+                  ? 'linear-gradient(180deg, #1A75FF 0%, #005CE6 100%)'
+                  : '#0F172A',
+              color: isLoading ? '#475569' : '#FFFFFF',
               border: 'none',
               borderRadius: '8px',
               fontSize: '13px',
               fontWeight: 600,
-              cursor: isLoading ? 'wait' : 'pointer'
+              cursor: isLoading ? 'not-allowed' : 'pointer',
+              opacity: isLoading ? 0.75 : 1
             }}
           >
             <span>Next: CDS Model</span> <ArrowRight size={14} />
@@ -437,9 +442,14 @@ export const RequirementsDesigner: React.FC<RequirementsDesignerProps> = ({
               <h3 style={{ margin: '0 0 6px', fontSize: '16px', fontWeight: 700, color: '#0F172A' }}>
                 1. Functional &amp; Business Requirements
               </h3>
-              <p style={{ margin: 0, fontSize: '13px', color: '#64748B', lineHeight: 1.5 }}>
+              <p style={{ margin: '0 0 10px', fontSize: '13px', color: '#64748B', lineHeight: 1.5 }}>
                 {requirements.length} requirement(s) · {requirements.filter((r) => r.status === 'CONFIRMED').length} confirmed. Review rules, actions, and validations.
               </p>
+              <ul style={{ margin: 0, paddingLeft: '16px', fontSize: '12.5px', color: '#475569', lineHeight: 1.6 }}>
+                <li>Validations, determinations &amp; custom RAP actions</li>
+                <li>Import or sync discovery gaps from SAP T-Code analysis</li>
+                <li>Confirm all scope items to unlock CDS data modeling</li>
+              </ul>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', fontWeight: 600, color: '#0066FF' }}>
               <Maximize2 size={14} />
@@ -482,9 +492,26 @@ export const RequirementsDesigner: React.FC<RequirementsDesignerProps> = ({
               <h3 style={{ margin: '0 0 6px', fontSize: '16px', fontWeight: 700, color: '#0F172A' }}>
                 2. UI &amp; Screen Design Requirements
               </h3>
-              <p style={{ margin: 0, fontSize: '13px', color: '#64748B', lineHeight: 1.5 }}>
-                Floorplan: <strong>{project.requirementsSpec?.uiPreferences?.floorplan || 'LIST_REPORT_OBJECT_PAGE'}</strong>. Pick wireframe layout, badges, and bulk actions.
+              <p style={{ margin: '0 0 10px', fontSize: '13px', color: '#64748B', lineHeight: 1.5 }}>
+                Floorplan:{' '}
+                <strong>
+                  {({
+                    LIST_REPORT_OBJECT_PAGE: 'List Report & Object Page',
+                    WORKLIST: 'Worklist',
+                    ANALYTICAL_LIST_PAGE: 'Analytical List Page',
+                    OVERVIEW_PAGE: 'Overview Cockpit',
+                    FREESTYLE_WIZARD: 'Step-by-Step Guided Wizard'
+                  } as Record<string, string>)[project.requirementsSpec?.uiPreferences?.floorplan || 'LIST_REPORT_OBJECT_PAGE'] ||
+                    project.requirementsSpec?.uiPreferences?.floorplan ||
+                    'List Report & Object Page'}
+                </strong>
+                .
               </p>
+              <ul style={{ margin: 0, paddingLeft: '16px', fontSize: '12.5px', color: '#475569', lineHeight: 1.6 }}>
+                <li>Interactive wireframe layout &amp; section ordering</li>
+                <li>KPI badges, status highlights &amp; bulk table actions</li>
+                <li>Live custom action triggers mapped to RAP backend</li>
+              </ul>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', fontWeight: 600, color: '#0066FF' }}>
               <Maximize2 size={14} />

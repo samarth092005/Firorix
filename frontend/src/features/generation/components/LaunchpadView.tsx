@@ -5,10 +5,12 @@ import {
   CheckCircle2,
   Circle,
   Cpu,
+  Database,
   FileText,
   Layers,
   PackageCheck,
-  PlayCircle
+  PlayCircle,
+  Wrench
 } from 'lucide-react';
 import { GenerationProject, StudioInternalView } from '../types';
 
@@ -54,29 +56,43 @@ export const LaunchpadView: React.FC<LaunchpadViewProps> = ({
   const steps = [
     {
       num: '01',
-      title: 'Scope & Model',
-      desc: 'Business + UI requirements & CDS entity relations',
+      title: 'Requirements',
+      desc: 'Confirm functional scope & Fiori UI floorplan',
       icon: FileText,
-      done: stage1Done
+      done: reqDone
     },
     {
       num: '02',
-      title: 'Architecture & 13-Gate Review',
-      desc: 'SAP naming conventions & readiness gates',
+      title: 'CDS Model',
+      desc: 'Root/child CDS entities, keys & data types',
+      icon: Database,
+      done: modelDone
+    },
+    {
+      num: '03',
+      title: 'Architecture & Gates',
+      desc: 'Clean Core RAP naming & 13-Gate readiness',
       icon: Cpu,
       done: stage2Done
     },
     {
-      num: '03',
-      title: 'Build & Live Sandbox',
-      desc: 'Generate ABAP/Fiori & refine with Diff Copilot',
-      icon: PlayCircle,
+      num: '04',
+      title: 'Build',
+      desc: 'Generate ABAP RAP & Fiori UI5 artifacts',
+      icon: Wrench,
       done: stage3Done
     },
     {
-      num: '04',
-      title: 'Export Customer ZIP',
-      desc: 'Download standalone app (<5s local run)',
+      num: '05',
+      title: 'Live Preview',
+      desc: 'Interactive Fiori Sandbox & Diff Copilot',
+      icon: PlayCircle,
+      done: lifecycle === 'VALIDATION_COMPLETED' || lifecycle === 'EXPORTED'
+    },
+    {
+      num: '06',
+      title: 'Export & Connect',
+      desc: '1-click local ZIP & SAP/CF Runbook',
       icon: PackageCheck,
       done: stage4Done
     }
@@ -188,20 +204,20 @@ export const LaunchpadView: React.FC<LaunchpadViewProps> = ({
             }}
           >
             <BookOpen size={15} color="#0066FF" />
-            <span>4-Step Guide</span>
+            <span>6-Step Guide</span>
           </button>
         </div>
 
-        {/* 4-Step Visual Roadmap (Display-Only Status) */}
+        {/* 6-Step Visual Roadmap (Display-Only Status) */}
         <div style={{ padding: '24px 28px' }}>
           <div style={{ fontSize: '11.5px', fontWeight: 700, color: '#64748B', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: '12px' }}>
-            Modernization Pipeline (4 Steps)
+            Modernization Pipeline (6 Steps)
           </div>
 
           <div
             style={{
               display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(185px, 1fr))',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
               gap: '12px'
             }}
           >

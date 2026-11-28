@@ -8,6 +8,7 @@
 
 import { createAbapArtifact, ABAP_ARTIFACT_TYPES } from './abapArtifactContract.js';
 import { RAP_PROFILES } from '../architecture/architectureContract.js';
+import { formatCdsViewName } from './cdsViewEntityGenerator.js';
 
 function toAbapMethodName(prefix, title) {
   let clean = (title || 'Action')
@@ -27,8 +28,8 @@ export function generateBehaviorImplementationClass(project, architecture) {
   if (!rootEntity) return artifacts;
 
   const prefix = (rootEntity.name || 'CUSTOM').replace(/[^a-zA-Z0-9_]/g, '');
-  const rootInterfaceName = `ZI_${prefix}`;
-  const className = `BP_I_${prefix}`.toUpperCase();
+  const rootInterfaceName = formatCdsViewName('ZI_', prefix);
+  const className = formatCdsViewName('ZBP_I_', prefix).toUpperCase();
 
   const confirmedValidations = requirements.filter((r) => r.status === 'CONFIRMED' && r.category === 'VALIDATION');
   const confirmedDeterminations = requirements.filter((r) => r.status === 'CONFIRMED' && r.category === 'DETERMINATION');

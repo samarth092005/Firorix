@@ -42,16 +42,18 @@ export const BuildWorkspaceView: React.FC<BuildWorkspaceViewProps> = ({
     : [];
   const abapCount = artifacts.filter(
     (a) =>
-      !String(a.filePath || '').startsWith('webapp/') &&
-      a.filePath !== 'package.json' &&
-      a.filePath !== 'mockserver.js' &&
-      a.filePath !== 'start.js' &&
-      a.filePath !== 'manifest.yml' &&
-      a.filePath !== 'RUNBOOK.md' &&
-      a.filePath !== 'LOCAL_SETUP.md'
+      a.language === 'ABAP' ||
+      String(a.artifactType || '').startsWith('RAP_') ||
+      String(a.artifactType || '').startsWith('CDS_') ||
+      a.artifactType === 'DDL_SOURCE' ||
+      a.objectName === 'README_ABAP'
   ).length;
   const fioriCount = artifacts.filter(
-    (a) => String(a.filePath || '').startsWith('webapp/') || a.filePath === 'package.json'
+    (a) =>
+      String(a.filePath || '').startsWith('webapp/') ||
+      String(a.filePath || '').includes('ui5.yaml') ||
+      a.objectName === 'README_FIORI' ||
+      a.filePath === 'package.json'
   ).length;
 
   if (activeCard === 'abap') {
@@ -294,9 +296,14 @@ export const BuildWorkspaceView: React.FC<BuildWorkspaceViewProps> = ({
             <h3 style={{ margin: '0 0 6px', fontSize: '16px', fontWeight: 700, color: '#0F172A' }}>
               1. ABAP RAP Core
             </h3>
-            <p style={{ margin: 0, fontSize: '13px', color: '#64748B', lineHeight: 1.5 }}>
+            <p style={{ margin: '0 0 10px', fontSize: '13px', color: '#64748B', lineHeight: 1.5 }}>
               Synthesize Clean Core CDS View Entities, Behavior Definition (BDEF), Behavior Pool, and OData V4 Service Binding.
             </p>
+            <ul style={{ margin: 0, paddingLeft: '16px', fontSize: '12.5px', color: '#475569', lineHeight: 1.6 }}>
+              <li>Persistence DDIC Tables &amp; Draft Tables</li>
+              <li><code>ZI_*</code> / <code>ZC_*</code> CDS Entities, <code>.ddlx</code> &amp; DCL Roles</li>
+              <li><code>ZBP_I_*</code> Handler Class &amp; <code>ZUI_*_O4</code> Binding</li>
+            </ul>
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', fontWeight: 600, color: '#0066FF' }}>
@@ -341,9 +348,14 @@ export const BuildWorkspaceView: React.FC<BuildWorkspaceViewProps> = ({
             <h3 style={{ margin: '0 0 6px', fontSize: '16px', fontWeight: 700, color: '#0F172A' }}>
               2. Fiori UI5 App
             </h3>
-            <p style={{ margin: 0, fontSize: '13px', color: '#64748B', lineHeight: 1.5 }}>
+            <p style={{ margin: '0 0 10px', fontSize: '13px', color: '#64748B', lineHeight: 1.5 }}>
               Generate Fiori UI5 manifest, XML views/annotations, local mockserver, and Cloud Foundry runbook for your chosen floorplan.
             </p>
+            <ul style={{ margin: 0, paddingLeft: '16px', fontSize: '12.5px', color: '#475569', lineHeight: 1.6 }}>
+              <li><code>webapp/manifest.json</code> &amp; OData V4 annotations</li>
+              <li>Interactive wireframe views, i18n &amp; custom actions</li>
+              <li>Built-in mockserver for 1-click local execution</li>
+            </ul>
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', fontWeight: 600, color: '#0066FF' }}>

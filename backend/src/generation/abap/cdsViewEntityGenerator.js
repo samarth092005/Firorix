@@ -326,7 +326,7 @@ export function generateCdsEntities(project, architecture) {
       projectId: project.projectId,
       artifactType: ABAP_ARTIFACT_TYPES.CDS_METADATA_EXTENSION,
       objectName: `${projName}_MDE`,
-      filePath: `src/mde/${projName.toLowerCase()}.bdef.asddlxs`,
+      filePath: `src/mde/${projName.toLowerCase()}.ddlx.asddlxs`,
       content: mde,
       sourceEntityIds: [ent.entityId],
       dependencies: [projName]

@@ -13,6 +13,7 @@
  */
 
 import { createAbapArtifact, ABAP_ARTIFACT_TYPES } from './abapArtifactContract.js';
+import { formatCdsViewName } from './cdsViewEntityGenerator.js';
 
 function findFieldByNames(entity, candidates) {
   if (!Array.isArray(entity.fields)) return null;
@@ -33,8 +34,8 @@ export function generateDclAccessControl(project, architecture) {
   if (!rootEntity) return [];
 
   const prefix = (rootEntity.name || 'CUSTOM').replace(/[^a-zA-Z0-9_]/g, '');
-  const rootInterfaceName = `ZI_${prefix}`;
-  const dclRoleName = `Z_${prefix}_DCL`.toUpperCase();
+  const rootInterfaceName = formatCdsViewName('ZI_', prefix);
+  const dclRoleName = `${formatCdsViewName('Z_', prefix).slice(0, 26)}_DCL`.toUpperCase();
 
   const tcode = (project.transactionCode || project.baseTransaction || '').toUpperCase();
   const entityName = (rootEntity.name || '').toUpperCase();

@@ -143,7 +143,7 @@ export const ReviewExportView: React.FC<ReviewExportViewProps> = ({
         </div>
 
         <button
-          className="fiori-btn-primary"
+          className={canProceed ? 'fiori-btn-primary' : ''}
           onClick={handleExport}
           disabled={!canProceed || exporting}
           style={{
@@ -153,7 +153,11 @@ export const ReviewExportView: React.FC<ReviewExportViewProps> = ({
             fontSize: '14px',
             fontWeight: 600,
             padding: '10px 20px',
-            backgroundColor: canProceed ? '#0066FF' : '#94A3B8',
+            borderRadius: '8px',
+            border: 'none',
+            color: '#FFFFFF',
+            background: canProceed ? '#0066FF' : '#94A3B8',
+            opacity: canProceed ? 1 : 0.65,
             cursor: canProceed ? 'pointer' : 'not-allowed'
           }}
         >
@@ -166,9 +170,9 @@ export const ReviewExportView: React.FC<ReviewExportViewProps> = ({
       {(() => {
         const commands: Record<'local' | 'cf' | 'sap', { title: string; desc: string; cmd: string }> = {
           local: {
-            title: 'Local Laptop Testing — Ready in < 5 Seconds',
-            desc: 'Unzip and run directly with Node.js (zero heavy @sap/ux-ui5-tooling install required). Full details in RUNBOOK.md & LOCAL_SETUP.md.',
-            cmd: 'cd fiori && node start.js'
+            title: 'Local Laptop Testing — Ready in < 5 Seconds (1-Click)',
+            desc: 'Double-click START_APP.bat (Windows) or run ./start-app.sh (macOS/Linux) — auto-opens the Fiori app in your browser with zero npm install wait.',
+            cmd: 'START_APP.bat   # or: cd fiori && node start.js'
           },
           cf: {
             title: 'Host on SAP BTP Cloud Foundry (Turnkey manifest.yml included)',

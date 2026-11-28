@@ -2,7 +2,9 @@ import React from 'react';
 import {
   X,
   FileText,
+  Database,
   ShieldCheck,
+  Wrench,
   PlayCircle,
   PackageCheck,
   ArrowRight,
@@ -20,31 +22,45 @@ interface StudioOnboardingModalProps {
 const STAGES = [
   {
     step: '01',
-    title: 'Scope & Model',
+    title: 'Requirements',
     view: 'requirements' as StudioInternalView,
     icon: FileText,
-    desc: 'Confirm functional requirements, choose the Fiori floorplan (List Report, Worklist, ALP, Overview, or Wizard), and verify CDS entities.'
+    desc: 'Confirm functional requirements and choose your Fiori UI floorplan (List Report, Worklist, ALP, Overview, or Guided Wizard).'
   },
   {
     step: '02',
-    title: 'Architecture & Review',
-    view: 'architecture' as StudioInternalView,
-    icon: ShieldCheck,
-    desc: 'Validate Clean Core RAP architecture and pass the 13-Gate Governance check before code generation.'
+    title: 'CDS Model',
+    view: 'data-model' as StudioInternalView,
+    icon: Database,
+    desc: 'Verify CDS root/child entities, field mappings, and data types.'
   },
   {
     step: '03',
-    title: 'Build & Live Sandbox',
-    view: 'abap-generator' as StudioInternalView,
-    icon: PlayCircle,
-    desc: 'Generate ABAP Cloud + Fiori UI5 artifacts, launch the Live Fiori Sandbox, and refine UI using the Request Changes & Review Diff Copilot.'
+    title: 'Architecture & Gates',
+    view: 'architecture' as StudioInternalView,
+    icon: ShieldCheck,
+    desc: 'Validate Clean Core RAP architecture and pass the 13-Gate Governance check.'
   },
   {
     step: '04',
-    title: 'Package & Deploy',
+    title: 'Build',
+    view: 'abap-generator' as StudioInternalView,
+    icon: Wrench,
+    desc: 'Generate ABAP Cloud RAP & Fiori UI5 artifacts in one workspace.'
+  },
+  {
+    step: '05',
+    title: 'Live Preview',
+    view: 'preview-validation' as StudioInternalView,
+    icon: PlayCircle,
+    desc: 'Run the Live Fiori Sandbox and refine UI using the Diff Copilot.'
+  },
+  {
+    step: '06',
+    title: 'Export & Connect',
     view: 'review-export' as StudioInternalView,
     icon: PackageCheck,
-    desc: 'Download the runnable customer ZIP (npm install && npm start) or deploy directly to SAP DEV.'
+    desc: 'Download the 1-click runnable customer ZIP or follow the SAP/CF Runbook.'
   }
 ];
 

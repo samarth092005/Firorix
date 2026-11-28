@@ -506,7 +506,7 @@ export const PreviewValidationView: React.FC<PreviewValidationViewProps> = ({
             </div>
 
             {/* Action Controls */}
-            <div className="preview-banner-actions">
+            <div className="preview-banner-actions" style={{ flexWrap: 'wrap', maxWidth: '100%', gap: '8px' }}>
               {isRunning ? (
                 <>
                   <button

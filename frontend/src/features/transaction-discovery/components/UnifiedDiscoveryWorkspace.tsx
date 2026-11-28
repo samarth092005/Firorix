@@ -82,8 +82,9 @@ export const UnifiedDiscoveryWorkspace: React.FC<UnifiedDiscoveryWorkspaceProps>
         if (!mounted) return;
         const list = Array.isArray(res) ? res : res?.systems;
         if (Array.isArray(list) && list.length > 0) {
-          setAvailableSystems(
-            list.map((s: any) => ({
+          const seenNames = new Set<string>();
+          const deduped = list
+            .map((s: any) => ({
               systemId: s.systemId || s.id,
               systemName: s.systemName || s.name || s.systemId || s.id,
               client: s.client || '200',
@@ -91,7 +92,13 @@ export const UnifiedDiscoveryWorkspace: React.FC<UnifiedDiscoveryWorkspaceProps>
               mode: (s.mode === 'LIVE_SAP' || s.mode === 'MOCK' ? s.mode : ((s.systemId || s.id) === 'S21-200' ? 'LIVE_SAP' : 'MOCK')) as 'LIVE_SAP' | 'MOCK',
               active: s.active ?? true
             }))
-          );
+            .filter((s) => {
+              const key = `${s.systemName}::${s.client}`;
+              if (seenNames.has(key)) return false;
+              seenNames.add(key);
+              return true;
+            });
+          setAvailableSystems(deduped);
         }
       })
       .catch(() => {
@@ -1598,7 +1605,9 @@ export const UnifiedDiscoveryWorkspace: React.FC<UnifiedDiscoveryWorkspaceProps>
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
                               <strong style={{ color: '#0F172A', fontSize: '13px' }}>{app.projectName}</strong>
                               <span style={{ fontSize: '10px', fontWeight: 700, padding: '2px 8px', borderRadius: '10px', backgroundColor: '#F0FDF4', color: '#15803D', border: '1px solid #BBF7D0' }}>
-                                {app.status} &bull; {app.lifecyclePhase}
+                                {app.status && app.lifecyclePhase && app.status !== app.lifecyclePhase
+                                  ? `${app.status} \u2022 ${app.lifecyclePhase}`
+                                  : app.status || app.lifecyclePhase}
                               </span>
                             </div>
                             <div style={{ fontSize: '11.5px', color: '#475569' }}>

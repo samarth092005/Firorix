@@ -330,7 +330,7 @@ export async function handleAssessmentRoutes(req, res, url, context = {}) {
         );
         return true;
       }
-      if (err.code === 'SEPARATION_OF_DUTIES_VIOLATION' || err.code === 'UNAUTHORIZED_OVERRIDE') {
+      if (err.code === 'SEPARATION_OF_DUTIES_VIOLATION' || err.code === 'UNAUTHORIZED_OVERRIDE' || err.code === 'UNAUTHORIZED_BUILD_APPROVER') {
         res.writeHead(403, { 'Content-Type': 'application/json' });
         res.end(
           JSON.stringify({

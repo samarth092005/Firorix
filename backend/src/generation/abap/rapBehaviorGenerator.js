@@ -45,7 +45,7 @@ export function generateBehaviorDefinition(project, architecture) {
   const prefix = (rootEntity.name || 'CUSTOM').replace(/[^a-zA-Z0-9_]/g, '');
   const rootInterfaceName = formatCdsViewName('ZI_', prefix);
   const rootProjectionName = formatCdsViewName('ZC_', prefix);
-  const rootImplClass = `BP_I_${prefix}`.slice(0, 30).toUpperCase();
+  const rootImplClass = formatCdsViewName('ZBP_I_', prefix).toUpperCase();
 
   const draftEnabled = architecture.draftDecision?.enabled === true;
   const isReadOnly = architecture.selectedProfile === RAP_PROFILES.READ_ONLY_QUERY;

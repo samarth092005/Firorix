@@ -224,7 +224,7 @@ export const AssessmentResultsPage: React.FC = () => {
               relatedTCodes: [target.tcode],
               supportedProductRelease: target.release || 'SAP S/4HANA 2023',
               uiTechnology: uiTech,
-              businessRoles: m.businessRoles || [],
+              businessRoles: (m.businessRoles || []).filter((r: string) => !/dummy\s*role/i.test(r)),
               businessCatalogues: [],
               odataServices: m.odataServices || [],
               technicalComponent: target.softwareComponent || 'S4CORE 108',
@@ -1178,35 +1178,27 @@ export const AssessmentResultsPage: React.FC = () => {
                     Because zero standard Fiori apps exist for transaction <strong>{assessment.tcode}</strong>, Fiorify commissions a custom Clean Core RAP application stack in Generation Studio.
                   </p>
                 </div>
-                <button
-                  type="button"
-                  className="fiori-btn fiori-btn-primary"
-                  onClick={() => handleTabChange('MODERNIZATION_DECISION')}
-                  style={{ backgroundColor: '#8C19C5', borderColor: '#8C19C5', display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px' }}
-                >
-                  <Sparkles size={14} /> Open Studio Commissioning (Stage 3)
-                </button>
               </div>
 
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '10px', fontSize: '12px' }}>
                 <div style={{ padding: '10px 14px', backgroundColor: '#F8FAFC', borderRadius: '6px', border: '1px solid #E2E8F0' }}>
                   <span style={{ fontSize: '10.5px', fontWeight: 700, color: '#64748B', textTransform: 'uppercase' }}>1. Data Model Layer</span>
-                  <div style={{ fontFamily: 'monospace', fontWeight: 700, color: '#0F172A', marginTop: '2px' }}>Z_I_{assessment.tcode.toUpperCase()}_M</div>
-                  <div style={{ fontSize: '11px', color: '#64748B' }}>CDS Basic Interface View Entity (v2)</div>
+                  <div style={{ fontFamily: 'monospace', fontWeight: 700, color: '#0F172A', marginTop: '2px' }}>ZI_{assessment.tcode.toUpperCase()}</div>
+                  <div style={{ fontSize: '11px', color: '#64748B' }}>CDS Basic Interface View Entity</div>
                 </div>
                 <div style={{ padding: '10px 14px', backgroundColor: '#F8FAFC', borderRadius: '6px', border: '1px solid #E2E8F0' }}>
                   <span style={{ fontSize: '10.5px', fontWeight: 700, color: '#64748B', textTransform: 'uppercase' }}>2. Business Logic Layer</span>
-                  <div style={{ fontFamily: 'monospace', fontWeight: 700, color: '#0F172A', marginTop: '2px' }}>Z_I_{assessment.tcode.toUpperCase()}_M (bdef)</div>
+                  <div style={{ fontFamily: 'monospace', fontWeight: 700, color: '#0F172A', marginTop: '2px' }}>ZI_{assessment.tcode.toUpperCase()} (bdef)</div>
                   <div style={{ fontSize: '11px', color: '#64748B' }}>RAP Managed Behavior with Draft</div>
                 </div>
                 <div style={{ padding: '10px 14px', backgroundColor: '#F8FAFC', borderRadius: '6px', border: '1px solid #E2E8F0' }}>
                   <span style={{ fontSize: '10.5px', fontWeight: 700, color: '#64748B', textTransform: 'uppercase' }}>3. Consumption Layer</span>
-                  <div style={{ fontFamily: 'monospace', fontWeight: 700, color: '#0F172A', marginTop: '2px' }}>Z_C_{assessment.tcode.toUpperCase()}_M</div>
+                  <div style={{ fontFamily: 'monospace', fontWeight: 700, color: '#0F172A', marginTop: '2px' }}>ZC_{assessment.tcode.toUpperCase()}</div>
                   <div style={{ fontSize: '11px', color: '#64748B' }}>CDS Projection View with @UI Annotations</div>
                 </div>
                 <div style={{ padding: '10px 14px', backgroundColor: '#F8FAFC', borderRadius: '6px', border: '1px solid #E2E8F0' }}>
                   <span style={{ fontSize: '10.5px', fontWeight: 700, color: '#64748B', textTransform: 'uppercase' }}>4. UI &amp; Service Layer</span>
-                  <div style={{ fontFamily: 'monospace', fontWeight: 700, color: '#0F172A', marginTop: '2px' }}>Z_UI_{assessment.tcode.toUpperCase()}_O4</div>
+                  <div style={{ fontFamily: 'monospace', fontWeight: 700, color: '#0F172A', marginTop: '2px' }}>ZUI_{assessment.tcode.toUpperCase()}_O4</div>
                   <div style={{ fontSize: '11px', color: '#64748B' }}>OData V4 UI Binding + Fiori Elements LR/OP</div>
                 </div>
               </div>

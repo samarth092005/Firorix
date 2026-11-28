@@ -263,9 +263,24 @@ export const ArchitectureAndGatesView: React.FC<ArchitectureAndGatesViewProps> =
             <h3 style={{ margin: '0 0 6px', fontSize: '16px', fontWeight: 700, color: '#0F172A' }}>
               1. RAP Pattern &amp; Naming Blueprint
             </h3>
-            <p style={{ margin: 0, fontSize: '13px', color: '#64748B', lineHeight: 1.5 }}>
-              Review the Clean Core RAP pattern ({project.architectureSpec?.selectedProfile || 'MANAGED_RAP_DRAFT'}) and SAP DDIC naming blueprint.
+            <p style={{ margin: '0 0 10px', fontSize: '13px', color: '#64748B', lineHeight: 1.5 }}>
+              Pattern:{' '}
+              <strong>
+                {({
+                  MANAGED_RAP_DRAFT: 'Managed RAP + Draft',
+                  MANAGED_RAP: 'Managed RAP (No Draft)',
+                  UNMANAGED_RAP: 'Unmanaged RAP',
+                  READ_ONLY_QUERY: 'Read-Only Analytical Query'
+                } as Record<string, string>)[project.architectureSpec?.selectedProfile || 'MANAGED_RAP_DRAFT'] ||
+                  project.architectureSpec?.selectedProfile ||
+                  'Managed RAP + Draft'}
+              </strong>
             </p>
+            <ul style={{ margin: 0, paddingLeft: '16px', fontSize: '12.5px', color: '#475569', lineHeight: 1.6 }}>
+              <li>Interface &amp; Projection CDS: <code>{project.architectureSpec?.namingBlueprint?.interfaceView || 'ZI_*'}</code> / <code>{project.architectureSpec?.namingBlueprint?.projectionView || 'ZC_*'}</code></li>
+              <li>Service Binding: <code>{project.architectureSpec?.namingBlueprint?.serviceBinding || 'ZUI_*_O4'}</code> (OData V4 UI)</li>
+              <li>Clean Core ABAP Cloud tier-1 compliance</li>
+            </ul>
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', fontWeight: 600, color: '#0066FF' }}>
@@ -310,9 +325,14 @@ export const ArchitectureAndGatesView: React.FC<ArchitectureAndGatesViewProps> =
             <h3 style={{ margin: '0 0 6px', fontSize: '16px', fontWeight: 700, color: '#0F172A' }}>
               2. 13-Gate Readiness Check
             </h3>
-            <p style={{ margin: 0, fontSize: '13px', color: '#64748B', lineHeight: 1.5 }}>
+            <p style={{ margin: '0 0 10px', fontSize: '13px', color: '#64748B', lineHeight: 1.5 }}>
               Verify all 13 Clean Core readiness gates and approve the specification for ABAP &amp; Fiori build.
             </p>
+            <ul style={{ margin: 0, paddingLeft: '16px', fontSize: '12.5px', color: '#475569', lineHeight: 1.6 }}>
+              <li>Lifecycle Status: <strong>{project.lifecycleStatus || 'DRAFT'}</strong></li>
+              <li>Checks: Requirements, CDS Keys, Auth/DCL &amp; Behavior Rules</li>
+              <li>Required before synthesizing production ABAP &amp; UI5 code</li>
+            </ul>
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', fontWeight: 600, color: '#059669' }}>

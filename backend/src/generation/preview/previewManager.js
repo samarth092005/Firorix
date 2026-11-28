@@ -200,21 +200,21 @@ export class PreviewManager {
     }
 
     // Supplier / Customer / Vendor / Employee
+    if (nameLower.includes('suppliername') || nameLower.includes('vendorname')) {
+      const names = ['Acme Industrial Parts GmbH', 'Apex Logistics Corp', 'Titan Components SE', 'Precision Tools Ltd'];
+      return names[index % names.length];
+    }
     if (nameLower.includes('supplier') || nameLower.includes('vendor') || nameLower.includes('lifnr')) {
       const supps = ['100001', '100002', '100003', '100004'];
       return supps[index % supps.length];
     }
-    if (nameLower.includes('suppliername')) {
-      const names = ['Acme Industrial Parts GmbH', 'Apex Logistics Corp', 'Titan Components SE', 'Precision Tools Ltd'];
+    if (nameLower.includes('customername')) {
+      const names = ['Global Systems Inc.', 'Nordic Manufacturing AS', 'Bavaria Motors AG'];
       return names[index % names.length];
     }
     if (nameLower.includes('customer') || nameLower.includes('kunnr')) {
       const custs = ['0000010001', '0000010002', '0000010003'];
       return custs[index % custs.length];
-    }
-    if (nameLower.includes('customername')) {
-      const names = ['Global Systems Inc.', 'Nordic Manufacturing AS', 'Bavaria Motors AG'];
-      return names[index % names.length];
     }
     if (nameLower.includes('employeename') || nameLower.includes('ename') || nameLower.includes('requester')) {
       const names = ['Marcus Vance', 'Sarah Jenkins', 'David Mueller', 'Elena Rostova', 'Kenji Sato'];

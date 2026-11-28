@@ -56,10 +56,10 @@ export function generateAbapDocumentation(project, architecture, artifactsList) 
   md += `2. **Child Tables:** Create and activate any child persistence tables.\n`;
   md += `3. **Interface CDS Views:** Create and activate \`ZI_*\` view entities.\n`;
   md += `4. **Consumption CDS Views:** Create and activate \`ZC_*\` view entities.\n`;
-  md += `5. **Metadata Extensions:** Create and activate \`*.mde\` metadata extensions.\n`;
+  md += `5. **Metadata Extensions:** Create and activate \`*.ddlx.asddlxs\` metadata extensions.\n`;
   md += `6. **Access Control (DCL):** Create and activate DCL roles.\n`;
   md += `7. **Behavior Definition (BDEF):** Create and activate root and child behavior definitions.\n`;
-  md += `8. **Behavior Class Implementation:** Create class \`BP_I_*\` and implement the generated \`TODO\` blocks.\n`;
+  md += `8. **Behavior Class Implementation:** Create class \`ZBP_I_*\` and implement the generated \`TODO\` blocks.\n`;
   md += `9. **Service Definition (SRVD):** Create and activate \`ZUI_*\`.\n`;
   md += `10. **Service Binding (SRVB):** Publish the OData V4 UI service binding.\n\n`;
 

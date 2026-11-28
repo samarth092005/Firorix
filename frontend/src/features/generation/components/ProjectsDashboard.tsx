@@ -15,11 +15,13 @@ import {
   CheckCircle,
   AlertCircle,
   Sparkles,
-  ArrowRight
+  ArrowRight,
+  Download
 } from 'lucide-react';
 import { GenerationProject, ProjectLifecycleStatus, ProjectOrigin } from '../types';
 import { useApp } from '../../../app/providers';
 import { ConfirmDialog } from '../../../components/dialogs/ConfirmDialog';
+import { defaultFrontendGenerationProjectService } from '../services/generationProjectService';
 
 interface ProjectsDashboardProps {
   projects: GenerationProject[];
@@ -52,11 +54,31 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
   const [sortBy, setSortBy] = useState<'updatedAt' | 'projectName'>('updatedAt');
   const [showTestFixtures, setShowTestFixtures] = useState(false);
   const [isResetDialogOpen, setIsResetDialogOpen] = useState(false);
+  const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const { resetDemoData } = useApp();
 
   const isTestFixtureProject = (p: GenerationProject) =>
-    /^(PRJ-PREVIEW-TEST-|PRJ-EXPORT-TEST|GEN-API-|GEN-CONCURRENT-TEST-|GEN-PERSIST-TEST-|GEN-ME21N-HANDOFF-S1)/i.test(p.projectId) ||
+    /^(PRJ-PREVIEW-TEST-|PRJ-EXPORT-TEST|PRJ-COPILOT-TEST-|GEN-API-|GEN-CONCURRENT-TEST-|GEN-PERSIST-TEST-|GEN-ME21N-HANDOFF-S1)/i.test(p.projectId) ||
     /^(Preview Test PO System|Export Test PO System|API Generation Test Project|Concurrency Test|Cold Persistence Test)$/i.test(p.projectName || '');
+
+  const handleQuickDownload = async (project: GenerationProject) => {
+    setDownloadingId(project.projectId);
+    try {
+      const res = await defaultFrontendGenerationProjectService.packageExport(project.projectId, {
+        acknowledgedWarnings: true
+      });
+      const link = document.createElement('a');
+      link.href = res.downloadUrl;
+      link.setAttribute('download', res.filename);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+    } catch {
+      onOpenProject(project);
+    } finally {
+      setDownloadingId(null);
+    }
+  };
 
   // Filter & Sort Projects
   const filteredProjects = useMemo(() => {
@@ -128,64 +150,63 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
       a.filePath?.includes('ui5.yaml')
     );
 
-    let count = 1; // Phase 1: Workspace ready
+    let count = 0;
 
-    // Phase 2: Requirements
+    // Step 1: Requirements
     const reqItems = project.requirementsSpec?.items || [];
     if (reqItems.length > 0) {
       const hasConfirmed = reqItems.some((r) => r.status === 'CONFIRMED');
-      if (hasConfirmed || project.requirementsSpec?.status === 'CONFIRMED' || project.lifecycleStatus === 'REQUIREMENTS_CONFIRMED' || project.lifecycleStatus === 'GENERATED' || project.lifecycleStatus === 'VALIDATION_COMPLETED' || project.lifecycleStatus === 'EXPORTED') {
+      if (hasConfirmed || project.requirementsSpec?.status === 'CONFIRMED' || project.lifecycleStatus === 'REQUIREMENTS_CONFIRMED' || project.lifecycleStatus === 'READY_FOR_GENERATION' || project.lifecycleStatus === 'GENERATED' || project.lifecycleStatus === 'VALIDATION_COMPLETED' || project.lifecycleStatus === 'EXPORTED') {
         count++;
       } else {
         count += 0.5;
       }
     }
 
-    // Phase 3: Data Model
+    // Step 2: CDS Model
     const entities = project.dataModelSpec?.entities || [];
     if (entities.length > 0 || project.dataModelSpec?.rootEntity) {
-      if (hasAbap || project.lifecycleStatus === 'GENERATED' || project.lifecycleStatus === 'VALIDATION_COMPLETED' || project.lifecycleStatus === 'EXPORTED' || project.dataModelSpec?.status === 'VALIDATED') {
+      if (hasAbap || project.lifecycleStatus === 'READY_FOR_GENERATION' || project.lifecycleStatus === 'GENERATED' || project.lifecycleStatus === 'VALIDATION_COMPLETED' || project.lifecycleStatus === 'EXPORTED' || project.dataModelSpec?.status === 'VALIDATED') {
         count++;
       } else {
         count += 0.5;
       }
     }
 
-    // Phase 4: Architecture
-    if (project.architectureSpec?.selectedProfile || project.architectureSpec?.status === 'CONFIRMED' || hasAbap) {
+    // Step 3: Architecture & Gates
+    if (project.architectureSpec?.selectedProfile || project.architectureSpec?.status === 'CONFIRMED' || project.lifecycleStatus === 'READY_FOR_GENERATION' || hasAbap) {
       count++;
     }
 
-    // Phase 5: ABAP Generation
-    if (hasAbap) {
+    // Step 4: Build (ABAP + Fiori)
+    if (hasAbap && hasUi) {
       count++;
+    } else if (hasAbap || hasUi) {
+      count += 0.5;
     }
 
-    // Phase 6: Fiori UI Generation
-    if (hasUi) {
-      count++;
-    }
-
-    // Phase 7: Preview & Validation
+    // Step 5: Live Preview
     const hasPreviewOrValidation = (
       (project.validationReport as any)?.status ||
       ((project as any).previewSession as any)?.status === 'RUNNING' ||
+      project.lifecycleStatus === 'VALIDATION_COMPLETED' ||
+      project.lifecycleStatus === 'EXPORTED' ||
       (hasAbap && hasUi)
     );
     if (hasPreviewOrValidation) {
       count++;
     }
 
-    // Phase 8: Review & Export
+    // Step 6: Export & Connect
     const isExported = project.lifecycleStatus === 'EXPORTED' || Boolean((project as any).exportHistory && (project as any).exportHistory.length > 0);
     if (isExported) {
       count++;
     }
 
     return {
-      completed: Math.min(8, Math.floor(count)),
-      total: 8,
-      percentage: Math.min(100, Math.round((Math.min(8, Math.floor(count)) / 8) * 100))
+      completed: Math.min(6, Math.floor(count)),
+      total: 6,
+      percentage: Math.min(100, Math.round((Math.min(6, Math.floor(count)) / 6) * 100))
     };
   };
 
@@ -213,7 +234,11 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
           >
             <option value="ALL">All Statuses</option>
             <option value="DRAFT">Draft</option>
-            <option value="REQUIREMENTS_IN_PROGRESS">Requirements in Progress</option>
+            <option value="REQUIREMENTS_CONFIRMED">Requirements Confirmed</option>
+            <option value="READY_FOR_GENERATION">Ready for Build</option>
+            <option value="GENERATED">Generated</option>
+            <option value="VALIDATION_COMPLETED">Validation Completed</option>
+            <option value="EXPORTED">Exported</option>
             <option value="ARCHIVED">Archived</option>
           </select>
 
@@ -481,16 +506,16 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
                     )}
                   </div>
 
-                  {/* Segmented Phase Progress Bar */}
+                  {/* Segmented Step Progress Bar */}
                   <div className="progress-meter" style={{ marginTop: 'auto', paddingTop: '8px' }}>
                     <div className="progress-header">
-                      <span className="progress-label">8-Phase Pipeline</span>
+                      <span className="progress-label">6-Step Pipeline</span>
                       <span className="progress-fraction">
                         {progress.completed} of {progress.total} ({progress.percentage}%)
                       </span>
                     </div>
-                    <div className="progress-track" title={`${progress.completed} of ${progress.total} phases completed`}>
-                      {Array.from({ length: 8 }).map((_, idx) => (
+                    <div className="progress-track" title={`${progress.completed} of ${progress.total} steps completed`}>
+                      {Array.from({ length: 6 }).map((_, idx) => (
                         <div
                           key={idx}
                           className={`progress-segment ${idx < progress.completed ? 'completed' : (idx === progress.completed ? 'active' : '')}`}
@@ -545,6 +570,33 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
                     >
                       <Trash2 size={13} />
                     </button>
+
+                    {(project.lifecycleStatus === 'GENERATED' ||
+                      project.lifecycleStatus === 'VALIDATION_COMPLETED' ||
+                      project.lifecycleStatus === 'EXPORTED') && (
+                      <button
+                        type="button"
+                        className="btn-card-icon"
+                        onClick={() => handleQuickDownload(project)}
+                        disabled={downloadingId === project.projectId}
+                        title="Quick Download Runnable Project ZIP"
+                        style={{
+                          color: '#0066FF',
+                          borderColor: '#BFDBFE',
+                          backgroundColor: '#EFF6FF',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '4px',
+                          padding: '4px 8px',
+                          width: 'auto',
+                          fontSize: '11px',
+                          fontWeight: 600
+                        }}
+                      >
+                        <Download size={12} />
+                        <span>{downloadingId === project.projectId ? '...' : 'ZIP'}</span>
+                      </button>
+                    )}
 
                     <button
                       type="button"

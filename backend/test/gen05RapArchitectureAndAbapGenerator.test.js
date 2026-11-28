@@ -187,7 +187,7 @@ describe('GEN-05: RAP Architecture Designer & ABAP Generator', () => {
     assert.equal(bdefs.length, 2, 'Must generate root interface BDEF and projection BDEF');
 
     const rootBdef = bdefs.find((b) => b.objectName === 'ZI_ZPaymentHeader');
-    assert.ok(rootBdef.content.includes('managed implementation in class bp_i_zpaymentheader unique;'));
+    assert.ok(rootBdef.content.includes('managed implementation in class zbp_i_zpaymentheader unique;'));
     assert.ok(rootBdef.content.includes('strict ( 2 );'));
     assert.ok(rootBdef.content.includes('with draft;'));
     assert.ok(rootBdef.content.includes('draft action Edit;'));
@@ -202,8 +202,8 @@ describe('GEN-05: RAP Architecture Designer & ABAP Generator', () => {
     const classes = generateBehaviorImplementationClass(sampleProject, arch);
     assert.equal(classes.length, 1);
     const cls = classes[0];
-    assert.equal(cls.objectName, 'BP_I_ZPAYMENTHEADER');
-    assert.ok(cls.content.includes('CLASS bp_i_zpaymentheader DEFINITION PUBLIC ABSTRACT FINAL'));
+    assert.equal(cls.objectName, 'ZBP_I_ZPAYMENTHEADER');
+    assert.ok(cls.content.includes('CLASS zbp_i_zpaymentheader DEFINITION PUBLIC ABSTRACT FINAL'));
     assert.ok(cls.content.includes('validateverifybankkeyvalidity'));
     assert.ok(cls.content.includes('TODO: Read entity buffer using EML'));
     assert.ok(cls.content.includes('REQUIREMENT: REQ-VAL-01 - Verify Bank Key Validity'));

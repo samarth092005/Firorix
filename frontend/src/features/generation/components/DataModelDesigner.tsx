@@ -578,7 +578,7 @@ export const DataModelDesigner: React.FC<DataModelDesignerProps> = ({
             </div>
             <div style={{ fontSize: '12px', color: '#64748b' }}>
               {validationReport
-                ? `Validation Status: ${validationReport.status} — ${validationReport.errorCount} Errors, ${validationReport.warningCount} Warnings`
+                ? `Validation Status: ${validationReport.status || ((validationReport as any).valid || (validationReport as any).isValid ? 'VALID' : 'NEEDS_REVIEW')} — ${validationReport.errorCount ?? (Array.isArray((validationReport as any).errors) ? (validationReport as any).errors.length : 0)} Errors, ${validationReport.warningCount ?? (Array.isArray((validationReport as any).warnings) ? (validationReport as any).warnings.length : 0)} Warnings`
                 : 'Define business object entities, ABAP types, semantic associations, and compositions.'}
             </div>
           </div>
@@ -838,7 +838,12 @@ export const DataModelDesigner: React.FC<DataModelDesignerProps> = ({
                     {selectedEntity.name}
                   </div>
                   <div style={{ fontSize: '12px', color: '#64748b' }}>
-                    CDS View: <code>{selectedEntity.cdsViewName}</code> • Database Table: <code>{selectedEntity.tableName}</code>
+                    CDS View:{' '}
+                    <code>
+                      {selectedEntity.cdsViewName ||
+                        `ZI_${String(selectedEntity.name || 'ENTITY').replace(/^(Z_I_|Z_C_|ZI_|ZC_|Z_)/i, '').toUpperCase()}`}
+                    </code>{' '}
+                    • Database Table: <code>{selectedEntity.tableName}</code>
                   </div>
                 </div>
 
@@ -876,6 +881,7 @@ export const DataModelDesigner: React.FC<DataModelDesignerProps> = ({
                 <div style={{ fontWeight: 600, fontSize: '13px', color: '#334155', marginBottom: '8px' }}>
                   Entity Fields & Data Dictionary
                 </div>
+                <div style={{ overflowX: 'auto', width: '100%' }}>
                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px' }}>
                   <thead>
                     <tr style={{ background: '#f8fafc', borderBottom: '1px solid #cbd5e1', textAlign: 'left' }}>
@@ -915,6 +921,7 @@ export const DataModelDesigner: React.FC<DataModelDesignerProps> = ({
                     ))}
                   </tbody>
                 </table>
+                </div>
               </div>
             </div>
           ) : (

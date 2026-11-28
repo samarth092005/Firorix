@@ -40,10 +40,7 @@ export function buildInteractiveFioriPreviewHtml(project, serviceBasePath = '') 
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="fiori-preview-runtime" content="v2.0-horizon">
   <title>${appTitle} — SAP Fiori Elements</title>
-  <link rel="preconnect" href="https://fonts.cdnfonts.com">
   <style>
-    @import url('https://fonts.cdnfonts.com/css/72');
-
     :root {
       /* Official SAP Fiori Horizon Theme Tokens (sap_horizon) */
       --sapBrandColor: #0070F2;
@@ -1179,7 +1176,7 @@ export function buildInteractiveFioriPreviewHtml(project, serviceBasePath = '') 
     }
 
     // Format cell values (currency, date, strings)
-    function formatCellValue(field, val) {
+    function formatCellValue(field, val, record) {
       if (val === null || val === undefined) return '<span style="color:#94a3b8;">--</span>';
       const name = field.name.toLowerCase();
       if (field.semanticRole === 'STATUS' || name.includes('status')) {
@@ -1187,7 +1184,10 @@ export function buildInteractiveFioriPreviewHtml(project, serviceBasePath = '') 
       }
       if (typeof val === 'number') {
         if (name.includes('amount') || name.includes('price') || name.includes('cost')) {
-          return '$' + val.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' <span style="font-size:10px;color:#64748b;">USD</span>';
+          const currKey = record && Object.keys(record).find(k => /^(currency|waers|currency_code|doc_currency)$/i.test(k) || k.toLowerCase().includes('currency'));
+          const curr = String((currKey && record[currKey]) || 'USD').toUpperCase();
+          const sym = curr === 'EUR' ? '€' : curr === 'GBP' ? '£' : curr === 'CHF' ? 'CHF ' : curr === 'JPY' ? '¥' : '$';
+          return sym + val.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' <span style="font-size:10px;color:#64748b;">' + escapeHtml(curr) + '</span>';
         }
         return val.toLocaleString('en-US');
       }
@@ -1265,10 +1265,12 @@ export function buildInteractiveFioriPreviewHtml(project, serviceBasePath = '') 
     // Update KPI Bar
     function updateKpis(records) {
       document.getElementById('kpiTotalCount').textContent = records.length;
+      const statusFieldObj = FIELDS.find(f => f.semanticRole === 'STATUS' || f.name.toLowerCase().includes('status'));
       let active = 0, pending = 0;
       records.forEach(r => {
-        const s = String(r.document_status || r.status || r.Status || '').toUpperCase();
-        if (s.includes('APPROV') || s.includes('RESOLV') || s.includes('COMPLET')) active++;
+        const dynamicKey = statusFieldObj ? statusFieldObj.name : Object.keys(r).find(k => k.toLowerCase().includes('status'));
+        const s = String((dynamicKey && r[dynamicKey]) || r.document_status || r.status || r.Status || '').toUpperCase();
+        if (s.includes('APPROV') || s.includes('RESOLV') || s.includes('COMPLET') || s === 'ACTIVE') active++;
         else pending++;
       });
       document.getElementById('kpiActiveCount').textContent = active;
@@ -1311,7 +1313,7 @@ export function buildInteractiveFioriPreviewHtml(project, serviceBasePath = '') 
             td.innerHTML = '<div class="fiori-obj-title">' + escapeHtml(rawVal || '--') + '</div><div class="fiori-obj-desc">' + escapeHtml(item.description || item.Description || item.document_id || '') + '</div>';
           } else {
             if (typeof rawVal === 'number') td.classList.add('fiori-number-cell');
-            td.innerHTML = formatCellValue(f, rawVal);
+            td.innerHTML = formatCellValue(f, rawVal, item);
           }
           tr.appendChild(td);
         });
@@ -1348,7 +1350,7 @@ export function buildInteractiveFioriPreviewHtml(project, serviceBasePath = '') 
 
         let rowsHtml = '';
         FIELDS.slice(1, 5).forEach(f => {
-          rowsHtml += '<div class="fiori-card-row"><span class="fiori-card-row-label">' + (f.label || f.name) + '</span><span class="fiori-card-row-val">' + formatCellValue(f, item[f.name]) + '</span></div>';
+          rowsHtml += '<div class="fiori-card-row"><span class="fiori-card-row-label">' + (f.label || f.name) + '</span><span class="fiori-card-row-val">' + formatCellValue(f, item[f.name], item) + '</span></div>';
         });
 
         card.innerHTML = \`
@@ -1396,7 +1398,7 @@ export function buildInteractiveFioriPreviewHtml(project, serviceBasePath = '') 
         label.textContent = f.label || f.name;
         const val = document.createElement('span');
         val.className = 'fiori-form-value';
-        val.innerHTML = formatCellValue(f, item[f.name]);
+        val.innerHTML = formatCellValue(f, item[f.name], item);
         fieldWrap.appendChild(label);
         fieldWrap.appendChild(val);
         formGrid.appendChild(fieldWrap);
@@ -1442,7 +1444,7 @@ export function buildInteractiveFioriPreviewHtml(project, serviceBasePath = '') 
               tbl += '</tr></thead><tbody>';
               childItems.forEach(ci => {
                 tbl += '<tr>';
-                childFields.forEach(cf => tbl += '<td>' + formatCellValue(cf, ci[cf.name]) + '</td>');
+                childFields.forEach(cf => tbl += '<td>' + formatCellValue(cf, ci[cf.name], ci) + '</td>');
                 tbl += '</tr>';
               });
               tbl += '</tbody></table>';

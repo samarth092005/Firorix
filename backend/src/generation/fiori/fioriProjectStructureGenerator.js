@@ -518,7 +518,19 @@ const server = http.createServer((req, res) => {
 });
 
 server.listen(UI_PORT, '127.0.0.1', () => {
-  console.log('[Fiorify Local App] Ready in <2s at http://127.0.0.1:' + UI_PORT + '/index.html');
+  const url = 'http://127.0.0.1:' + UI_PORT + '/index.html';
+  console.log('[Fiorify Local App] Ready in <2s at ' + url);
+  if (!process.env.NO_OPEN && !process.env.VCAP_APPLICATION) {
+    try {
+      const { exec } = require('child_process');
+      const cmd = process.platform === 'win32'
+        ? 'start "" "' + url + '"'
+        : process.platform === 'darwin'
+          ? 'open "' + url + '"'
+          : 'xdg-open "' + url + '"';
+      exec(cmd, () => {});
+    } catch {}
+  }
 });
 
 const cleanup = () => { try { mock.kill(); } catch {} try { server.close(); } catch {} process.exit(0); };
