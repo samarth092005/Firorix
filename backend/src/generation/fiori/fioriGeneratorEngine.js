@@ -60,7 +60,7 @@ export class FioriGeneratorEngine {
     }
 
     // 3. Project Scaffolding (Component.js, index.html, i18n, package.json, ui5.yaml, xs-app.json, flpSandbox, README)
-    const scaffolding = generateFioriProjectScaffolding(project, architecture, uiConfig);
+    const scaffolding = generateFioriProjectScaffolding(project, architecture, uiPrefs);
     fioriArtifacts.push(...scaffolding);
 
     // 4. QUnit Test Scaffolding + Optional TypeScript UI5 config
@@ -97,6 +97,18 @@ export class FioriGeneratorEngine {
       }
     }
 
+    // Prune obsolete floorplan artifacts when switching between Freestyle and Fiori Elements
+    if (project.artifactRegistry?.artifacts) {
+      const obsoletePaths = isFreestylePattern
+        ? new Set(['webapp/annotations/annotations.xml'])
+        : new Set(['webapp/view/Main.view.xml', 'webapp/controller/Main.controller.js']);
+      for (const [artId, art] of Object.entries(project.artifactRegistry.artifacts)) {
+        if (obsoletePaths.has(art?.filePath)) {
+          delete project.artifactRegistry.artifacts[artId];
+        }
+      }
+    }
+
     // Commit generated artifacts into the shared registry
     const runRecord = ArtifactRegistry.commitArtifacts(project, fioriArtifacts, {
       forceOverwrite: uiConfig.forceOverwrite === true,
@@ -112,7 +124,7 @@ export class FioriGeneratorEngine {
       activityDetails: {
         totalArtifacts: fioriArtifacts.length,
         runId: runRecord.runId,
-        appId: uiConfig.appId || `com.Fiorify.custom.${project.projectId.toLowerCase()}`
+        appId: uiConfig.appId || `com.fiorify.custom.${project.projectId.toLowerCase().replace(/[^a-z0-9]/g, '')}`
       }
     }, userContext);
 

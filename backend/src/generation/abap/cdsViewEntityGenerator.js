@@ -40,6 +40,9 @@ export function generateCdsEntities(project, architecture) {
   const rootEntity = entities.find((e) => e.entityType === 'ROOT' || e.isRoot) || entities[0];
   if (!rootEntity) return artifacts;
 
+  const confirmedReqs = (project.requirementsSpec?.items || []).filter((r) => r.status === 'CONFIRMED');
+  const rootConfirmedReqIds = confirmedReqs.map((r) => r.requirementId);
+
   const prefix = (rootEntity.name || 'CUSTOM').replace(/[^a-zA-Z0-9_]/g, '');
   const rootInterfaceName = formatCdsViewName('ZI_', prefix);
   const rootProjectionName = formatCdsViewName('ZC_', prefix);
@@ -173,6 +176,7 @@ export function generateCdsEntities(project, architecture) {
       filePath: `src/cds/${viewName.toLowerCase()}.ddls.asddls`,
       content: cds,
       sourceEntityIds: [ent.entityId],
+      sourceRequirementIds: isRoot ? rootConfirmedReqIds : [],
       dependencies: [tableName.toUpperCase()]
     }));
   }
@@ -273,6 +277,7 @@ export function generateCdsEntities(project, architecture) {
       filePath: `src/cds/${projName.toLowerCase()}.ddls.asddls`,
       content: projCds,
       sourceEntityIds: [ent.entityId],
+      sourceRequirementIds: isRoot ? rootConfirmedReqIds : [],
       dependencies: [ifaceName]
     }));
 

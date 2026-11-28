@@ -43,7 +43,7 @@ export const FioriUiGenerator: React.FC<FioriUiGeneratorProps> = ({
   const [copied, setCopied] = useState<boolean>(false);
 
   // App Config
-  const [appId, setAppId] = useState<string>(`com.Fiorify.custom.${project.projectId.toLowerCase().replace(/[^a-z0-9]/g, '')}`);
+  const [appId, setAppId] = useState<string>(`com.fiorify.custom.${project.projectId.toLowerCase().replace(/[^a-z0-9]/g, '')}`);
   const [appTitle, setAppTitle] = useState<string>(project.projectName);
 
   useEffect(() => {
@@ -156,14 +156,38 @@ export const FioriUiGenerator: React.FC<FioriUiGeneratorProps> = ({
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <LayoutTemplate size={20} color="#0066FF" />
             <h2 style={{ fontSize: '18px', fontWeight: 700, color: '#0F172A', margin: 0 }}>
-              SAP Fiori Elements Application Generator
+              {({
+                WORKLIST: 'SAPUI5 Worklist Application Generator',
+                ANALYTICAL_LIST_PAGE: 'SAPUI5 Analytical List Page Generator',
+                OVERVIEW_PAGE: 'SAPUI5 Overview Cockpit Generator',
+                FREESTYLE_WIZARD: 'Freestyle SAPUI5 Guided Wizard Generator',
+                LIST_REPORT_OBJECT_PAGE: 'SAP Fiori Elements Application Generator'
+              } as Record<string, string>)[project.requirementsSpec?.uiPreferences?.floorplan || 'LIST_REPORT_OBJECT_PAGE'] ||
+                'SAP Fiori Application Generator'}
             </h2>
             <span style={{ fontSize: '12px', fontWeight: 600, color: '#64748B' }}>
               ({artifacts.length} application files)
             </span>
           </div>
           <p style={{ margin: '4px 0 0', fontSize: '13px', color: '#64748B' }}>
-            Floorplan: OData V4 List Report + Object Page for S/4HANA 2023.
+            Floorplan:{' '}
+            <strong>
+              {({
+                WORKLIST: 'Action-Oriented Worklist',
+                ANALYTICAL_LIST_PAGE: 'Analytical List Page (Chart + Table)',
+                OVERVIEW_PAGE: 'Executive Overview Cockpit',
+                FREESTYLE_WIZARD: 'Step-by-Step Guided Wizard',
+                LIST_REPORT_OBJECT_PAGE: 'OData V4 List Report + Object Page'
+              } as Record<string, string>)[project.requirementsSpec?.uiPreferences?.floorplan || 'LIST_REPORT_OBJECT_PAGE'] ||
+                'OData V4 List Report + Object Page'}
+            </strong>{' '}
+            for S/4HANA 2023
+            {project.requirementsSpec?.uiPreferences?.customActions?.length
+              ? ` · ${project.requirementsSpec.uiPreferences.customActions.length} Custom Action(s)`
+              : ''}
+            {project.requirementsSpec?.uiPreferences?.bulkActions ? ' · Bulk Multi-Select' : ''}
+            {project.requirementsSpec?.uiPreferences?.kpiHeader ? ' · KPI Header' : ''}
+            {project.requirementsSpec?.uiPreferences?.statusBadge ? ' · Status Badges' : ''}.
           </p>
         </div>
 

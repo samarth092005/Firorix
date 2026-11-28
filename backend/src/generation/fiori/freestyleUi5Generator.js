@@ -27,20 +27,42 @@ export function generateFreestyleUi5Artifacts(project, architecture, uiConfig = 
   const isAnalytical = floorplan === 'ANALYTICAL_LIST_PAGE';
   const isOverviewPage = floorplan === 'OVERVIEW_PAGE';
   const isWizard = floorplan === 'FREESTYLE_WIZARD';
+  const renamedLabels = uiPrefs.renamedLabels || {};
+  const resolveLabel = (f) => renamedLabels[f.name] || f.label || f.name;
+  const escapeXml = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   const visibleCols = Array.isArray(uiPrefs.visibleColumns) && uiPrefs.visibleColumns.length > 0
     ? fields.filter((f) => uiPrefs.visibleColumns.includes(f.name))
     : fields.slice(0, 6);
   const displayFields = visibleCols.length > 0 ? visibleCols : fields.slice(0, 6);
 
+  const tableModeAttr = uiPrefs.bulkActions || isWorklist ? ' mode="MultiSelect"' : '';
+  const customActionsList = Array.isArray(uiPrefs.customActions) ? uiPrefs.customActions : [];
+  const customActionButtonsXml = customActionsList
+    .map((act, idx) => {
+      const label = typeof act === 'string' ? act : (act?.label || act?.title || `Action ${idx + 1}`);
+      return `                <Button text="${escapeXml(label)}" type="Emphasized" press=".onCustomAction_${idx}" />`;
+    })
+    .join('\n');
+  const customActionHandlersJs = customActionsList
+    .map((act, idx) => {
+      const label = typeof act === 'string' ? act : (act?.label || act?.title || `Action ${idx + 1}`);
+      return `    onCustomAction_${idx}: function () {\n      MessageToast.show("Action triggered: ${label.replace(/"/g, '\\"')}");\n    },`;
+    })
+    .join('\n\n');
+
   const columnsXml = displayFields.map((f) =>
-    `          <Column><Text text="${f.label || f.name}" /></Column>`
+    `          <Column><Text text="${escapeXml(resolveLabel(f))}" /></Column>`
   ).join('\n');
-  const cellsXml = displayFields.map((f) =>
-    `            <Text text="{${f.name}}" />`
-  ).join('\n');
+  const cellsXml = displayFields.map((f) => {
+    const isStatus = f.semanticRole === 'STATUS' || String(f.name || '').toLowerCase().includes('status');
+    if (uiPrefs.statusBadge && isStatus) {
+      return `            <ObjectStatus text="{${f.name}}" state="{= \${${f.name}} === 'APPROVED' || \${${f.name}} === 'COMPLETED' ? 'Success' : 'Warning' }" />`;
+    }
+    return `            <Text text="{${f.name}}" />`;
+  }).join('\n');
 
   const formInputsXml = displayFields.map((f) =>
-    `              <Label text="${f.label || f.name}" />\n              <Input value="{/${rootEntity.name}/0/${f.name}}" placeholder="Enter ${f.label || f.name}" />`
+    `              <Label text="${escapeXml(resolveLabel(f))}" />\n              <Input value="{/${rootEntity.name}/0/${f.name}}" placeholder="Enter ${escapeXml(resolveLabel(f))}" />`
   ).join('\n');
 
   let mainViewXml;
@@ -65,7 +87,7 @@ export function generateFreestyleUi5Artifacts(project, architecture, uiConfig = 
                 <Title text="${rootEntity.businessName || rootEntity.name} Action Queue" level="H2" />
                 <ToolbarSpacer />
                 <SearchField width="16rem" search=".onSearch" />
-                <Button text="Bulk Approve" type="Emphasized" icon="sap-icon://accept" press=".onRefresh" />
+${customActionButtonsXml ? `${customActionButtonsXml}\n` : ''}                <Button text="Bulk Approve" type="Emphasized" icon="sap-icon://accept" press=".onRefresh" />
                 <Button text="Refresh" icon="sap-icon://refresh" press=".onRefresh" />
               </OverflowToolbar>
             </headerToolbar>
@@ -121,13 +143,13 @@ ${cellsXml}
             <ProgressIndicator percentValue="8" displayValue="8% Blocked" state="Error" />
           </VBox>
         </Panel>
-        <Table id="itemsTable" items="{/${rootEntity.name}}" growing="true" growingThreshold="25">
+        <Table id="itemsTable"${tableModeAttr} items="{/${rootEntity.name}}" growing="true" growingThreshold="25">
           <headerToolbar>
             <OverflowToolbar>
               <Title text="Analytical Drill-Down" level="H2" />
               <ToolbarSpacer />
               <SearchField width="16rem" search=".onSearch" />
-              <Button text="Refresh" icon="sap-icon://refresh" press=".onRefresh" />
+${customActionButtonsXml ? `${customActionButtonsXml}\n` : ''}              <Button text="Refresh" icon="sap-icon://refresh" press=".onRefresh" />
             </OverflowToolbar>
           </headerToolbar>
           <columns>
@@ -165,13 +187,13 @@ ${cellsXml}
           <TileContent><NumericContent value="100%" valueColor="Good" /></TileContent>
         </GenericTile>
       </HBox>
-      <Table id="itemsTable" items="{/${rootEntity.name}}" growing="true" growingThreshold="25" class="sapUiSmallMarginTop">
+      <Table id="itemsTable"${tableModeAttr} items="{/${rootEntity.name}}" growing="true" growingThreshold="25" class="sapUiSmallMarginTop">
         <headerToolbar>
           <OverflowToolbar>
             <Title text="${rootEntity.businessName || rootEntity.name} Quick Queue" level="H2" />
             <ToolbarSpacer />
             <SearchField width="18rem" search=".onSearch" />
-            <Button text="Refresh" icon="sap-icon://refresh" press=".onRefresh" />
+${customActionButtonsXml ? `${customActionButtonsXml}\n` : ''}            <Button text="Refresh" icon="sap-icon://refresh" press=".onRefresh" />
           </OverflowToolbar>
         </headerToolbar>
         <columns>
@@ -207,13 +229,13 @@ ${formInputsXml}
           </f:SimpleForm>
         </WizardStep>
         <WizardStep id="stepReview" title="Step 2: Review Records" validated="true">
-          <Table id="itemsTable" items="{/${rootEntity.name}}" growing="true" growingThreshold="25">
+          <Table id="itemsTable"${tableModeAttr} items="{/${rootEntity.name}}" growing="true" growingThreshold="25">
             <headerToolbar>
               <OverflowToolbar>
                 <Title text="Existing ${rootEntity.businessName || rootEntity.name} Records" level="H2" />
                 <ToolbarSpacer />
                 <SearchField width="16rem" search=".onSearch" />
-              </OverflowToolbar>
+${customActionButtonsXml ? `${customActionButtonsXml}\n` : ''}              </OverflowToolbar>
             </headerToolbar>
             <columns>
 ${columnsXml}
@@ -240,13 +262,13 @@ ${cellsXml}
   displayBlock="true">
   <Page id="mainPage" title="${uiConfig.pageTitle || project.projectName || rootEntity.name}">
     <content>
-      <Table id="itemsTable" items="{/${rootEntity.name}}" growing="true" growingThreshold="25">
+      <Table id="itemsTable"${tableModeAttr} items="{/${rootEntity.name}}" growing="true" growingThreshold="25">
         <headerToolbar>
           <OverflowToolbar>
             <Title text="${rootEntity.businessName || rootEntity.name}" level="H2" />
             <ToolbarSpacer />
             <SearchField width="18rem" search=".onSearch" />
-            <Button text="Refresh" icon="sap-icon://refresh" press=".onRefresh" />
+${customActionButtonsXml ? `${customActionButtonsXml}\n` : ''}            <Button text="Refresh" icon="sap-icon://refresh" press=".onRefresh" />
           </OverflowToolbar>
         </headerToolbar>
         <columns>
@@ -292,7 +314,7 @@ ${cellsXml}
       MessageToast.show("Data refreshed");
     },
 
-    onItemPress: function (oEvent) {
+${customActionHandlersJs ? `${customActionHandlersJs}\n\n` : ''}    onItemPress: function (oEvent) {
       var oCtx = oEvent.getSource().getBindingContext();
       if (oCtx) {
         MessageToast.show("Selected: " + oCtx.getPath());

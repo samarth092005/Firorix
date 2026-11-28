@@ -21,10 +21,38 @@ export function buildInteractiveFioriPreviewHtml(project, serviceBasePath = '') 
   const entityTitle = rootEntity?.businessName || rootEntityName;
   const appTitle = project.projectName || `${entityTitle} Application`;
   const tcode = (project.sourceTransactionCode || 'CUSTOM').toUpperCase();
-  const fields = rootEntity?.fields || [];
-  const keyField = fields.find((f) => f.isKey) || fields[0] || { name: 'ID', label: 'ID' };
+  const allFields = rootEntity?.fields || [];
+  const uiPrefs = project.requirementsSpec?.uiPreferences || {};
+  const floorplan = String(uiPrefs.floorplan || 'LIST_REPORT_OBJECT_PAGE').toUpperCase();
+  const renamedLabels = uiPrefs.renamedLabels || {};
+  const visibleCols = Array.isArray(uiPrefs.visibleColumns) && uiPrefs.visibleColumns.length > 0
+    ? allFields.filter((f) => uiPrefs.visibleColumns.includes(f.name))
+    : allFields;
+  const fields = (visibleCols.length > 0 ? visibleCols : allFields).map((f) => ({
+    ...f,
+    label: renamedLabels[f.name] || f.label || f.name
+  }));
+  const keyField = fields.find((f) => f.isKey) || allFields.find((f) => f.isKey) || fields[0] || { name: 'ID', label: 'ID' };
   const childEntities = (project.dataModelSpec?.entities || []).filter((e) => e.entityId !== rootEntity?.entityId);
   const relationships = project.dataModelSpec?.relationships || [];
+  const customActions = Array.isArray(uiPrefs.customActions) ? uiPrefs.customActions : [];
+  const showKpiHeader = uiPrefs.kpiHeader !== false;
+  const floorplanTitleMap = {
+    LIST_REPORT_OBJECT_PAGE: 'List Report & Object Page',
+    WORKLIST: 'Action-Oriented Worklist',
+    ANALYTICAL_LIST_PAGE: 'Analytical List Page',
+    OVERVIEW_PAGE: 'Executive Overview Cockpit',
+    FREESTYLE_WIZARD: 'Step-by-Step Guided Wizard'
+  };
+  const floorplanLabel = floorplanTitleMap[floorplan] || 'List Report & Object Page';
+  const escapeAttr = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const customActionButtonsHtml = customActions
+    .map((act) => {
+      const label = typeof act === 'string' ? act : (act?.label || act?.title || 'Custom Action');
+      const safe = escapeAttr(label);
+      return `<button class="fiori-btn fiori-btn-primary" onclick="showToast('Executed: ${safe.replace(/'/g, "\\'")}')">${safe}</button>`;
+    })
+    .join('\n          ');
 
   const prefix = (rootEntityName || 'CUSTOM').replace(/[^a-zA-Z0-9_]/g, '');
   const baseUri = serviceBasePath || `/sap/opu/odata4/sap/zui_${prefix.toLowerCase()}/srvd/sap/zui_${prefix.toLowerCase()}/0001`;
@@ -864,6 +892,7 @@ export function buildInteractiveFioriPreviewHtml(project, serviceBasePath = '') 
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
             Delete
           </button>
+          ${customActionButtonsHtml}
           <button class="fiori-btn fiori-btn-secondary" onclick="exportToCsv()">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
             Export
@@ -876,7 +905,7 @@ export function buildInteractiveFioriPreviewHtml(project, serviceBasePath = '') 
       </div>
 
       <!-- Analytical KPI Header Bar -->
-      <div class="fiori-kpi-bar" id="kpiBar">
+      <div class="fiori-kpi-bar" id="kpiBar" style="${showKpiHeader ? '' : 'display:none;'}">
         <div class="fiori-kpi-card">
           <div class="fiori-kpi-label">Total Records</div>
           <div class="fiori-kpi-value">
@@ -897,9 +926,9 @@ export function buildInteractiveFioriPreviewHtml(project, serviceBasePath = '') 
           </div>
         </div>
         <div class="fiori-kpi-card">
-          <div class="fiori-kpi-label">Target Architecture</div>
-          <div class="fiori-kpi-value" style="font-size: 15px; color: var(--sapBrandColor); padding-top: 3px;">
-            RAP Managed (V4)
+          <div class="fiori-kpi-label">Floorplan Pattern</div>
+          <div class="fiori-kpi-value" style="font-size: 14px; color: var(--sapBrandColor); padding-top: 3px;">
+            ${floorplanLabel}
           </div>
         </div>
       </div>
@@ -908,8 +937,23 @@ export function buildInteractiveFioriPreviewHtml(project, serviceBasePath = '') 
     <!-- Main Content Area -->
     <main class="fiori-page-content">
 
-      <!-- LIST REPORT FLOORPLAN VIEW -->
+      <!-- LIST REPORT / FLOORPLAN VIEW -->
       <div id="listView">
+        ${floorplan === 'FREESTYLE_WIZARD' ? `
+        <div class="fiori-card" style="margin-bottom: 16px; padding: 16px 20px; display: flex; justify-content: space-between; align-items: center; gap: 16px; background: linear-gradient(90deg, #EFF6FF 0%, #FFFFFF 100%); border-left: 4px solid #0066FF;">
+          <div>
+            <div style="font-size: 12px; font-weight: 700; color: #0066FF; text-transform: uppercase; letter-spacing: 0.04em;">Guided Step-by-Step Wizard</div>
+            <div style="font-size: 14px; font-weight: 600; color: #0F172A; margin-top: 2px;">Step 1: Enter ${escapeAttr(entityTitle)} Details &rarr; Step 2: Review &amp; Submit</div>
+          </div>
+          <button class="fiori-btn fiori-btn-primary" onclick="openCreateDialog()">+ Start Guided Entry</button>
+        </div>` : ''}
+        ${floorplan === 'WORKLIST' ? `
+        <div class="fiori-card" style="margin-bottom: 16px; padding: 10px 16px; display: flex; gap: 8px; align-items: center;">
+          <span style="font-size: 12px; font-weight: 700; color: #475569; margin-right: 6px;">Worklist Queue:</span>
+          <button class="fiori-btn fiori-btn-secondary" onclick="document.getElementById('statusFilter').value=''; applySearch();">All Items</button>
+          <button class="fiori-btn fiori-btn-secondary" onclick="document.getElementById('statusFilter').value='PENDING_REVIEW'; applySearch();">Pending Action</button>
+          <button class="fiori-btn fiori-btn-secondary" onclick="document.getElementById('statusFilter').value='APPROVED'; applySearch();">Processed</button>
+        </div>` : ''}
 
         <!-- Smart FilterBar -->
         <div class="fiori-card" style="margin-bottom: 16px;">

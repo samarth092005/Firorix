@@ -99,6 +99,8 @@ export class ArtifactRegistry {
         existing.version = (existing.version || 1) + 1;
         existing.generatedAt = now;
         existing.dependencies = newArt.dependencies;
+        existing.sourceRequirementIds = newArt.sourceRequirementIds || [];
+        existing.sourceEntityIds = newArt.sourceEntityIds || [];
         existing.limitations = newArt.limitations;
         existing.validationStatus = 'PENDING_VALIDATION';
         runRecord.overwrittenCount++;
