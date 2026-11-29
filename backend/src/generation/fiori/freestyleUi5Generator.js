@@ -61,9 +61,18 @@ export function generateFreestyleUi5Artifacts(project, architecture, uiConfig = 
     return `            <Text text="{${f.name}}" />`;
   }).join('\n');
 
-  const formInputsXml = displayFields.map((f) =>
-    `              <Label text="${escapeXml(resolveLabel(f))}" />\n              <Input value="{/${rootEntity.name}/0/${f.name}}" placeholder="Enter ${escapeXml(resolveLabel(f))}" />`
-  ).join('\n');
+  const formInputsXml = displayFields.map((f) => {
+    const label = escapeXml(resolveLabel(f));
+    const lower = String(f.name || '').toLowerCase();
+    const reqAttr = f.isMandatory ? ' required="true"' : '';
+    if (f.semanticRole === 'STATUS' || lower.includes('status')) {
+      return `              <Label text="${label}"${reqAttr} />\n              <Select selectedKey="DRAFT">\n                <core:Item key="DRAFT" text="Draft" xmlns:core="sap.ui.core" />\n                <core:Item key="PENDING_REVIEW" text="Pending Review" xmlns:core="sap.ui.core" />\n                <core:Item key="APPROVED" text="Approved" xmlns:core="sap.ui.core" />\n              </Select>`;
+    }
+    if (String(f.type || '').toLowerCase() === 'abap.cuky' || lower.includes('currency')) {
+      return `              <Label text="${label}"${reqAttr} />\n              <Select selectedKey="USD">\n                <core:Item key="USD" text="USD" xmlns:core="sap.ui.core" />\n                <core:Item key="EUR" text="EUR" xmlns:core="sap.ui.core" />\n                <core:Item key="GBP" text="GBP" xmlns:core="sap.ui.core" />\n                <core:Item key="CHF" text="CHF" xmlns:core="sap.ui.core" />\n              </Select>`;
+    }
+    return `              <Label text="${label}"${reqAttr} />\n              <Input value="{/${rootEntity.name}/0/${f.name}}" placeholder="Enter ${label}" />`;
+  }).join('\n');
 
   let mainViewXml;
   if (isWorklist) {
@@ -76,9 +85,9 @@ export function generateFreestyleUi5Artifacts(project, architecture, uiConfig = 
     <content>
       <IconTabBar id="worklistTabs" select=".onRefresh" class="sapUiResponsiveContentPadding">
         <items>
-          <IconTabFilter key="all" text="All Items" count="4" icon="sap-icon://list" />
-          <IconTabFilter key="pending" text="Pending Action" count="2" icon="sap-icon://pending" iconColor="Critical" />
-          <IconTabFilter key="approved" text="Processed" count="2" icon="sap-icon://accept" iconColor="Positive" />
+          <IconTabFilter key="all" text="All Items" icon="sap-icon://list" />
+          <IconTabFilter key="pending" text="Pending Action" icon="sap-icon://pending" iconColor="Critical" />
+          <IconTabFilter key="approved" text="Processed" icon="sap-icon://accept" iconColor="Positive" />
         </items>
         <content>
           <Table id="itemsTable" mode="MultiSelect" items="{/${rootEntity.name}}" growing="true" growingThreshold="25">
@@ -88,7 +97,9 @@ export function generateFreestyleUi5Artifacts(project, architecture, uiConfig = 
                 <ToolbarSpacer />
                 <SearchField width="16rem" search=".onSearch" />
 ${customActionButtonsXml ? `${customActionButtonsXml}\n` : ''}                <Button text="Bulk Approve" type="Emphasized" icon="sap-icon://accept" press=".onRefresh" />
-                <Button text="Refresh" icon="sap-icon://refresh" press=".onRefresh" />
+                <Button text="Create" type="Emphasized" icon="sap-icon://add" press=".onCreateOpen" />
+            <Button text="Export CSV" icon="sap-icon://excel-attachment" press=".onExportCsv" />
+            <Button text="Refresh" icon="sap-icon://refresh" press=".onRefresh" />
               </OverflowToolbar>
             </headerToolbar>
             <columns>
@@ -100,8 +111,8 @@ ${columnsXml}
                 <cells>
 ${cellsXml}
                   <HBox justifyContent="End">
-                    <Button text="Approve" type="Accept" press=".onRefresh" class="sapUiTinyMarginEnd" />
-                    <Button text="Reject" type="Reject" press=".onRefresh" />
+                    <Button text="Approve" type="Accept" press=".onApproveRow" class="sapUiTinyMarginEnd" />
+                    <Button text="Reject" type="Reject" press=".onRejectRow" />
                   </HBox>
                 </cells>
               </ColumnListItem>
@@ -149,7 +160,9 @@ ${cellsXml}
               <Title text="Analytical Drill-Down" level="H2" />
               <ToolbarSpacer />
               <SearchField width="16rem" search=".onSearch" />
-${customActionButtonsXml ? `${customActionButtonsXml}\n` : ''}              <Button text="Refresh" icon="sap-icon://refresh" press=".onRefresh" />
+${customActionButtonsXml ? `${customActionButtonsXml}\n` : ''}              <Button text="Create" type="Emphasized" icon="sap-icon://add" press=".onCreateOpen" />
+            <Button text="Export CSV" icon="sap-icon://excel-attachment" press=".onExportCsv" />
+            <Button text="Refresh" icon="sap-icon://refresh" press=".onRefresh" />
             </OverflowToolbar>
           </headerToolbar>
           <columns>
@@ -193,7 +206,9 @@ ${cellsXml}
             <Title text="${rootEntity.businessName || rootEntity.name} Quick Queue" level="H2" />
             <ToolbarSpacer />
             <SearchField width="18rem" search=".onSearch" />
-${customActionButtonsXml ? `${customActionButtonsXml}\n` : ''}            <Button text="Refresh" icon="sap-icon://refresh" press=".onRefresh" />
+${customActionButtonsXml ? `${customActionButtonsXml}\n` : ''}            <Button text="Create" type="Emphasized" icon="sap-icon://add" press=".onCreateOpen" />
+            <Button text="Export CSV" icon="sap-icon://excel-attachment" press=".onExportCsv" />
+            <Button text="Refresh" icon="sap-icon://refresh" press=".onRefresh" />
           </OverflowToolbar>
         </headerToolbar>
         <columns>
@@ -268,7 +283,9 @@ ${cellsXml}
             <Title text="${rootEntity.businessName || rootEntity.name}" level="H2" />
             <ToolbarSpacer />
             <SearchField width="18rem" search=".onSearch" />
-${customActionButtonsXml ? `${customActionButtonsXml}\n` : ''}            <Button text="Refresh" icon="sap-icon://refresh" press=".onRefresh" />
+${customActionButtonsXml ? `${customActionButtonsXml}\n` : ''}            <Button text="Create" type="Emphasized" icon="sap-icon://add" press=".onCreateOpen" />
+            <Button text="Export CSV" icon="sap-icon://excel-attachment" press=".onExportCsv" />
+            <Button text="Refresh" icon="sap-icon://refresh" press=".onRefresh" />
           </OverflowToolbar>
         </headerToolbar>
         <columns>
@@ -292,9 +309,19 @@ ${cellsXml}
   "sap/ui/core/mvc/Controller",
   "sap/ui/model/Filter",
   "sap/ui/model/FilterOperator",
-  "sap/m/MessageToast"
-], function (Controller, Filter, FilterOperator, MessageToast) {
+  "sap/m/MessageToast",
+  "sap/m/Dialog",
+  "sap/m/Button",
+  "sap/m/Label",
+  "sap/m/Input",
+  "sap/m/Text",
+  "sap/m/VBox",
+  "sap/m/Select",
+  "sap/ui/core/Item"
+], function (Controller, Filter, FilterOperator, MessageToast, Dialog, Button, Label, Input, Text, VBox, Select, CoreItem) {
   "use strict";
+
+  var FIELD_META = ${JSON.stringify(displayFields.map((f) => ({ name: f.name, label: resolveLabel(f), isMandatory: Boolean(f.isMandatory), type: f.type || '', semanticRole: f.semanticRole || '' })))};
 
   return Controller.extend("${appId}.controller.Main", {
     onInit: function () {},
@@ -314,11 +341,140 @@ ${cellsXml}
       MessageToast.show("Data refreshed");
     },
 
-${customActionHandlersJs ? `${customActionHandlersJs}\n\n` : ''}    onItemPress: function (oEvent) {
+${customActionHandlersJs ? `${customActionHandlersJs}\n\n` : ''}    onApproveRow: function (oEvent) {
       var oCtx = oEvent.getSource().getBindingContext();
-      if (oCtx) {
-        MessageToast.show("Selected: " + oCtx.getPath());
+      var oStatusField = FIELD_META.find(function (f) { return f.semanticRole === "STATUS" || f.name.toLowerCase().indexOf("status") >= 0; });
+      if (oCtx && oStatusField) {
+        oCtx.setProperty(oStatusField.name, "APPROVED");
       }
+      MessageToast.show("Record approved");
+    },
+
+    onRejectRow: function (oEvent) {
+      var oCtx = oEvent.getSource().getBindingContext();
+      var oStatusField = FIELD_META.find(function (f) { return f.semanticRole === "STATUS" || f.name.toLowerCase().indexOf("status") >= 0; });
+      if (oCtx && oStatusField) {
+        oCtx.setProperty(oStatusField.name, "REJECTED");
+      }
+      MessageToast.show("Record rejected");
+    },
+
+    onCreateOpen: function () {
+      var oTable = this.byId("itemsTable");
+      var oBinding = oTable && oTable.getBinding("items");
+      var oControls = {};
+      var oBox = new VBox({ width: "100%" }).addStyleClass("sapUiSmallMargin");
+
+      FIELD_META.forEach(function (f) {
+        oBox.addItem(new Label({ text: f.label, required: f.isMandatory }));
+        var lower = f.name.toLowerCase();
+        if (f.semanticRole === "STATUS" || lower.indexOf("status") >= 0) {
+          var oSel = new Select({
+            width: "100%",
+            items: [
+              new CoreItem({ key: "DRAFT", text: "Draft" }),
+              new CoreItem({ key: "PENDING_REVIEW", text: "Pending Review" }),
+              new CoreItem({ key: "APPROVED", text: "Approved" })
+            ]
+          });
+          oControls[f.name] = { ctrl: oSel, isSelect: true, meta: f };
+          oBox.addItem(oSel);
+        } else if (f.type.toLowerCase() === "abap.cuky" || lower.indexOf("currency") >= 0) {
+          var oCurr = new Select({
+            width: "100%",
+            items: [
+              new CoreItem({ key: "USD", text: "USD" }),
+              new CoreItem({ key: "EUR", text: "EUR" }),
+              new CoreItem({ key: "GBP", text: "GBP" }),
+              new CoreItem({ key: "CHF", text: "CHF" })
+            ]
+          });
+          oControls[f.name] = { ctrl: oCurr, isSelect: true, meta: f };
+          oBox.addItem(oCurr);
+        } else {
+          var oInput = new Input({ width: "100%", placeholder: "Enter " + f.label });
+          oControls[f.name] = { ctrl: oInput, isSelect: false, meta: f };
+          oBox.addItem(oInput);
+        }
+      });
+
+      var oDialog = new Dialog({
+        title: "Create ${escapeXml(rootEntity.businessName || rootEntity.name)}",
+        contentWidth: "460px",
+        content: [oBox],
+        beginButton: new Button({
+          text: "Save",
+          type: "Emphasized",
+          press: function () {
+            var oPayload = {};
+            for (var key in oControls) {
+              var entry = oControls[key];
+              var val = entry.isSelect ? entry.ctrl.getSelectedKey() : entry.ctrl.getValue().trim();
+              if (entry.meta.isMandatory && !val) {
+                if (!entry.isSelect) entry.ctrl.setValueState("Error");
+                MessageToast.show(entry.meta.label + " is required");
+                return;
+              }
+              if (!entry.isSelect) entry.ctrl.setValueState("None");
+              oPayload[key] = val;
+            }
+            if (oBinding && oBinding.create) {
+              oBinding.create(oPayload);
+            }
+            MessageToast.show("Record created");
+            oDialog.close();
+          }
+        }),
+        endButton: new Button({
+          text: "Cancel",
+          press: function () { oDialog.close(); }
+        }),
+        afterClose: function () { oDialog.destroy(); }
+      });
+      oDialog.open();
+    },
+
+    onExportCsv: function () {
+      var oTable = this.byId("itemsTable");
+      var aItems = oTable ? oTable.getItems() : [];
+      var aHeaders = FIELD_META.map(function (f) { return '"' + f.label.replace(/"/g, '""') + '"'; });
+      var aLines = [aHeaders.join(",")];
+      aItems.forEach(function (oItem) {
+        var oCtx = oItem.getBindingContext();
+        if (!oCtx) return;
+        var oObj = oCtx.getObject() || {};
+        aLines.push(FIELD_META.map(function (f) {
+          return '"' + String(oObj[f.name] !== undefined ? oObj[f.name] : "").replace(/"/g, '""') + '"';
+        }).join(","));
+      });
+      var oBlob = new Blob([aLines.join("\\n")], { type: "text/csv;charset=utf-8;" });
+      var oLink = document.createElement("a");
+      oLink.href = URL.createObjectURL(oBlob);
+      oLink.download = "${rootEntity.name}_export.csv";
+      oLink.click();
+      MessageToast.show("Exported CSV (" + aItems.length + " rows)");
+    },
+
+    onItemPress: function (oEvent) {
+      var oCtx = oEvent.getSource().getBindingContext();
+      if (!oCtx) return;
+      var oObj = oCtx.getObject() || {};
+      var oBox = new VBox({ width: "100%" }).addStyleClass("sapUiSmallMargin");
+      FIELD_META.forEach(function (f) {
+        oBox.addItem(new Label({ text: f.label }).addStyleClass("sapUiTinyMarginTop"));
+        oBox.addItem(new Text({ text: String(oObj[f.name] !== undefined && oObj[f.name] !== null ? oObj[f.name] : "--") }));
+      });
+      var oDialog = new Dialog({
+        title: "${escapeXml(rootEntity.businessName || rootEntity.name)} Details",
+        contentWidth: "460px",
+        content: [oBox],
+        endButton: new Button({
+          text: "Close",
+          press: function () { oDialog.close(); }
+        }),
+        afterClose: function () { oDialog.destroy(); }
+      });
+      oDialog.open();
     }
   });
 });

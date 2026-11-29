@@ -292,13 +292,18 @@ export const PreviewValidationView: React.FC<PreviewValidationViewProps> = ({
   // Computed Naming Context
   const rootEntity = project?.dataModelSpec?.entities?.find((e: any) => e.entityType === 'ROOT' || e.isRoot) || project?.dataModelSpec?.entities?.[0];
   const rawPrefix = (rootEntity?.name || project?.sourceTransactionCode || 'CUSTOM').replace(/[^a-zA-Z0-9_]/g, '').toUpperCase();
-  const prefix = rawPrefix.startsWith('Z') ? rawPrefix : `Z${rawPrefix}`;
+  const stem = rawPrefix.replace(/^(Z_I_|Z_C_|ZI_|ZC_|ZBP_I_|ZUI_|Z_)/i, '') || rawPrefix;
+  const prefix = stem.toUpperCase();
   const serviceName = `ZUI_${prefix}`;
   const serviceBindingName = `ZUI_${prefix}_O4`;
-  const odataEndpoint = `/sap/opu/odata4/sap/${serviceName.toLowerCase()}_o4/srvd/sap/${serviceName.toLowerCase()}/0001/`;
-  const componentId = `customer.Fiorify.${prefix.toLowerCase()}`;
+  const odataEndpoint = `/sap/opu/odata4/sap/${serviceName.toLowerCase()}/srvd/sap/${serviceName.toLowerCase()}/0001/`;
+  const componentId = `com.fiorify.custom.${prefix.toLowerCase()}`;
   const bspUrl = `/sap/bc/ui5_ui5/sap/zui5_${prefix.toLowerCase()}`;
   const catalogId = `ZCAT_${prefix.toUpperCase()}`;
+
+  const rawReg = project?.artifactRegistry?.artifacts;
+  const regList: any[] = rawReg ? (Array.isArray(rawReg) ? rawReg : Object.values(rawReg)) : [];
+  const hasFioriArtifacts = regList.some((a) => String(a?.filePath || '').startsWith('webapp/'));
 
   // Poll status while mounted
   useEffect(() => {
@@ -309,8 +314,8 @@ export const PreviewValidationView: React.FC<PreviewValidationViewProps> = ({
         if (isMounted) {
           if (res?.previewStatus && res.previewStatus.status === 'RUNNING') {
             setSession(res.previewStatus);
-          } else {
-            // Automatically launch preview session for seamless customer experience
+          } else if (hasFioriArtifacts) {
+            // Automatically launch preview session only when Fiori UI files exist
             try {
               const startRes = await defaultFrontendGenerationProjectService.startPreview(project.projectId);
               if (isMounted && startRes?.session) {
@@ -319,6 +324,8 @@ export const PreviewValidationView: React.FC<PreviewValidationViewProps> = ({
             } catch {
               if (isMounted) setSession(res?.previewStatus || null);
             }
+          } else {
+            setSession(null);
           }
         }
       } catch (err: any) {

@@ -166,14 +166,14 @@ describe('GEN-05: RAP Architecture Designer & ABAP Generator', () => {
     const ifaceView = cds.find((c) => c.objectName === 'ZI_ZPaymentHeader');
     assert.ok(ifaceView, 'ZI_* interface view entity must be generated');
     assert.ok(ifaceView.content.includes('define root view entity ZI_ZPaymentHeader'));
-    assert.ok(ifaceView.content.includes('composition [0..*] of ZI_ZPaymentHeader_ZPaymentItem as _Items'));
+    assert.ok(ifaceView.content.includes('composition [0..*] of ZI_ZPaymentItem as _Items'));
     assert.ok(ifaceView.content.includes("@Semantics.amount.currencyCode: 'CurrencyCode'"));
 
     const projView = cds.find((c) => c.objectName === 'ZC_ZPaymentHeader');
     assert.ok(projView, 'ZC_* projection view entity must be generated');
     assert.ok(projView.content.includes('define root view entity ZC_ZPaymentHeader'));
     assert.ok(projView.content.includes('as projection on ZI_ZPaymentHeader'));
-    assert.ok(projView.content.includes('_Items : redirected to composition child ZC_ZPaymentHeader_ZPaymentItem'));
+    assert.ok(projView.content.includes('_Items : redirected to composition child ZC_ZPaymentItem'));
 
     const mde = cds.find((c) => c.artifactType === 'CDS_METADATA_EXTENSION');
     assert.ok(mde, 'Metadata extension must be generated');

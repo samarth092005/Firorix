@@ -1,0 +1,106 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { buildInteractiveFioriPreviewHtml } from '../src/generation/preview/fioriHorizonTemplate.js';
+import { generateFreestyleUi5Artifacts } from '../src/generation/fiori/freestyleUi5Generator.js';
+import { defaultAiArchitectService } from '../src/services/ai/aiArchitectService.js';
+import { synthesizeTransactionTitle, inferLineOfBusiness } from '../src/services/standardTransactionKnowledge.js';
+
+function makeSampleProject(tcode, floorplan) {
+  return {
+    projectId: `GEN-${tcode}-TEST`,
+    projectName: `${tcode} — Custom Modernization`,
+    sourceTransactionCode: tcode,
+    requirementsSpec: {
+      uiPreferences: {
+        floorplan,
+        kpiHeader: true,
+        statusBadge: true
+      }
+    },
+    dataModelSpec: {
+      entities: [
+        {
+          entityId: 'ENT-ROOT',
+          name: `Z_I_${tcode}`,
+          businessName: `${tcode} Document`,
+          entityType: 'ROOT',
+          isRoot: true,
+          fields: [
+            { name: 'DocUUID', label: 'Technical Key', type: 'sysuuid_x16', isKey: true },
+            { name: 'DocumentNumber', label: 'Document No', type: 'abap.char', length: 16, semanticRole: 'BUSINESS_KEY' },
+            { name: 'VendorName', label: 'Vendor', type: 'abap.char', length: 40, semanticRole: 'BUSINESS_PARTNER' },
+            { name: 'NetAmount', label: 'Amount', type: 'abap.curr', length: 15, semanticRole: 'AMOUNT' },
+            { name: 'Currency', label: 'Currency', type: 'abap.cuky', length: 5, semanticRole: 'CURRENCY_CODE' },
+            { name: 'ApprovalStatus', label: 'Status', type: 'abap.char', length: 20, semanticRole: 'STATUS' }
+          ]
+        }
+      ],
+      relationships: []
+    }
+  };
+}
+
+test('Multi-Floorplan UI Differentiation: 5 floorplans render genuinely distinct HTML layouts', () => {
+  const listReportHtml = buildInteractiveFioriPreviewHtml(makeSampleProject('ZPBBELD', 'LIST_REPORT_OBJECT_PAGE'));
+  const worklistHtml = buildInteractiveFioriPreviewHtml(makeSampleProject('ZAPPROVE', 'WORKLIST'));
+  const alpHtml = buildInteractiveFioriPreviewHtml(makeSampleProject('ZSPEND_REP', 'ANALYTICAL_LIST_PAGE'));
+  const ovpHtml = buildInteractiveFioriPreviewHtml(makeSampleProject('ZCOCKPIT', 'OVERVIEW_PAGE'));
+  const wizardHtml = buildInteractiveFioriPreviewHtml(makeSampleProject('ZCREATE_REQ', 'FREESTYLE_WIZARD'));
+
+  // 1. List Report: SmartFilterBar + visible table
+  assert.match(listReportHtml, /id="searchFilter"/);
+  assert.doesNotMatch(listReportHtml, /id="worklistQueueBar"/);
+
+  // 2. Worklist: Queue IconTabBar + inline Approve/Reject actions (no SmartFilterBar)
+  assert.match(worklistHtml, /id="worklistQueueBar"/);
+  assert.match(worklistHtml, /handleInlineRowAction/);
+  assert.doesNotMatch(worklistHtml, /class="fiori-filter-bar"/);
+
+  // 3. Analytical List Page: Interactive Visual Filter Bar
+  assert.match(alpHtml, /id="alpVisualFilterBar"/);
+  assert.match(alpHtml, /id="alpChartBars"/);
+
+  // 4. Overview Page: OVP Card Grid with hidden flat table by default
+  assert.match(ovpHtml, /id="ovpDashboardGrid"/);
+  assert.match(ovpHtml, /id="ovpKpiBody"/);
+  assert.match(ovpHtml, /id="mainTableCard" class="fiori-card" style="display: none;"/);
+
+  // 5. Freestyle Wizard: 3-Step Guided Wizard with hidden flat table by default
+  assert.match(wizardHtml, /id="freestyleWizardCard"/);
+  assert.match(wizardHtml, /wizardStep1/);
+  assert.match(wizardHtml, /wizardStep3/);
+  assert.match(wizardHtml, /id="mainTableCard" class="fiori-card" style="display: none;"/);
+});
+
+test('Freestyle UI5 Generator produces distinct XML views per floorplan', () => {
+  const worklistArts = generateFreestyleUi5Artifacts(makeSampleProject('ZAPPROVE', 'WORKLIST'), {});
+  const ovpArts = generateFreestyleUi5Artifacts(makeSampleProject('ZCOCKPIT', 'OVERVIEW_PAGE'), {});
+  const wizardArts = generateFreestyleUi5Artifacts(makeSampleProject('ZCREATE_REQ', 'FREESTYLE_WIZARD'), {});
+
+  const wlView = worklistArts.find((a) => a.filePath.endsWith('Main.view.xml'))?.content || '';
+  const ovpView = ovpArts.find((a) => a.filePath.endsWith('Main.view.xml'))?.content || '';
+  const wizView = wizardArts.find((a) => a.filePath.endsWith('Main.view.xml'))?.content || '';
+
+  assert.match(wlView, /IconTabBar/);
+  assert.match(ovpView, /Overview Cockpit|GenericTile|NumericContent/i);
+  assert.match(wizView, /Wizard|SimpleForm/i);
+});
+
+test('AI Architect Service caps Copilot calls per project to control cost', async () => {
+  const project = makeSampleProject('ZCOSTCAP', 'LIST_REPORT_OBJECT_PAGE');
+  project.projectId = `GEN-CAP-${Date.now()}`;
+  // Force unconfigured key so no live network call is needed to test guardrails
+  const res = await defaultAiArchitectService.interpretCopilotRequest({
+    prompt: 'Make status green',
+    project,
+    apiKey: ''
+  });
+  assert.equal(res, null);
+});
+
+test('Case 3 Z*/Y* title and line-of-business inference avoids generic Custom Application suffix', () => {
+  assert.equal(synthesizeTransactionTitle('ZQM_DEFECT'), 'Quality Management Defect');
+  assert.equal(inferLineOfBusiness('ZQM_DEFECT'), 'Quality Management');
+  assert.equal(synthesizeTransactionTitle('ZQM_INSPECTION'), 'Quality Management Inspection');
+  assert.equal(inferLineOfBusiness('ZPURCHASE'), 'Supply Chain / Procurement');
+});

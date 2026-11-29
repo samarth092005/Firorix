@@ -166,12 +166,13 @@ export class ArchitectureDecisionEngine {
     // Propose table names following clean core conventions (clamped strictly to 16 chars for SAP DDIC TABNAME)
     const rawEntityName = (rootEntity?.name || sourceTcode || 'CUSTOM').replace(/[^a-zA-Z0-9_]/g, '');
     const strippedStem = rawEntityName.replace(/^(Z_I_|Z_C_|ZI_|ZC_|ZBP_I_|ZUI_|Z_)/i, '') || rawEntityName;
-    const baseName = rawEntityName.toUpperCase();
-    const cleanPrefix = baseName.startsWith('Z') ? baseName : `Z${baseName}`;
-    const safeBase = cleanPrefix.slice(0, 14);
-    const rootPersistenceTable = (overrides.rootPersistenceTable || rootEntity?.tableName || `${safeBase}_ROOT`).slice(0, 16);
+    const tableStem = strippedStem.replace(/^Z/i, '').toUpperCase() || 'CUSTOM';
+    const rootCleanTable = rootEntity?.tableName
+      ? rootEntity.tableName.toUpperCase().replace(/^ZZ+/, 'Z')
+      : `Z${tableStem.slice(0, 10)}_HDR`;
+    const rootPersistenceTable = (overrides.rootPersistenceTable || rootCleanTable).slice(0, 16);
     const draftPersistenceTable = draftEnabled
-      ? (overrides.draftPersistenceTable || (rootEntity?.tableName ? `${rootEntity.tableName.slice(0, 14)}_D` : `${safeBase}_D`)).slice(0, 16)
+      ? (overrides.draftPersistenceTable || `${rootPersistenceTable.slice(0, 14)}_D`).slice(0, 16)
       : null;
 
     const cleanCoreImplications = this._buildCleanCoreImplications(selectedProfile);
@@ -200,14 +201,25 @@ export class ArchitectureDecisionEngine {
         tableName: rootPersistenceTable,
         draftTableName: draftPersistenceTable
       } : null,
-      childEntities: childEntities.map((c) => ({
-        entityId: c.entityId,
-        name: c.name,
-        businessName: c.businessName || c.name,
-        tableName: `${cleanPrefix.slice(0, 10)}_${c.name.toUpperCase().slice(0, 5)}`.slice(0, 16),
-        draftTableName: draftEnabled ? `${cleanPrefix.slice(0, 9)}D_${c.name.toUpperCase().slice(0, 5)}`.slice(0, 16) : null,
-        compositionParent: rootEntity?.name || null
-      })),
+      childEntities: childEntities.map((c) => {
+        const childStem = String(c.name || 'ITEM')
+          .replace(/^(Z_I_|Z_C_|ZI_|ZC_|Z_)/i, '')
+          .replace(/^Z/i, '')
+          .replace(/[^a-zA-Z0-9_]/g, '')
+          .toUpperCase() || 'ITEM';
+        const childTable = (c.tableName && !/^Z_I_/i.test(c.tableName))
+          ? c.tableName.toUpperCase().replace(/^ZZ+/, 'Z').slice(0, 16)
+          : `Z${tableStem.slice(0, 6)}_${childStem.slice(0, 8)}`.slice(0, 16);
+        const childDraft = draftEnabled ? `${childTable.slice(0, 14)}_D`.slice(0, 16) : null;
+        return {
+          entityId: c.entityId,
+          name: c.name,
+          businessName: c.businessName || c.name,
+          tableName: childTable,
+          draftTableName: childDraft,
+          compositionParent: rootEntity?.name || null
+        };
+      }),
       persistenceApproach,
       draftDecision: {
         enabled: draftEnabled,

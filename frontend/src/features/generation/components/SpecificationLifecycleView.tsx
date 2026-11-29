@@ -268,6 +268,7 @@ export const SpecificationLifecycleView: React.FC<SpecificationLifecycleViewProp
                       const text = `${gate.id || ''} ${gate.name || ''} ${gate.details || ''}`.toLowerCase();
                       if (text.includes('requirement') || text.includes('scope')) return 'Fix in Requirements →';
                       if (text.includes('architecture') || text.includes('rap') || text.includes('draft') || text.includes('table')) return 'Fix in Architecture →';
+                      if (text.includes('approval') || text.includes('gate_02')) return 'Approve Below ↓';
                       return 'Fix in Data Model →';
                     })()}
                   </button>

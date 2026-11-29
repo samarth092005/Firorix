@@ -133,7 +133,11 @@ export function generateFioriAnnotationsXml(project, architecture, uiConfig = {}
     }
     xml += `            </Record>\n`;
   }
-  for (const f of fields) {
+  const visibleCols = Array.isArray(uiPrefs.visibleColumns) && uiPrefs.visibleColumns.length > 0
+    ? fields.filter((f) => uiPrefs.visibleColumns.includes(f.name))
+    : fields;
+  const lineItemFields = visibleCols.length > 0 ? visibleCols : fields;
+  for (const f of lineItemFields) {
     xml += `            <Record Type="UI.DataField">\n`;
     xml += `              <PropertyValue Property="Value" Path="${f.name}"/>\n`;
     xml += `              <PropertyValue Property="Label" String="${resolveLabel(f)}"/>\n`;

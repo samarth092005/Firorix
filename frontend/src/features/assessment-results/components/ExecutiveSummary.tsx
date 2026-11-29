@@ -112,13 +112,6 @@ export const ExecutiveSummary: React.FC<ExecutiveSummaryProps> = ({
             OVERALL STATUS
           </span>
           <StatusBadge status={overallStatus} size="md" />
-          <span style={{ fontSize: '11px', color: 'var(--fiori-text-secondary, #64748B)' }}>
-            {overallStatus === 'VERIFIED'
-              ? 'Multi-evidence verification complete'
-              : overallStatus === 'PENDING_VERIFICATION'
-              ? 'Awaiting Basis S21 activation'
-              : 'Evaluated with notes'}
-          </span>
         </div>
 
         {/* Pillar 2: Transaction Classification */}
@@ -215,94 +208,7 @@ export const ExecutiveSummary: React.FC<ExecutiveSummaryProps> = ({
             {assessment.programName ? `S21-200 Active (${assessment.programName})` : 'Client 200 (Requires Basis activation)'}
           </span>
         </div>
-
-        {/* Pillar 6: Evidence Completeness Score */}
-        <div
-          style={{
-            padding: '14px',
-            borderRadius: 'var(--radius-sm, 4px)',
-            backgroundColor: 'var(--fiori-surface-subtle, #F8FAFC)',
-            border: '1px solid var(--fiori-border, #E2E8F0)',
-            display: 'flex',
-            flexDirection: 'column',
-            justifyContent: 'space-between',
-            gap: '8px'
-          }}
-        >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ fontSize: '11px', fontWeight: 600, color: 'var(--fiori-text-secondary, #64748B)' }}>
-              EVIDENCE SCORE
-            </span>
-            <span
-              style={{
-                fontSize: '11px',
-                fontWeight: 700,
-                color: 'var(--fiori-primary, #0A6ED1)',
-                fontFamily: 'var(--font-mono)'
-              }}
-            >
-              {evidenceScore.totalScore}/100
-            </span>
-          </div>
-
-          {/* Progress Bar */}
-          <div
-            style={{
-              height: '6px',
-              backgroundColor: '#E2E8F0',
-              borderRadius: '3px',
-              overflow: 'hidden'
-            }}
-          >
-            <div
-              style={{
-                height: '100%',
-                width: `${evidenceScore.totalScore}%`,
-                backgroundColor:
-                  evidenceScore.totalScore >= 80
-                    ? 'var(--fiori-success, #188918)'
-                    : evidenceScore.totalScore >= 60
-                    ? 'var(--fiori-primary, #0A6ED1)'
-                    : 'var(--fiori-warning, #E9730C)'
-              }}
-            />
-          </div>
-
-          <span style={{ fontSize: '11px', color: 'var(--fiori-text-secondary, #64748B)' }}>
-            {evidenceScore.completenessLabel} Completeness
-          </span>
-        </div>
       </div>
-
-      {/* Primary Recommendation Banner */}
-      <div
-        style={{
-          padding: '16px 20px',
-          borderRadius: 'var(--radius-sm, 4px)',
-          backgroundColor: '#F0F7FD',
-          border: '1px solid #B8D5F8',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: '8px'
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <CheckCircle2 size={16} color="var(--fiori-primary, #0A6ED1)" />
-          <strong style={{ fontSize: '13px', color: 'var(--fiori-navy, #102A43)' }}>
-            Target Architectural Recommendation
-          </strong>
-        </div>
-
-        <p style={{ margin: 0, fontSize: '13px', lineHeight: 1.5, color: 'var(--fiori-text-primary, #1B2838)' }}>
-          {recommendation.recommendedAction}
-        </p>
-
-        <div style={{ fontSize: '11px', color: 'var(--fiori-text-secondary, #64748B)', marginTop: '4px' }}>
-          <strong>Rationale: </strong>{assessment.rationale || recommendation.recommendedAction || 'Verified standard application aligned with target S/4HANA landscape.'}
-        </div>
-      </div>
-
-     
     </div>
   );
 };

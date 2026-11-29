@@ -85,6 +85,58 @@ export const DataModelDesigner: React.FC<DataModelDesignerProps> = ({
   const [isSuggesting, setIsSuggesting] = useState<boolean>(false);
   const [suggestedModel, setSuggestedModel] = useState<any>(null);
   const [selectedArchetypePattern, setSelectedArchetypePattern] = useState<'MASTER_DETAIL' | 'FLAT_OBJECT' | 'ANALYTICAL'>('MASTER_DETAIL');
+  const [se11ModalOpen, setSe11ModalOpen] = useState<boolean>(false);
+  const [se11Text, setSe11Text] = useState<string>('Lifnr,Supplier ID,abap.char,10\nSupplierName,Supplier Name,abap.char,60\nNetAmount,Net Amount,abap.curr,15\nCurrency,Currency,abap.cuky,5\nDocStatus,Status,abap.char,20');
+  const [se11Importing, setSe11Importing] = useState<boolean>(false);
+
+  const handleImportSe11Fields = async () => {
+    if (!selectedEntityId || !se11Text.trim()) return;
+    setSe11Importing(true);
+    setError(null);
+    try {
+      const lines = se11Text
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter((l) => l && !/^fieldname[,|\t]/i.test(l));
+      let added = 0;
+      for (const line of lines) {
+        const parts = line.split(/[,\t|]+/).map((p) => p.trim()).filter(Boolean);
+        if (parts.length === 0) continue;
+        const rawName = parts[0].replace(/[^a-zA-Z0-9_]/g, '');
+        if (!rawName) continue;
+        const label = parts[1] || rawName;
+        const rawType = (parts[2] || 'abap.char').toLowerCase();
+        const type = rawType.startsWith('abap.') || rawType === 'sysuuid_x16'
+          ? rawType
+          : rawType.includes('curr') ? 'abap.curr'
+          : rawType.includes('cuky') ? 'abap.cuky'
+          : rawType.includes('quan') ? 'abap.quan'
+          : rawType.includes('unit') ? 'abap.unit'
+          : rawType.includes('dats') || rawType.includes('date') ? 'abap.dats'
+          : rawType.includes('int') ? 'abap.int4'
+          : rawType.includes('dec') ? 'abap.dec'
+          : 'abap.char';
+        const length = Number(parts[3]) || (type === 'abap.cuky' ? 5 : type === 'abap.dats' ? 8 : 40);
+        await defaultFrontendGenerationProjectService.addField(project.projectId, selectedEntityId, {
+          name: rawName,
+          label,
+          type,
+          length,
+          isKey: false,
+          isMandatory: false
+        });
+        added++;
+      }
+      const updated = await defaultFrontendGenerationProjectService.getProject(project.projectId);
+      onProjectUpdated(updated);
+      setSuccessMsg(`Imported ${added} field(s) from SE11/CSV into ${selectedEntity?.name || 'entity'}.`);
+      setSe11ModalOpen(false);
+    } catch (err: any) {
+      setError(err.message || 'Failed to import SE11/CSV fields');
+    } finally {
+      setSe11Importing(false);
+    }
+  };
 
   // CDS search state
   const [cdsSearch, setCdsSearch] = useState('');
@@ -670,9 +722,9 @@ export const DataModelDesigner: React.FC<DataModelDesignerProps> = ({
               fontWeight: 600,
               cursor: 'pointer'
             }}
-            title="Proceed to RAP Architecture Designer"
+            title="Proceed to Architecture & Gates"
           >
-            Handoff to Architecture <ArrowRight size={16} />
+            Next: Architecture &amp; Gates <ArrowRight size={16} />
           </button>
         </div>
       </div>
@@ -689,8 +741,8 @@ export const DataModelDesigner: React.FC<DataModelDesignerProps> = ({
         </div>
       )}
 
-      {/* Main 3-Pane Layout */}
-      <div style={{ display: 'grid', gridTemplateColumns: '300px 1fr 340px', gap: '16px', flex: 1, minHeight: '520px' }}>
+      {/* Main Pane Layout */}
+      <div style={{ display: 'grid', gridTemplateColumns: validationReport && (validationReport.findings?.length || 0) > 0 ? '280px 1fr 320px' : '280px 1fr', gap: '16px', flex: 1, minHeight: '520px' }}>
         {/* Left Column: Entity Hierarchy Tree */}
         <div style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: '8px', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
           <div style={{ padding: '14px 16px', borderBottom: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -758,7 +810,7 @@ export const DataModelDesigner: React.FC<DataModelDesignerProps> = ({
                     </div>
 
                     <div style={{ fontSize: '11px', color: '#64748b', marginTop: '4px' }}>
-                      {ent.fields?.length || 0} fields • CDS: {ent.cdsViewName || ent.name}
+                      {ent.fields?.length || 0} fields • CDS: {ent.cdsViewName || `ZI_${String(ent.name || 'ENTITY').replace(/^(Z_I_|Z_C_|ZI_|ZC_|Z_)/i, '').toUpperCase()}`}
                     </div>
                   </div>
                 );
@@ -849,6 +901,26 @@ export const DataModelDesigner: React.FC<DataModelDesignerProps> = ({
 
                 <div style={{ display: 'flex', gap: '8px' }}>
                   <button
+                    onClick={() => setSe11ModalOpen(true)}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '4px',
+                      padding: '6px 12px',
+                      background: '#F8FAFC',
+                      color: '#0F172A',
+                      border: '1px solid #CBD5E1',
+                      borderRadius: '4px',
+                      fontSize: '12px',
+                      fontWeight: 600,
+                      cursor: 'pointer'
+                    }}
+                    title="Paste SE11 table columns or CSV fields for custom Z* T-codes"
+                  >
+                    Import SE11 / CSV
+                  </button>
+
+                  <button
                     onClick={() => setFieldModalOpen(true)}
                     style={{
                       display: 'inline-flex',
@@ -903,7 +975,7 @@ export const DataModelDesigner: React.FC<DataModelDesignerProps> = ({
                         <td style={{ padding: '8px', color: '#475569' }}>{f.label}</td>
                         <td style={{ padding: '8px', fontFamily: 'monospace', color: '#0284c7' }}>{f.type}</td>
                         <td style={{ padding: '8px' }}>{f.length || '-'}</td>
-                        <td style={{ padding: '8px' }}>{f.isKey ? <Key size={14} color="#f59e0b" /> : '-'}</td>
+                        <td style={{ padding: '8px' }}>{f.isKey || f.semanticRole === 'KEY' ? <Key size={14} color="#f59e0b" /> : '-'}</td>
                         <td style={{ padding: '8px' }}>{f.isMandatory ? '✓' : '-'}</td>
                         <td style={{ padding: '8px', fontSize: '11px', color: '#64748b' }}>{f.semanticRole}</td>
                         <td style={{ padding: '8px', fontSize: '11px', fontFamily: 'monospace' }}>
@@ -931,7 +1003,8 @@ export const DataModelDesigner: React.FC<DataModelDesignerProps> = ({
           )}
         </div>
 
-        {/* Right Column: Multi-Category Validation Panel */}
+        {/* Right Column: Multi-Category Validation Panel (shown when findings exist) */}
+        {validationReport && (validationReport.findings?.length || 0) > 0 && (
         <div style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: '8px', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
           <div style={{ padding: '14px 16px', borderBottom: '1px solid #e2e8f0', fontWeight: 600, fontSize: '14px', color: '#1e293b' }}>
             Validation Findings & Clean Core Rules
@@ -993,6 +1066,7 @@ export const DataModelDesigner: React.FC<DataModelDesignerProps> = ({
             )}
           </div>
         </div>
+        )}
       </div>
 
       {/* Modal: Add Entity */}
@@ -1643,6 +1717,47 @@ export const DataModelDesigner: React.FC<DataModelDesignerProps> = ({
                   </button>
                 </div>
               ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {se11ModalOpen && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(15, 23, 42, 0.5)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 1200,
+            padding: '16px'
+          }}
+        >
+          <div style={{ width: '100%', maxWidth: '560px', backgroundColor: '#FFFFFF', borderRadius: '10px', padding: '20px', display: 'flex', flexDirection: 'column', gap: '12px', boxShadow: '0 20px 40px rgba(15,23,42,0.2)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 700, color: '#0F172A' }}>
+                Import SE11 Table / CSV Fields ({selectedEntity?.name})
+              </h3>
+              <button type="button" onClick={() => setSe11ModalOpen(false)} style={{ background: 'none', border: 'none', fontSize: '16px', cursor: 'pointer', color: '#64748B' }}>✕</button>
+            </div>
+            <p style={{ margin: 0, fontSize: '12.5px', color: '#64748B' }}>
+              Paste one field per line: <code>FieldName, Label, ABAPType, Length</code> (comma, tab, or pipe separated). Ideal for custom <strong>Z*</strong> T-codes without online metadata.
+            </p>
+            <textarea
+              rows={7}
+              value={se11Text}
+              onChange={(e) => setSe11Text(e.target.value)}
+              style={{ width: '100%', padding: '10px', fontFamily: 'monospace', fontSize: '12px', borderRadius: '6px', border: '1px solid #CBD5E1', boxSizing: 'border-box' }}
+            />
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
+              <button type="button" onClick={() => setSe11ModalOpen(false)} style={{ padding: '7px 14px', borderRadius: '6px', border: '1px solid #CBD5E1', background: '#fff', fontSize: '12.5px', cursor: 'pointer' }}>
+                Cancel
+              </button>
+              <button type="button" disabled={se11Importing} onClick={handleImportSe11Fields} style={{ padding: '7px 14px', borderRadius: '6px', border: 'none', background: '#0066FF', color: '#fff', fontSize: '12.5px', fontWeight: 600, cursor: 'pointer' }}>
+                {se11Importing ? 'Importing...' : 'Import Fields'}
+              </button>
             </div>
           </div>
         </div>

@@ -377,6 +377,9 @@ export class GenerationHandoffStore {
           packageName: assessment.packageName || 'FBAS',
           softwareComponent: assessment.softwareComponent || 'S4CORE 108 SP0003'
         },
+        businessContextText: typeof payload.businessContextText === 'string' ? payload.businessContextText.slice(0, 8000) : '',
+        screenshotBase64: typeof payload.screenshotBase64 === 'string' ? payload.screenshotBase64 : null,
+        screenshotMimeType: typeof payload.screenshotMimeType === 'string' ? payload.screenshotMimeType : 'image/png',
         createdAt: now,
         updatedAt: now,
         createdBy: actorId,

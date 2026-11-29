@@ -16,7 +16,7 @@
  */
 
 import { defaultTransactionMasterIndex } from './transactionMasterIndex.js';
-import { synthesizeTransactionTitle } from './standardTransactionKnowledge.js';
+import { synthesizeTransactionTitle, normalizeCustomTransactionNaming } from './standardTransactionKnowledge.js';
 
 export const TRANSACTION_EXISTENCE_STATES = Object.freeze({
   CONFIRMED_EXISTING: 'CONFIRMED_EXISTING',
@@ -328,8 +328,27 @@ export class TransactionDescriptionProvider {
       };
     }
 
+    const isCustomNamespace = cleanTcode.startsWith('Z') || cleanTcode.startsWith('Y');
+
     // Check live ADT repository description
     if (options.adtTx && options.adtTx.description) {
+      if (isCustomNamespace) {
+        const norm = normalizeCustomTransactionNaming({
+          tcode: cleanTcode,
+          sapDescription: options.adtTx.description,
+          programName: options.adtTx.program || '',
+          packageName: options.adtTx.packageName || ''
+        });
+        return {
+          description: norm.businessDisplayTitle,
+          language: lang,
+          provenance: 'LIVE_SAP_S21_ADT',
+          namingEvidenceStatus: norm.namingEvidenceStatus,
+          technicalClassification: norm.technicalClassification,
+          originalTcode: norm.originalTcode,
+          inferredModule: norm.inferredModule
+        };
+      }
       return {
         description: options.adtTx.description,
         language: lang,
@@ -342,7 +361,25 @@ export class TransactionDescriptionProvider {
       return {
         description: options.correlatedService.description,
         language: 'EN',
-        provenance: 'INFERRED_FROM_GATEWAY'
+        provenance: 'INFERRED_FROM_GATEWAY',
+        ...(isCustomNamespace ? { namingEvidenceStatus: 'INFERRED', technicalClassification: 'Custom SAP Transaction', originalTcode: cleanTcode } : {})
+      };
+    }
+
+    if (isCustomNamespace) {
+      const norm = normalizeCustomTransactionNaming({
+        tcode: cleanTcode,
+        programName: options.adtTx?.program || '',
+        packageName: options.adtTx?.packageName || ''
+      });
+      return {
+        description: norm.businessDisplayTitle,
+        language: lang,
+        provenance: 'DYNAMICALLY_SYNTHESIZED',
+        namingEvidenceStatus: norm.namingEvidenceStatus,
+        technicalClassification: norm.technicalClassification,
+        originalTcode: norm.originalTcode,
+        inferredModule: norm.inferredModule
       };
     }
 

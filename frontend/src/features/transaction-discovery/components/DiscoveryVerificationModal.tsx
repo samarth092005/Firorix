@@ -312,8 +312,19 @@ export const DiscoveryVerificationModal: React.FC<DiscoveryVerificationModalProp
                     <span style={{ fontSize: '15px', fontWeight: 700, color: '#1E293B' }}>
                       {metadata.description || 'SAP Transaction'}
                     </span>
+                    {isCustom && (
+                      <span style={{ fontSize: '11px', fontWeight: 600, color: '#475569', backgroundColor: '#F1F5F9', padding: '2px 7px', borderRadius: '4px' }}>
+                        Custom SAP Transaction
+                      </span>
+                    )}
                   </div>
                   <p style={{ margin: '4px 0 0 0', fontSize: '12px', color: hasStandardApp ? '#15803D' : '#1E40AF' }}>
+                    {isCustom && (metadata as any).namingMetadata ? (
+                      <>
+                        Module: <strong>{(metadata as any).namingMetadata.inferredModule}</strong> · Business Purpose:{' '}
+                        <strong>{(metadata as any).namingMetadata.businessPurposeStatus}</strong> ·{' '}
+                      </>
+                    ) : null}
                     {metadata.verificationStatus === 'PENDING_VERIFICATION'
                       ? (hasStandardApp
                           ? 'Official Standard Fiori Application Found • DDIC details pending direct S21 read'
@@ -404,7 +415,9 @@ export const DiscoveryVerificationModal: React.FC<DiscoveryVerificationModalProp
                   <div>
                     <span style={{ color: '#64748B', display: 'block', fontSize: '11px' }}>Package</span>
                     <span style={{ fontFamily: 'monospace', fontWeight: 700, color: '#0F172A' }}>
-                      {metadata.packageName || (isCustom ? '$TMP' : 'BASIS')}
+                      {(!metadata.packageName || metadata.packageName === 'Z_PENDING_VERIFICATION' || metadata.packageName === 'PENDING_VERIFICATION')
+                        ? 'Pending S21 Verification'
+                        : metadata.packageName}
                     </span>
                   </div>
                   <div>
@@ -416,7 +429,7 @@ export const DiscoveryVerificationModal: React.FC<DiscoveryVerificationModalProp
                   <div>
                     <span style={{ color: '#64748B', display: 'block', fontSize: '11px' }}>Classification</span>
                     <span style={{ fontWeight: 700, color: isCustom ? '#D97706' : '#2563EB' }}>
-                      {isCustom ? 'CUSTOM DYNPRO' : 'STANDARD SAP'}
+                      {isCustom ? 'Custom SAP Transaction' : 'STANDARD SAP'}
                     </span>
                   </div>
                 </div>
@@ -717,7 +730,7 @@ export const DiscoveryVerificationModal: React.FC<DiscoveryVerificationModalProp
                     onClick={() => {
                       const app = existingGeneratedApps[0];
                       onClose();
-                      navigate(`/generation-studio?projectId=${encodeURIComponent(app.projectId)}&view=${app.hasFiori ? 'preview-validation' : 'workspace'}`);
+                      navigate(`/generation-studio?projectId=${encodeURIComponent(app.projectId)}&view=${app.hasFiori ? 'preview-validation' : 'launchpad'}`);
                     }}
                     style={{
                       display: 'inline-flex',

@@ -1,7 +1,6 @@
 import React from 'react';
 import {
   ArrowRight,
-  BookOpen,
   CheckCircle2,
   Circle,
   Cpu,
@@ -185,27 +184,6 @@ export const LaunchpadView: React.FC<LaunchpadViewProps> = ({
               </p>
             </div>
           </div>
-
-          <button
-            type="button"
-            onClick={onOpenGuide}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '7px',
-              padding: '9px 15px',
-              borderRadius: '8px',
-              border: '1px solid #CBD5E1',
-              backgroundColor: '#FFFFFF',
-              color: '#1E293B',
-              fontSize: '13px',
-              fontWeight: 600,
-              cursor: 'pointer'
-            }}
-          >
-            <BookOpen size={15} color="#0066FF" />
-            <span>6-Step Guide</span>
-          </button>
         </div>
 
         {/* 6-Step Visual Roadmap (Display-Only Status) */}
@@ -258,6 +236,28 @@ export const LaunchpadView: React.FC<LaunchpadViewProps> = ({
                 </div>
               );
             })}
+          </div>
+        </div>
+
+        {/* End-User Value Summary (Before vs After) */}
+        <div style={{ padding: '0 28px 22px' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '12px' }}>
+            <div style={{ padding: '14px 16px', borderRadius: '10px', border: '1px solid #FECACA', backgroundColor: '#FEF2F2' }}>
+              <div style={{ fontSize: '11px', fontWeight: 700, color: '#B91C1C', textTransform: 'uppercase', marginBottom: '4px' }}>
+                Before · Legacy SAP GUI ({tCode})
+              </div>
+              <div style={{ fontSize: '12.5px', color: '#7F1D1D', lineHeight: 1.5 }}>
+                Classic SAP GUI screens, desktop-only access, manual single-item processing, and tightly coupled custom exits.
+              </div>
+            </div>
+            <div style={{ padding: '14px 16px', borderRadius: '10px', border: '1px solid #BBF7D0', backgroundColor: '#F0FDF4' }}>
+              <div style={{ fontSize: '11px', fontWeight: 700, color: '#15803D', textTransform: 'uppercase', marginBottom: '4px' }}>
+                After · New SAP Fiori Horizon App
+              </div>
+              <div style={{ fontSize: '12.5px', color: '#14532D', lineHeight: 1.5 }}>
+                Browser &amp; mobile ready, instant search/KPIs, bulk &amp; custom actions, Clean Core OData V4 backend, and 1-click runnable ZIP.
+              </div>
+            </div>
           </div>
         </div>
 

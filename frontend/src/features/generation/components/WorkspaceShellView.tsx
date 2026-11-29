@@ -174,7 +174,7 @@ export const WorkspaceShellView: React.FC<WorkspaceShellViewProps> = ({
   onProjectUpdated,
   onOpenGuide
 }) => {
-  if (viewId === 'launchpad' && project) {
+  if ((viewId === 'launchpad' || (viewId as string) === 'workspace') && project) {
     return (
       <div className="workspace-canvas">
         <LaunchpadView

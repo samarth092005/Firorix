@@ -121,6 +121,16 @@ export const BuildWorkspaceView: React.FC<BuildWorkspaceViewProps> = ({
       a.filePath === 'package.json'
   ).length;
 
+  const runs: any[] = (project.artifactRegistry as any)?.generationRuns || [];
+  const lastGenTs = runs.length > 0
+    ? Math.max(...runs.map((r) => new Date(r.completedAt || r.startedAt || 0).getTime()))
+    : 0;
+  const specTs = Math.max(
+    new Date((project.requirementsSpec as any)?.updatedAt || 0).getTime(),
+    new Date((project.dataModelSpec as any)?.updatedAt || 0).getTime()
+  );
+  const isBuildStale = lastGenTs > 0 && specTs > lastGenTs;
+
   if (activeCard === 'abap') {
     return (
       <div className="studio-zoom-expanded" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
@@ -327,7 +337,9 @@ export const BuildWorkspaceView: React.FC<BuildWorkspaceViewProps> = ({
 
           <button
             type="button"
+            disabled={fioriCount === 0 || isFullStackBuilding}
             onClick={() => onNavigateView('preview-validation')}
+            title={fioriCount === 0 ? 'Click Generate Full Stack (ABAP + Fiori) first' : 'Proceed to Live Preview'}
             style={{
               display: 'inline-flex',
               alignItems: 'center',
@@ -335,11 +347,11 @@ export const BuildWorkspaceView: React.FC<BuildWorkspaceViewProps> = ({
               padding: '9px 16px',
               borderRadius: '8px',
               border: '1px solid #CBD5E1',
-              backgroundColor: '#FFFFFF',
-              color: '#0F172A',
+              backgroundColor: fioriCount === 0 ? '#F1F5F9' : '#FFFFFF',
+              color: fioriCount === 0 ? '#94A3B8' : '#0F172A',
               fontSize: '13px',
               fontWeight: 600,
-              cursor: 'pointer'
+              cursor: fioriCount === 0 || isFullStackBuilding ? 'not-allowed' : 'pointer'
             }}
           >
             <span>Next: Live Preview</span>
@@ -347,6 +359,26 @@ export const BuildWorkspaceView: React.FC<BuildWorkspaceViewProps> = ({
           </button>
         </div>
       </div>
+
+      {isBuildStale && !isFullStackBuilding && buildProgress.validation !== 'done' && (
+        <div
+          style={{
+            padding: '12px 16px',
+            backgroundColor: '#FFFBEB',
+            border: '1px solid #FDE68A',
+            borderRadius: '8px',
+            color: '#92400E',
+            fontSize: '13px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '10px',
+            flexWrap: 'wrap'
+          }}
+        >
+          <span><strong>Specifications updated since last build:</strong> Click <strong>Generate Full Stack (ABAP + Fiori)</strong> to sync your latest Requirements, UI Floorplan, and CDS changes.</span>
+        </div>
+      )}
 
       {buildError && (
         <div

@@ -606,7 +606,7 @@ export const ArchitectureDesigner: React.FC<ArchitectureDesignerProps> = ({
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
               {[
                 'CDS Interface & Projection Views',
-                'Metadata Extension (.mde)',
+                'Metadata Extension (.ddlx.asddlxs)',
                 'DCL Access Control',
                 ...(isReadOnly ? [] : ['Transparent Active Table', 'Behavior Definition (BDEF)', 'Behavior Pool Class']),
                 ...(!isReadOnly && draftEnabled ? ['Draft Table'] : []),

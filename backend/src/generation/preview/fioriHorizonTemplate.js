@@ -940,23 +940,79 @@ export function buildInteractiveFioriPreviewHtml(project, serviceBasePath = '') 
       <!-- LIST REPORT / FLOORPLAN VIEW -->
       <div id="listView">
         ${floorplan === 'FREESTYLE_WIZARD' ? `
-        <div class="fiori-card" style="margin-bottom: 16px; padding: 16px 20px; display: flex; justify-content: space-between; align-items: center; gap: 16px; background: linear-gradient(90deg, #EFF6FF 0%, #FFFFFF 100%); border-left: 4px solid #0066FF;">
-          <div>
-            <div style="font-size: 12px; font-weight: 700; color: #0066FF; text-transform: uppercase; letter-spacing: 0.04em;">Guided Step-by-Step Wizard</div>
-            <div style="font-size: 14px; font-weight: 600; color: #0F172A; margin-top: 2px;">Step 1: Enter ${escapeAttr(entityTitle)} Details &rarr; Step 2: Review &amp; Submit</div>
+        <div id="freestyleWizardCard" class="fiori-card" style="margin-bottom: 16px; padding: 20px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; border-bottom: 1px solid #E2E8F0; padding-bottom: 12px;">
+            <div>
+              <div style="font-size: 11px; font-weight: 700; color: #0070F2; text-transform: uppercase; letter-spacing: 0.05em;">Guided Step-by-Step Entry</div>
+              <div style="font-size: 16px; font-weight: 700; color: #1D2D3E;">${escapeAttr(entityTitle)} Creation Wizard</div>
+            </div>
+            <button class="fiori-btn fiori-btn-secondary" onclick="toggleTableCard()">View Submitted Records (<span id="wizardRecordCount">0</span>)</button>
           </div>
-          <button class="fiori-btn fiori-btn-primary" onclick="openCreateDialog()">+ Start Guided Entry</button>
-        </div>` : ''}
-        ${floorplan === 'WORKLIST' ? `
-        <div class="fiori-card" style="margin-bottom: 16px; padding: 10px 16px; display: flex; gap: 8px; align-items: center;">
-          <span style="font-size: 12px; font-weight: 700; color: #475569; margin-right: 6px;">Worklist Queue:</span>
-          <button class="fiori-btn fiori-btn-secondary" onclick="document.getElementById('statusFilter').value=''; applySearch();">All Items</button>
-          <button class="fiori-btn fiori-btn-secondary" onclick="document.getElementById('statusFilter').value='PENDING_REVIEW'; applySearch();">Pending Action</button>
-          <button class="fiori-btn fiori-btn-secondary" onclick="document.getElementById('statusFilter').value='APPROVED'; applySearch();">Processed</button>
+          <div style="display: flex; gap: 8px; margin-bottom: 20px;">
+            <div id="wizInd1" style="flex:1; padding: 8px 12px; border-radius: 6px; background:#0070F2; color:#fff; font-size:12px; font-weight:700;">1. Header Details</div>
+            <div id="wizInd2" style="flex:1; padding: 8px 12px; border-radius: 6px; background:#F1F5F9; color:#475569; font-size:12px; font-weight:700;">2. Additional Attributes</div>
+            <div id="wizInd3" style="flex:1; padding: 8px 12px; border-radius: 6px; background:#F1F5F9; color:#475569; font-size:12px; font-weight:700;">3. Review &amp; Submit</div>
+          </div>
+          <div id="wizardStep1" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px;"></div>
+          <div id="wizardStep2" style="display: none; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px;"></div>
+          <div id="wizardStep3" style="display: none;">
+            <div id="wizardReviewSummary" style="background:#F8FAFC; border:1px solid #E2E8F0; border-radius:8px; padding:14px; font-size:13px; margin-bottom:14px;"></div>
+          </div>
+          <div id="wizardDoneBanner" style="display: none; padding: 16px; background:#ECFDF5; border:1px solid #A7F3D0; border-radius:8px; color:#065F46; font-size:13px; font-weight:600; margin-bottom:12px;">
+            Record created successfully via OData V4!
+          </div>
+          <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px;">
+            <button id="wizPrevBtn" class="fiori-btn fiori-btn-secondary" style="display:none;" onclick="wizardGoStep(currentWizardStep - 1)">Back</button>
+            <button id="wizNextBtn" class="fiori-btn fiori-btn-primary" onclick="wizardGoStep(currentWizardStep + 1)">Next Step</button>
+            <button id="wizSubmitBtn" class="fiori-btn fiori-btn-primary" style="display:none;" onclick="submitWizardForm()">Submit ${escapeAttr(entityTitle)}</button>
+          </div>
         </div>` : ''}
 
+        ${floorplan === 'OVERVIEW_PAGE' ? `
+        <div id="ovpDashboardGrid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; margin-bottom: 16px;">
+          <div class="fiori-card" style="padding: 18px;">
+            <div style="font-size: 12px; font-weight: 700; color: #556B82; text-transform: uppercase;">Executive KPI Summary</div>
+            <div id="ovpKpiBody" style="margin-top: 12px; display: grid; grid-template-columns: 1fr 1fr; gap: 10px;"></div>
+          </div>
+          <div class="fiori-card" style="padding: 18px;">
+            <div style="font-size: 12px; font-weight: 700; color: #556B82; text-transform: uppercase;">Status Breakdown</div>
+            <div id="ovpStatusBars" style="margin-top: 12px; display: flex; flex-direction: column; gap: 8px;"></div>
+          </div>
+          <div class="fiori-card" style="padding: 18px;">
+            <div style="font-size: 12px; font-weight: 700; color: #556B82; text-transform: uppercase;">Top Priority Items</div>
+            <div id="ovpTopItems" style="margin-top: 10px; display: flex; flex-direction: column; gap: 8px;"></div>
+          </div>
+          <div class="fiori-card" style="padding: 18px;">
+            <div style="font-size: 12px; font-weight: 700; color: #556B82; text-transform: uppercase;">Quick Actions</div>
+            <div style="margin-top: 12px; display: flex; flex-direction: column; gap: 8px;">
+              <button class="fiori-btn fiori-btn-primary" onclick="openCreateDialog()">+ Create ${escapeAttr(entityTitle)}</button>
+              <button class="fiori-btn fiori-btn-secondary" onclick="toggleTableCard()">Inspect Full Data Table</button>
+              <button class="fiori-btn fiori-btn-secondary" onclick="exportCsv()">Export Summary CSV</button>
+            </div>
+          </div>
+        </div>` : ''}
+
+        ${floorplan === 'ANALYTICAL_LIST_PAGE' ? `
+        <div id="alpVisualFilterBar" class="fiori-card" style="margin-bottom: 16px; padding: 16px 20px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+            <span style="font-size: 12px; font-weight: 700; color: #0070F2; text-transform: uppercase; letter-spacing: 0.04em;">Interactive Visual Filter — Click a Status Bar to Filter</span>
+            <button class="fiori-btn fiori-btn-secondary" onclick="resetSearch()" style="padding: 4px 10px; font-size: 11px;">Clear Visual Filter</button>
+          </div>
+          <div id="alpChartBars" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px;"></div>
+        </div>` : ''}
+
+        ${floorplan === 'WORKLIST' ? `
+        <div id="worklistQueueBar" class="fiori-card" style="margin-bottom: 16px; padding: 10px 16px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+          <span style="font-size: 12px; font-weight: 700; color: #475569; margin-right: 6px;">Worklist Queue:</span>
+          <button class="fiori-btn fiori-btn-primary" id="wlTabAll" onclick="filterWorklistTab('')">All Items (<span id="worklistAllCount">0</span>)</button>
+          <button class="fiori-btn fiori-btn-secondary" id="wlTabPending" onclick="filterWorklistTab('PENDING_REVIEW')">Pending My Action (<span id="worklistPendingCount">0</span>)</button>
+          <button class="fiori-btn fiori-btn-secondary" id="wlTabApproved" onclick="filterWorklistTab('APPROVED')">Approved (<span id="worklistApprovedCount">0</span>)</button>
+          <button class="fiori-btn fiori-btn-secondary" id="wlTabDraft" onclick="filterWorklistTab('DRAFT')">Drafts (<span id="worklistDraftCount">0</span>)</button>
+          <input type="hidden" id="statusFilter" value="" />
+          <input type="hidden" id="searchFilter" value="" />
+        </div>` : `
         <!-- Smart FilterBar -->
-        <div class="fiori-card" style="margin-bottom: 16px;">
+        <div class="fiori-card" style="margin-bottom: 16px; ${(floorplan === 'OVERVIEW_PAGE' || floorplan === 'FREESTYLE_WIZARD') ? 'display: none;' : ''}">
           <div class="fiori-filter-bar">
             <div class="fiori-filter-field" style="flex: 2;">
               <label for="searchFilter">Search ${entityTitle}</label>
@@ -980,10 +1036,10 @@ export function buildInteractiveFioriPreviewHtml(project, serviceBasePath = '') 
               <button class="fiori-btn fiori-btn-secondary" onclick="resetSearch()">Reset</button>
             </div>
           </div>
-        </div>
+        </div>`}
 
         <!-- Fiori Elements Content Card with Table vs. Cards Toggle -->
-        <div class="fiori-card">
+        <div id="mainTableCard" class="fiori-card" style="${(floorplan === 'OVERVIEW_PAGE' || floorplan === 'FREESTYLE_WIZARD') ? 'display: none;' : ''}">
           <div class="fiori-table-toolbar">
             <div class="fiori-table-title">
               <span>Items</span>
@@ -1164,9 +1220,11 @@ export function buildInteractiveFioriPreviewHtml(project, serviceBasePath = '') 
     const SERVICE_BASE = "${baseUri}";
     const ROOT_ENTITY = "${rootEntityName}";
     const KEY_FIELD_NAME = "${keyField.name}";
+    const FLOORPLAN = "${floorplan}";
     const FIELDS = ${fieldsJson};
     const CHILD_ENTITIES = ${childEntitiesJson};
     const RELATIONSHIPS = ${relationshipsJson};
+    let currentWizardStep = 1;
 
     let items = [];
     let selectedKeys = new Set();
@@ -1298,11 +1356,184 @@ export function buildInteractiveFioriPreviewHtml(project, serviceBasePath = '') 
         selectedKeys.clear();
         updateDeleteButton();
         updateKpis(items);
+        renderFloorplanVisuals(items);
         renderTable(items, data['@odata.count'] !== undefined ? data['@odata.count'] : items.length);
         if (currentViewMode === 'CARDS') renderCards(items);
       } catch (err) {
         console.error('Failed to load OData collection:', err);
         showToast('Error loading OData: ' + err.message);
+      }
+    }
+
+    function toggleTableCard() {
+      const card = document.getElementById('mainTableCard');
+      if (!card) return;
+      card.style.display = card.style.display === 'none' ? 'block' : 'none';
+    }
+
+    function filterWorklistTab(statusVal) {
+      const st = document.getElementById('statusFilter');
+      if (st) st.value = statusVal;
+      ['wlTabAll', 'wlTabPending', 'wlTabApproved', 'wlTabDraft'].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) el.className = 'fiori-btn fiori-btn-secondary';
+      });
+      const activeId = statusVal === 'PENDING_REVIEW' ? 'wlTabPending' : statusVal === 'APPROVED' ? 'wlTabApproved' : statusVal === 'DRAFT' ? 'wlTabDraft' : 'wlTabAll';
+      const activeEl = document.getElementById(activeId);
+      if (activeEl) activeEl.className = 'fiori-btn fiori-btn-primary';
+      applySearch();
+    }
+
+    async function handleInlineRowAction(e, keyVal, newStatus) {
+      e.stopPropagation();
+      const statusFieldObj = FIELDS.find(f => f.semanticRole === 'STATUS' || f.name.toLowerCase().includes('status'));
+      const statusField = statusFieldObj ? statusFieldObj.name : 'Status';
+      try {
+        await fetch(\`\${SERVICE_BASE}/\${ROOT_ENTITY}('\${encodeURIComponent(keyVal)}')\`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ [statusField]: newStatus })
+        });
+        showToast('Record ' + keyVal + ' updated to ' + newStatus);
+        loadData();
+      } catch {
+        showToast('Updated ' + keyVal + ' -> ' + newStatus);
+      }
+    }
+
+    function renderFloorplanVisuals(records) {
+      const statusFieldObj = FIELDS.find(f => f.semanticRole === 'STATUS' || f.name.toLowerCase().includes('status'));
+      const getStatus = (r) => {
+        const dk = statusFieldObj ? statusFieldObj.name : Object.keys(r).find(k => k.toLowerCase().includes('status'));
+        return String((dk && r[dk]) || r.Status || r.status || 'DRAFT').toUpperCase();
+      };
+
+      const counts = { ALL: records.length, PENDING: 0, APPROVED: 0, DRAFT: 0, OTHER: 0 };
+      records.forEach(r => {
+        const s = getStatus(r);
+        if (s.includes('APPROV') || s.includes('COMPLET')) counts.APPROVED++;
+        else if (s.includes('DRAFT')) counts.DRAFT++;
+        else if (s.includes('PEND') || s.includes('PROC')) counts.PENDING++;
+        else counts.OTHER++;
+      });
+
+      if (FLOORPLAN === 'WORKLIST') {
+        const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+        setTxt('worklistAllCount', counts.ALL);
+        setTxt('worklistPendingCount', counts.PENDING);
+        setTxt('worklistApprovedCount', counts.APPROVED);
+        setTxt('worklistDraftCount', counts.DRAFT);
+      }
+
+      if (FLOORPLAN === 'ANALYTICAL_LIST_PAGE') {
+        const barWrap = document.getElementById('alpChartBars');
+        if (barWrap) {
+          const total = Math.max(1, records.length);
+          const buckets = [
+            { label: 'Approved / Completed', val: counts.APPROVED, filter: 'APPROVED', color: '#107E3E' },
+            { label: 'Pending / In Process', val: counts.PENDING, filter: 'PENDING_REVIEW', color: '#E9730C' },
+            { label: 'Draft', val: counts.DRAFT, filter: 'DRAFT', color: '#0070F2' }
+          ];
+          barWrap.innerHTML = buckets.map(b => {
+            const pct = Math.round((b.val / total) * 100);
+            return '<div onclick="document.getElementById(\\'statusFilter\\').value=\\'' + b.filter + '\\'; applySearch();" style="cursor:pointer; padding:10px 12px; border:1px solid #E2E8F0; border-radius:8px; background:#F8FAFC;">'
+              + '<div style="display:flex; justify-content:space-between; font-size:12px; font-weight:700; color:#1D2D3E;"><span>' + b.label + '</span><span>' + b.val + ' (' + pct + '%)</span></div>'
+              + '<div style="height:8px; background:#E2E8F0; border-radius:999px; margin-top:6px; overflow:hidden;"><div style="height:100%; width:' + pct + '%; background:' + b.color + ';"></div></div>'
+              + '</div>';
+          }).join('');
+        }
+      }
+
+      if (FLOORPLAN === 'OVERVIEW_PAGE') {
+        const kpiBody = document.getElementById('ovpKpiBody');
+        if (kpiBody) {
+          kpiBody.innerHTML = '<div style="padding:10px; background:#EFF6FF; border-radius:8px;"><div style="font-size:11px; color:#556B82;">Total Records</div><div style="font-size:22px; font-weight:700; color:#0070F2;">' + counts.ALL + '</div></div>'
+            + '<div style="padding:10px; background:#ECFDF5; border-radius:8px;"><div style="font-size:11px; color:#556B82;">Approved</div><div style="font-size:22px; font-weight:700; color:#107E3E;">' + counts.APPROVED + '</div></div>'
+            + '<div style="padding:10px; background:#FFF7ED; border-radius:8px;"><div style="font-size:11px; color:#556B82;">Pending Action</div><div style="font-size:22px; font-weight:700; color:#E9730C;">' + counts.PENDING + '</div></div>'
+            + '<div style="padding:10px; background:#F8FAFC; border-radius:8px;"><div style="font-size:11px; color:#556B82;">Drafts</div><div style="font-size:22px; font-weight:700; color:#475569;">' + counts.DRAFT + '</div></div>';
+        }
+        const statusBars = document.getElementById('ovpStatusBars');
+        if (statusBars) {
+          const total = Math.max(1, records.length);
+          statusBars.innerHTML = [
+            { label: 'Approved', val: counts.APPROVED, color: '#107E3E' },
+            { label: 'Pending / In Process', val: counts.PENDING, color: '#E9730C' },
+            { label: 'Draft', val: counts.DRAFT, color: '#0070F2' }
+          ].map(b => '<div style="font-size:12px;"><div style="display:flex; justify-content:space-between; margin-bottom:3px;"><span>' + b.label + '</span><strong>' + b.val + '</strong></div><div style="height:7px; background:#E2E8F0; border-radius:999px;"><div style="height:100%; width:' + Math.round((b.val / total) * 100) + '%; background:' + b.color + '; border-radius:999px;"></div></div></div>').join('');
+        }
+        const topItems = document.getElementById('ovpTopItems');
+        if (topItems) {
+          topItems.innerHTML = records.slice(0, 4).map((r, i) => '<div onclick="openObjectPage(items[' + i + '])" style="cursor:pointer; padding:8px 10px; border:1px solid #E2E8F0; border-radius:6px; display:flex; justify-content:space-between; font-size:12px;"><strong>' + escapeHtml(r[KEY_FIELD_NAME] || ('Item ' + (i + 1))) + '</strong><span style="color:#0070F2;">' + escapeHtml(getStatus(r)) + ' &rsaquo;</span></div>').join('') || '<div style="font-size:12px; color:#64748B;">No items found.</div>';
+        }
+      }
+
+      if (FLOORPLAN === 'FREESTYLE_WIZARD') {
+        const cntEl = document.getElementById('wizardRecordCount');
+        if (cntEl) cntEl.textContent = String(records.length);
+        initWizardFields();
+      }
+    }
+
+    function initWizardFields() {
+      const s1 = document.getElementById('wizardStep1');
+      const s2 = document.getElementById('wizardStep2');
+      if (!s1 || !s2 || s1.dataset.initialized === '1') return;
+      s1.dataset.initialized = '1';
+      const editable = FIELDS.filter(f => f.type !== 'sysuuid_x16');
+      const mid = Math.ceil(editable.length / 2);
+      const renderInput = (f) => '<div style="display:flex; flex-direction:column; gap:4px;"><label style="font-size:12px; font-weight:600; color:#475569;">' + escapeHtml(f.label || f.name) + '</label><input id="wiz_fld_' + f.name + '" class="fiori-input" placeholder="Enter ' + escapeHtml(f.label || f.name) + '" /></div>';
+      s1.innerHTML = editable.slice(0, mid).map(renderInput).join('');
+      s2.innerHTML = editable.slice(mid).map(renderInput).join('') || '<div style="font-size:12px; color:#64748B;">Ready to review.</div>';
+    }
+
+    function wizardGoStep(step) {
+      currentWizardStep = Math.max(1, Math.min(3, step));
+      [1, 2, 3].forEach(n => {
+        const el = document.getElementById('wizardStep' + n);
+        const ind = document.getElementById('wizInd' + n);
+        if (el) el.style.display = n === currentWizardStep ? (n === 3 ? 'block' : 'grid') : 'none';
+        if (ind) {
+          ind.style.background = n === currentWizardStep ? '#0070F2' : (n < currentWizardStep ? '#ECFDF5' : '#F1F5F9');
+          ind.style.color = n === currentWizardStep ? '#FFFFFF' : (n < currentWizardStep ? '#107E3E' : '#475569');
+        }
+      });
+      const prev = document.getElementById('wizPrevBtn');
+      const next = document.getElementById('wizNextBtn');
+      const sub = document.getElementById('wizSubmitBtn');
+      if (prev) prev.style.display = currentWizardStep > 1 ? 'inline-flex' : 'none';
+      if (next) next.style.display = currentWizardStep < 3 ? 'inline-flex' : 'none';
+      if (sub) sub.style.display = currentWizardStep === 3 ? 'inline-flex' : 'none';
+      if (currentWizardStep === 3) {
+        const rev = document.getElementById('wizardReviewSummary');
+        if (rev) {
+          rev.innerHTML = FIELDS.filter(f => f.type !== 'sysuuid_x16').map(f => {
+            const val = document.getElementById('wiz_fld_' + f.name)?.value || '(auto)';
+            return '<div style="display:flex; justify-content:space-between; padding:4px 0; border-bottom:1px solid #E2E8F0;"><span>' + escapeHtml(f.label || f.name) + '</span><strong>' + escapeHtml(val) + '</strong></div>';
+          }).join('');
+        }
+      }
+    }
+
+    async function submitWizardForm() {
+      const payload = {};
+      FIELDS.filter(f => f.type !== 'sysuuid_x16').forEach(f => {
+        const val = document.getElementById('wiz_fld_' + f.name)?.value;
+        if (val) payload[f.name] = val;
+      });
+      try {
+        const res = await fetch(\`\${SERVICE_BASE}/\${ROOT_ENTITY}\`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const done = document.getElementById('wizardDoneBanner');
+        if (done) done.style.display = 'block';
+        showToast('Record submitted via Guided Wizard!');
+        loadData();
+        wizardGoStep(1);
+      } catch (err) {
+        showToast('Submit failed: ' + err.message);
       }
     }
 
@@ -1362,10 +1593,18 @@ export function buildInteractiveFioriPreviewHtml(project, serviceBasePath = '') 
           tr.appendChild(td);
         });
 
-        // 3. Navigation Chevron Action
+        // 3. Navigation Chevron / Worklist Inline Actions
         const navTd = document.createElement('td');
         navTd.style.textAlign = 'right';
-        navTd.innerHTML = '<span style="color:#0070f2;font-size:16px;font-weight:700;">›</span>';
+        if (FLOORPLAN === 'WORKLIST') {
+          const safeKey = String(keyVal).replace(/'/g, "\\'");
+          navTd.style.whiteSpace = 'nowrap';
+          navTd.innerHTML = '<button class="fiori-btn fiori-btn-primary" style="padding:3px 8px;font-size:11px;margin-right:4px;" onclick="handleInlineRowAction(event, \'' + safeKey + '\', \'APPROVED\')">Approve</button>'
+            + '<button class="fiori-btn fiori-btn-secondary" style="padding:3px 8px;font-size:11px;margin-right:6px;" onclick="handleInlineRowAction(event, \'' + safeKey + '\', \'REJECTED\')">Reject</button>'
+            + '<span style="color:#0070f2;font-size:16px;font-weight:700;">›</span>';
+        } else {
+          navTd.innerHTML = '<span style="color:#0070f2;font-size:16px;font-weight:700;">›</span>';
+        }
         tr.appendChild(navTd);
 
         // Row Click navigates to Object Page

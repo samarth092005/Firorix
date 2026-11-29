@@ -29,7 +29,10 @@ export function formatChildCdsViewName(prefixTag, rootName, childName) {
     .replace(/^Z_[IRC]_/i, '')
     .replace(/^Z[IRC]_/i, '')
     .replace(/[^a-zA-Z0-9_]/g, '');
-  const combined = `${prefixTag}${cleanRoot}_${cleanChild}`;
+  const rootPrefix = cleanRoot.replace(/(Header|Head|Hdr|Root|Doc|Order)$/i, '');
+  const combined = rootPrefix.length >= 3 && cleanChild.toUpperCase().startsWith(rootPrefix.toUpperCase())
+    ? `${prefixTag}${cleanChild}`
+    : `${prefixTag}${cleanRoot}_${cleanChild}`;
   return combined.slice(0, 30);
 }
 

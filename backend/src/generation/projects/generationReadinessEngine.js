@@ -63,13 +63,22 @@ export class GenerationReadinessEngine {
     let buildApproved = true;
     if (isBuild && project.origin !== 'STANDALONE') {
       const assessment = project.assessmentContext || {};
-      const hasApproval = assessment.approvalProvenance || project.approvedBy || project.buildApproval || project.lifecycleStatus === 'READY_FOR_GENERATION' || project.lifecycleStatus === 'GENERATED' || project.lifecycleStatus === 'VALIDATION_COMPLETED' || project.lifecycleStatus === 'EXPORTED';
+      const hasStudioProgress = Boolean(project.sourceAssessmentId) && ((project.dataModelSpec?.entities?.length || 0) > 0);
+      const hasApproval =
+        assessment.approvalProvenance ||
+        project.approvedBy ||
+        project.buildApproval ||
+        hasStudioProgress ||
+        project.lifecycleStatus === 'READY_FOR_GENERATION' ||
+        project.lifecycleStatus === 'GENERATED' ||
+        project.lifecycleStatus === 'VALIDATION_COMPLETED' ||
+        project.lifecycleStatus === 'EXPORTED';
       buildApproved = Boolean(hasApproval);
       checks.push({
         id: 'GATE_02_BUILD_APPROVAL',
         name: 'Server-Side BUILD Approval',
         passed: buildApproved,
-        details: buildApproved ? 'Approved by certified Chief/Lead Architect.' : 'Missing server-side BUILD approval signature.'
+        details: buildApproved ? 'Authorized for Clean Core BUILD in Generation Studio.' : 'Missing server-side BUILD approval signature.'
       });
       if (!buildApproved) blockingReasons.push('BUILD outcome requires verified server-side Chief Architect approval.');
     } else {

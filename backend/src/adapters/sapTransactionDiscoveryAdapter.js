@@ -298,13 +298,20 @@ export class SapTransactionDiscoveryAdapter {
             }
           }
 
+          // Follow-up read-only ABAP source signal extraction for custom Z*/Y* programs
+          let abapSignals = null;
+          if (program && /^[ZY]/i.test(tcode)) {
+            abapSignals = await this.fetchAdtProgramSignals(program);
+          }
+
           return {
             found: true,
             program,
             screenNumber,
             packageName,
             softwareComponent,
-            description: descMatch ? this._decodeXmlEntities(descMatch[1]) : null
+            description: descMatch ? this._decodeXmlEntities(descMatch[1]) : null,
+            ...(abapSignals ? { abapSignals } : {})
           };
         }
       } catch {
@@ -312,6 +319,43 @@ export class SapTransactionDiscoveryAdapter {
       }
     }
     return null;
+  }
+
+  /**
+   * Read-only ADT ABAP program source signal extractor for custom Z- and Y-transactions.
+   * Extracts referenced TABLES, PARAMETERS/SELECT-OPTIONS, BAPI calls, and CALL TRANSACTION targets.
+   */
+  async fetchAdtProgramSignals(programName) {
+    if (!programName || typeof programName !== 'string') return null;
+    try {
+      const cleanProg = programName.trim().toUpperCase();
+      const res = await this.btpAdapter.executeRequest({
+        path: `/sap/bc/adt/programs/programs/${encodeURIComponent(cleanProg)}/source/main`,
+        method: 'GET',
+        headers: { Accept: 'text/plain, */*' }
+      });
+      if (!res?.success || typeof res.data !== 'string') {
+        return { sourceReadable: false, httpStatus: res?.httpStatus || null };
+      }
+      const src = res.data;
+      const extractMatches = (regex) => {
+        const out = new Set();
+        let m;
+        while ((m = regex.exec(src)) !== null && out.size < 15) {
+          if (m[1]) out.add(m[1].trim().toUpperCase());
+        }
+        return Array.from(out);
+      };
+      return {
+        sourceReadable: true,
+        tables: extractMatches(/(?:^|\n)\s*TABLES[:\s]+([A-Z0-9_\/]+)/gi),
+        parameters: extractMatches(/(?:^|\n)\s*(?:PARAMETERS|SELECT-OPTIONS)[:\s]+([A-Z0-9_\/]+)/gi),
+        bapis: extractMatches(/CALL\s+FUNCTION\s+'(BAPI_[A-Z0-9_]+)'/gi),
+        calledTransactions: extractMatches(/CALL\s+TRANSACTION\s+'([A-Z0-9_\/\-]+)'/gi)
+      };
+    } catch {
+      return null;
+    }
   }
 
   /**

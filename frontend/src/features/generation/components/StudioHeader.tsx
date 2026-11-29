@@ -17,6 +17,8 @@ interface StudioHeaderProps {
   onOpenToolchain?: () => void;
   onOpenGuide?: () => void;
   isLoading?: boolean;
+  viewMode?: 'TECHNICAL' | 'BUSINESS';
+  onChangeViewMode?: (mode: 'TECHNICAL' | 'BUSINESS') => void;
 }
 
 function formatLifecycleLabel(status?: string): string {
@@ -40,7 +42,9 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({
   onRefresh,
   onOpenToolchain,
   onOpenGuide,
-  isLoading
+  isLoading,
+  viewMode = 'TECHNICAL',
+  onChangeViewMode
 }) => {
   const isArchived = project?.lifecycleStatus === 'ARCHIVED';
 

@@ -330,6 +330,44 @@ If your landscape supports **abapGit**:
       mtime: new Date()
     });
 
+    // 4b. Generate Functional UAT Test Guide (docs/UAT_TEST_CASES.md)
+    const uatReqs = (project.requirementsSpec?.items || []).filter((r) => r.status === 'CONFIRMED');
+    const uatFloorplan = project.requirementsSpec?.uiPreferences?.floorplan || 'LIST_REPORT_OBJECT_PAGE';
+    const uatCustomActions = Array.isArray(project.requirementsSpec?.uiPreferences?.customActions)
+      ? project.requirementsSpec.uiPreferences.customActions
+      : [];
+    let uatMd = `# Functional UAT Test Guide — ${project.projectName}\n\n`;
+    uatMd += `**Source SAP T-Code:** ${project.sourceTransactionCode || 'CUSTOM'}  \n`;
+    uatMd += `**Target Fiori Floorplan:** ${uatFloorplan}  \n`;
+    uatMd += `**Quick Start:** Double-click \`START_APP.bat\` (Windows) or run \`./start-app.sh\` (macOS/Linux).\n\n---\n\n`;
+    uatMd += `## Test Cases (Mapped to Confirmed Requirements)\n\n`;
+    if (uatReqs.length === 0) {
+      uatMd += `1. **Verify List & Search:** Open the app, confirm records load, and filter by key or status.\n`;
+      uatMd += `2. **Verify Create & Validation:** Click Create, test mandatory fields, and save a new record.\n`;
+    } else {
+      uatReqs.forEach((r, idx) => {
+        uatMd += `### UAT-${String(idx + 1).padStart(2, '0')}: ${r.title}\n`;
+        uatMd += `- **Requirement ID:** \`${r.requirementId}\` (${r.category || 'FUNCTIONAL'})\n`;
+        uatMd += `- **Expected Outcome:** ${r.description || 'Verify behavior in Fiori UI and OData V4 service.'}\n`;
+        if (Array.isArray(r.acceptanceCriteria) && r.acceptanceCriteria.length > 0) {
+          uatMd += `- **Verification Steps:**\n${r.acceptanceCriteria.map((c) => `  - [ ] ${c}`).join('\n')}\n`;
+        }
+        uatMd += `\n`;
+      });
+    }
+    if (uatCustomActions.length > 0) {
+      uatMd += `## Custom UI Actions\n`;
+      uatCustomActions.forEach((a, idx) => {
+        const lbl = typeof a === 'string' ? a : (a?.label || a?.title || `Action ${idx + 1}`);
+        uatMd += `- [ ] Trigger **${lbl}** from the toolbar and confirm execution toast.\n`;
+      });
+    }
+    entries.push({
+      path: 'docs/UAT_TEST_CASES.md',
+      content: Buffer.from(uatMd, 'utf-8'),
+      mtime: new Date()
+    });
+
     // 5. Generate .abapgit.xml for standard abapGit compatibility
     const abapGitXml = `<?xml version="1.0" encoding="utf-8"?>
 <asx:abap xmlns:asx="http://www.sap.com/abapxml" version="1.0">

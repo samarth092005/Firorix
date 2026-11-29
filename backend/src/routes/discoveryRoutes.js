@@ -1,7 +1,7 @@
 import { mockSapAdapter } from '../adapters/mockSapAdapter.js';
 import { sanitizeErrorMessage } from '../adapters/btpDestinationAdapter.js';
 import { defaultTransactionDiscoveryService } from '../services/transactionDiscoveryService.js';
-import { STANDARD_TRANSACTION_CATALOG, synthesizeTransactionTitle } from '../services/standardTransactionKnowledge.js';
+import { STANDARD_TRANSACTION_CATALOG, synthesizeTransactionTitle, normalizeCustomTransactionNaming } from '../services/standardTransactionKnowledge.js';
 import { defaultUsagePrioritizationEngine } from '../engine/usagePrioritizationEngine.js';
 import { defaultPfcgRoleMappingEngine } from '../engine/pfcgRoleMappingEngine.js';
 import { readJsonBody } from '../api/index.js';
@@ -411,6 +411,18 @@ export async function handleDiscoveryRoutes(req, res, url, context = {}) {
         : (candidates.length === 0 ? 'NO_STANDARD_APP_EXISTS' : (rawClassification || 'NO_VERIFIED_MATCH'));
       const overallStatus = status;
 
+      const isCustomNamespace = /^[ZY]/i.test(String(effectiveDiscovery.tcode || ''));
+      const customNaming = isCustomNamespace
+        ? normalizeCustomTransactionNaming({
+            tcode: effectiveDiscovery.tcode,
+            sapDescription: (effectiveDiscovery.description && effectiveDiscovery.description !== 'SAP Transaction' && !effectiveDiscovery.description.startsWith('Assessment for '))
+              ? effectiveDiscovery.description
+              : '',
+            programName: effectiveDiscovery.program || effectiveDiscovery.programName || '',
+            packageName: effectiveDiscovery.package || effectiveDiscovery.packageName || ''
+          })
+        : null;
+
       const legacyTx = {
         tcode: effectiveDiscovery.tcode,
         exists: effectiveDiscovery.exists !== undefined
@@ -418,9 +430,12 @@ export async function handleDiscoveryRoutes(req, res, url, context = {}) {
           : (effectiveDiscovery.transactionIdentity?.sapExistenceVerification?.status !== 'NOT_FOUND' &&
              effectiveDiscovery.transactionIdentity?.sapExistenceVerification?.status !== 'UNINDEXED'),
         classification: effectiveDiscovery.classification || 'STANDARD',
-        description: (effectiveDiscovery.description && effectiveDiscovery.description !== 'SAP Transaction' && !effectiveDiscovery.description.startsWith('Assessment for '))
-          ? effectiveDiscovery.description
-          : (STANDARD_TRANSACTION_CATALOG[effectiveDiscovery.tcode]?.description || synthesizeTransactionTitle(effectiveDiscovery.tcode)),
+        description: customNaming
+          ? customNaming.businessDisplayTitle
+          : ((effectiveDiscovery.description && effectiveDiscovery.description !== 'SAP Transaction' && !effectiveDiscovery.description.startsWith('Assessment for '))
+              ? effectiveDiscovery.description
+              : (STANDARD_TRANSACTION_CATALOG[effectiveDiscovery.tcode]?.description || synthesizeTransactionTitle(effectiveDiscovery.tcode))),
+        ...(customNaming ? { namingMetadata: customNaming } : {}),
         program: effectiveDiscovery.program || effectiveDiscovery.programName || STANDARD_TRANSACTION_CATALOG[effectiveDiscovery.tcode]?.program || 'UNKNOWN',
         screenNumber: effectiveDiscovery.screenNumber || '0100',
         packageName: effectiveDiscovery.package || effectiveDiscovery.packageName || STANDARD_TRANSACTION_CATALOG[effectiveDiscovery.tcode]?.packageName || 'FBAS',

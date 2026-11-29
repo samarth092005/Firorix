@@ -62,6 +62,59 @@ export const RequirementsDesigner: React.FC<RequirementsDesignerProps> = ({
   const [uiApproved, setUiApproved] = useState<boolean>(false);
   const [customActionInput, setCustomActionInput] = useState<string>('');
 
+  // Case 3 Custom Z*/Y* Intent & AI Blueprint Synthesis (only shown for Z*/Y* T-Codes)
+  const isCustomZTcode = /^[ZY]/i.test((project.sourceTransactionCode || '').trim());
+  const [customIntentText, setCustomIntentText] = useState<string>('');
+  const [customPatternChoice, setCustomPatternChoice] = useState<string>(
+    project.requirementsSpec?.uiPreferences?.floorplan || 'LIST_REPORT_OBJECT_PAGE'
+  );
+  const [customScreenshotBase64, setCustomScreenshotBase64] = useState<string | null>(null);
+  const [customScreenshotMime, setCustomScreenshotMime] = useState<string>('image/png');
+  const [customScreenshotName, setCustomScreenshotName] = useState<string>('');
+  const [isSynthesizingAi, setIsSynthesizingAi] = useState<boolean>(false);
+
+  const handleCustomScreenshotUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 4 * 1024 * 1024) {
+      setError('SAP GUI screenshot must be under 4 MB.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = typeof reader.result === 'string' ? reader.result : '';
+      const b64 = result.includes(',') ? result.split(',')[1] : result;
+      setCustomScreenshotBase64(b64 || null);
+      setCustomScreenshotMime(file.type || 'image/png');
+      setCustomScreenshotName(file.name);
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleRunCustomAiSynthesis = async () => {
+    setIsSynthesizingAi(true);
+    setError(null);
+    try {
+      const res = await defaultFrontendGenerationProjectService.aiSynthesizeProject(project.projectId, {
+        businessContextText: customIntentText.trim() || undefined,
+        preferredFloorplan: customPatternChoice,
+        screenshotBase64: customScreenshotBase64 || undefined,
+        screenshotMimeType: customScreenshotMime
+      });
+      onProjectUpdated(res.project);
+      await loadRequirements();
+      setActionSuccess(
+        res.aiPowered
+          ? `Tailored ${project.sourceTransactionCode} blueprint synthesized (Requirements, CDS Fields & Mock Data updated).`
+          : `Updated ${project.sourceTransactionCode} floorplan to ${customPatternChoice}.`
+      );
+    } catch (err: any) {
+      setError(err?.message || 'Failed to synthesize custom blueprint.');
+    } finally {
+      setIsSynthesizingAi(false);
+    }
+  };
+
   useEffect(() => {
     if (!activeReqCard) return;
     const onKey = (e: KeyboardEvent) => {
@@ -251,6 +304,15 @@ export const RequirementsDesigner: React.FC<RequirementsDesignerProps> = ({
     setIsLoading(true);
     setError(null);
     try {
+      if (action === 'CONFIRM' && selectedReqId === reqId && editBuffer.title) {
+        await defaultFrontendGenerationProjectService.updateRequirement(project.projectId, reqId, {
+          title: editBuffer.title,
+          description: editBuffer.description,
+          category: editBuffer.category,
+          priority: editBuffer.priority,
+          acceptanceCriteria: editBuffer.acceptanceCriteria
+        });
+      }
       const res = await defaultFrontendGenerationProjectService.confirmRequirement(
         project.projectId,
         reqId,
@@ -401,6 +463,117 @@ export const RequirementsDesigner: React.FC<RequirementsDesignerProps> = ({
         <div className="studio-toast" role="status" aria-live="polite">
           <CheckCircle2 size={15} color="#4ADE80" />
           <span>{actionSuccess}</span>
+        </div>
+      )}
+
+      {/* Case 3 Custom Z- / Y- Intent & AI Blueprint Strip (ONLY shown for Z- / Y- T-Codes) */}
+      {isCustomZTcode && activeReqCard === null && (
+        <div
+          style={{
+            backgroundColor: '#F5F9FF',
+            border: '1px solid #BFDBFE',
+            borderRadius: '10px',
+            padding: '16px 18px',
+            marginBottom: '16px',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '10px'
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+            <span style={{ fontSize: '13px', fontWeight: 700, color: '#0A6ED1' }}>
+              ✨ Custom {project.sourceTransactionCode} Blueprint Tailor (Case 3)
+            </span>
+            <span style={{ fontSize: '11px', color: '#475569' }}>
+              Tailors CDS fields, floorplan &amp; mock data to your exact Z* process
+            </span>
+          </div>
+
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+            {[
+              { id: 'LIST_REPORT_OBJECT_PAGE', label: 'List & Object Page' },
+              { id: 'WORKLIST', label: 'Approval Worklist' },
+              { id: 'ANALYTICAL_LIST_PAGE', label: 'KPI / Analytical Report' },
+              { id: 'OVERVIEW_PAGE', label: 'Overview Cockpit' },
+              { id: 'FREESTYLE_WIZARD', label: 'Guided Wizard' }
+            ].map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => setCustomPatternChoice(p.id)}
+                style={{
+                  padding: '5px 10px',
+                  borderRadius: '999px',
+                  fontSize: '11.5px',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                  border: customPatternChoice === p.id ? '1.5px solid #0066FF' : '1px solid #CBD5E1',
+                  backgroundColor: customPatternChoice === p.id ? '#EFF6FF' : '#FFFFFF',
+                  color: customPatternChoice === p.id ? '#0066FF' : '#475569'
+                }}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+            <input
+              type="text"
+              value={customIntentText}
+              onChange={(e) => setCustomIntentText(e.target.value)}
+              placeholder={`Describe ${project.sourceTransactionCode} purpose or key fields (e.g., Defect Code, Material, Plant, Severity, Close/Approve)...`}
+              style={{
+                flex: '1 1 280px',
+                padding: '8px 10px',
+                borderRadius: '6px',
+                border: '1px solid #CBD5E1',
+                fontSize: '12.5px',
+                backgroundColor: '#FFFFFF'
+              }}
+            />
+            <label
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                padding: '7px 12px',
+                borderRadius: '6px',
+                border: '1px solid #94A3B8',
+                backgroundColor: '#FFFFFF',
+                color: '#334155',
+                fontSize: '12px',
+                fontWeight: 600,
+                cursor: 'pointer'
+              }}
+            >
+              📷 {customScreenshotName ? customScreenshotName.slice(0, 18) : 'SAP GUI Screenshot'}
+              <input
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                onChange={handleCustomScreenshotUpload}
+                style={{ display: 'none' }}
+              />
+            </label>
+            <button
+              type="button"
+              disabled={isSynthesizingAi}
+              onClick={handleRunCustomAiSynthesis}
+              style={{
+                padding: '8px 14px',
+                borderRadius: '6px',
+                border: 'none',
+                backgroundColor: '#0066FF',
+                color: '#FFFFFF',
+                fontSize: '12.5px',
+                fontWeight: 600,
+                cursor: isSynthesizingAi ? 'not-allowed' : 'pointer',
+                opacity: isSynthesizingAi ? 0.7 : 1
+              }}
+            >
+              {isSynthesizingAi ? 'Synthesizing...' : 'Synthesize Custom App'}
+            </button>
+          </div>
         </div>
       )}
 
@@ -555,27 +728,52 @@ export const RequirementsDesigner: React.FC<RequirementsDesignerProps> = ({
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <button
-              type="button"
-              onClick={handleImportAssessment}
-              disabled={isLoading}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '5px',
-                padding: '6px 11px',
-                borderRadius: '6px',
-                border: '1px solid #CBD5E1',
-                backgroundColor: '#FFFFFF',
-                color: '#334155',
-                fontSize: '12px',
-                fontWeight: 600,
-                cursor: 'pointer'
-              }}
-            >
-              <DownloadCloud size={13} />
-              <span>Import Gaps</span>
-            </button>
+            {requirements.some((r) => r.status !== 'CONFIRMED') && (
+              <button
+                type="button"
+                onClick={handleConfirmAllRequirements}
+                disabled={isLoading}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '5px',
+                  padding: '6px 11px',
+                  borderRadius: '6px',
+                  border: '1px solid #BBF7D0',
+                  backgroundColor: '#F0FDF4',
+                  color: '#15803D',
+                  fontSize: '12px',
+                  fontWeight: 600,
+                  cursor: 'pointer'
+                }}
+              >
+                <Check size={13} />
+                <span>Confirm All ({requirements.filter((r) => r.status !== 'CONFIRMED').length})</span>
+              </button>
+            )}
+            {!requirements.some((r) => r.sourceType === 'FIT_GAP_FINDING' || String(r.requirementId).includes('-GAP-')) && (
+              <button
+                type="button"
+                onClick={handleImportAssessment}
+                disabled={isLoading}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '5px',
+                  padding: '6px 11px',
+                  borderRadius: '6px',
+                  border: '1px solid #CBD5E1',
+                  backgroundColor: '#FFFFFF',
+                  color: '#334155',
+                  fontSize: '12px',
+                  fontWeight: 600,
+                  cursor: 'pointer'
+                }}
+              >
+                <DownloadCloud size={13} />
+                <span>Import Gaps</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={async () => {
@@ -933,34 +1131,19 @@ export const RequirementsDesigner: React.FC<RequirementsDesignerProps> = ({
                 </div>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                  <label style={{ fontSize: '12px', fontWeight: 600, color: '#475569' }}>Category</label>
-                  <select
-                    value={editBuffer.category || 'BUSINESS_RULE'}
-                    onChange={(e) => setEditBuffer({ ...editBuffer, category: e.target.value as RequirementCategory })}
-                    style={{ padding: '8px 10px', border: '1px solid #cbd5e1', borderRadius: '4px', fontSize: '13px' }}
-                  >
-                    {Object.keys(CATEGORY_LABELS).map((cat) => (
-                      <option key={cat} value={cat}>
-                        {CATEGORY_LABELS[cat as RequirementCategory]}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                  <label style={{ fontSize: '12px', fontWeight: 600, color: '#475569' }}>Clean Core Impact</label>
-                  <select
-                    value={editBuffer.cleanCoreImpact || 'TIER_2_CLOUD_DEVELOPMENT'}
-                    onChange={(e) => setEditBuffer({ ...editBuffer, cleanCoreImpact: e.target.value })}
-                    style={{ padding: '8px 10px', border: '1px solid #cbd5e1', borderRadius: '4px', fontSize: '13px' }}
-                  >
-                    <option value="TIER_1_STANDARD">Tier 1: Standard CDS/RAP Extension</option>
-                    <option value="TIER_2_CLOUD_DEVELOPMENT">Tier 2: Clean Core RAP Application</option>
-                    <option value="TIER_3_CLASSIC_LEGACY">Tier 3: Classic Custom Code (Requires Exemption)</option>
-                  </select>
-                </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                <label style={{ fontSize: '12px', fontWeight: 600, color: '#475569' }}>Category</label>
+                <select
+                  value={editBuffer.category || 'BUSINESS_RULE'}
+                  onChange={(e) => setEditBuffer({ ...editBuffer, category: e.target.value as RequirementCategory })}
+                  style={{ padding: '8px 10px', border: '1px solid #cbd5e1', borderRadius: '4px', fontSize: '13px' }}
+                >
+                  {Object.keys(CATEGORY_LABELS).map((cat) => (
+                    <option key={cat} value={cat}>
+                      {CATEGORY_LABELS[cat as RequirementCategory]}
+                    </option>
+                  ))}
+                </select>
               </div>
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
@@ -976,7 +1159,7 @@ export const RequirementsDesigner: React.FC<RequirementsDesignerProps> = ({
               {/* Acceptance Criteria */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                 <label style={{ fontSize: '12px', fontWeight: 600, color: '#475569' }}>
-                  Verifiable Acceptance Criteria (Mandatory for Confirmation)
+                  Acceptance Criteria
                 </label>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                   {(editBuffer.acceptanceCriteria || []).map((crit, idx) => (
@@ -1022,45 +1205,12 @@ export const RequirementsDesigner: React.FC<RequirementsDesignerProps> = ({
                 </div>
               </div>
 
-              {/* Provenance Metadata */}
-              <div
-                style={{
-                  padding: '12px',
-                  background: '#f8fafc',
-                  border: '1px solid #e2e8f0',
-                  borderRadius: '6px',
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(3, 1fr)',
-                  gap: '8px',
-                  fontSize: '11px',
-                  color: '#64748b'
-                }}
-              >
-                <div>
-                  <span style={{ fontWeight: 600 }}>Source Type: </span>
-                  {selectedRequirement.sourceType}
+              {selectedRequirement.deferralOrRejectionReason && (
+                <div style={{ padding: '10px 12px', background: '#fef2f2', border: '1px solid #fecaca', borderRadius: '6px', fontSize: '12px', color: '#dc2626' }}>
+                  <span style={{ fontWeight: 600 }}>Rejection Reason: </span>
+                  {selectedRequirement.deferralOrRejectionReason}
                 </div>
-                <div>
-                  <span style={{ fontWeight: 600 }}>Assessment ID: </span>
-                  {selectedRequirement.sourceAssessmentReference || 'None'}
-                </div>
-                <div>
-                  <span style={{ fontWeight: 600 }}>Gap Ref: </span>
-                  {selectedRequirement.relatedGapReference || 'Manual'}
-                </div>
-                {selectedRequirement.confirmedBy && (
-                  <div>
-                    <span style={{ fontWeight: 600 }}>Confirmed By: </span>
-                    {selectedRequirement.confirmedBy}
-                  </div>
-                )}
-                {selectedRequirement.deferralOrRejectionReason && (
-                  <div style={{ gridColumn: 'span 2', color: '#dc2626' }}>
-                    <span style={{ fontWeight: 600 }}>Reason: </span>
-                    {selectedRequirement.deferralOrRejectionReason}
-                  </div>
-                )}
-              </div>
+              )}
 
               {/* Save Button */}
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
@@ -1124,7 +1274,18 @@ export const RequirementsDesigner: React.FC<RequirementsDesignerProps> = ({
                 2. UI &amp; Screen Design Requirements
               </div>
               <div style={{ fontSize: '12px', color: '#64748B' }}>
-                Floorplan: {project.requirementsSpec?.uiPreferences?.floorplan || 'LIST_REPORT_OBJECT_PAGE'} · Customize layout, actions &amp; badges
+                Floorplan:{' '}
+                <strong>
+                  {({
+                    LIST_REPORT_OBJECT_PAGE: 'List Report & Object Page',
+                    WORKLIST: 'Action Worklist Queue',
+                    ANALYTICAL_LIST_PAGE: 'KPI & Analytics Cockpit',
+                    OVERVIEW_PAGE: 'Executive Overview Cards',
+                    FREESTYLE_WIZARD: 'Step-by-Step Guided Wizard'
+                  } as Record<string, string>)[project.requirementsSpec?.uiPreferences?.floorplan || 'LIST_REPORT_OBJECT_PAGE'] ||
+                    'List Report & Object Page'}
+                </strong>{' '}
+                · Customize layout, actions &amp; badges
               </div>
             </div>
           </div>
@@ -1181,25 +1342,44 @@ export const RequirementsDesigner: React.FC<RequirementsDesignerProps> = ({
             {(() => {
               const p = project.requirementsSpec?.uiPreferences || {};
               const fp = p.floorplan || 'LIST_REPORT_OBJECT_PAGE';
+              const fpLabels: Record<string, string> = {
+                LIST_REPORT_OBJECT_PAGE: 'List Report & Object Page',
+                WORKLIST: 'Action Worklist Queue',
+                ANALYTICAL_LIST_PAGE: 'KPI & Analytics Cockpit',
+                OVERVIEW_PAGE: 'Executive Overview Cards',
+                FREESTYLE_WIZARD: 'Step-by-Step Guided Wizard'
+              };
               const rootEnt = project.dataModelSpec?.entities?.find((e) => e.entityType === 'ROOT' || e.isRoot) || project.dataModelSpec?.entities?.[0];
+              const allFields = rootEnt?.fields || [];
+              const bizFields = allFields.filter((f) => f.type !== 'sysuuid_x16' && !/^(ADMIN_|KEY$)/i.test(String(f.semanticRole || '')) && !/^(CreatedAt|CreatedBy|LastChanged)/i.test(f.name));
+              const defaultFields = (bizFields.length > 0 ? bizFields : allFields).slice(0, 6);
               const cols = Array.isArray(p.visibleColumns) && p.visibleColumns.length > 0
-                ? p.visibleColumns.slice(0, 5)
-                : (rootEnt?.fields || []).slice(0, 5).map((f) => f.label || f.name);
+                ? p.visibleColumns.slice(0, 6).map((c) => allFields.find((f) => f.name === c)?.label || c)
+                : defaultFields.map((f) => f.label || f.name);
               const acts = Array.isArray(p.customActions) ? p.customActions : [];
+              const previewBarTitle = fp === 'WORKLIST'
+                ? 'Worklist Queue: All · Pending Action · Processed'
+                : fp === 'FREESTYLE_WIZARD'
+                  ? 'Step 1: Enter Details → Step 2: Review & Submit'
+                  : fp === 'OVERVIEW_PAGE'
+                    ? 'Overview Cards + Quick Action Queue'
+                    : fp === 'ANALYTICAL_LIST_PAGE'
+                      ? 'KPI Chart + Analytical Drill-Down Table'
+                      : 'Smart Filter Bar + Results Table';
               return (
                 <div style={{ padding: '12px 14px', borderRadius: '8px', backgroundColor: '#F8FAFC', border: '1px solid #CBD5E1' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
                     <span style={{ fontSize: '12px', fontWeight: 700, color: '#0F172A' }}>
-                      Live Layout Preview: {p.pageTitle || project.projectName}
+                      Live Layout Preview: {p.pageTitle || (project.sourceTransactionCode ? `Manage ${project.sourceTransactionCode}` : project.projectName)}
                     </span>
                     <span style={{ fontSize: '11px', fontWeight: 600, color: '#0066FF', backgroundColor: '#EFF6FF', padding: '2px 8px', borderRadius: '999px' }}>
-                      {fp.replace(/_/g, ' ')} · {p.uiDensity || 'COMPACT'}
+                      {fpLabels[fp] || fp.replace(/_/g, ' ')}
                     </span>
                   </div>
                   <div style={{ backgroundColor: '#FFFFFF', border: '1px solid #E2E8F0', borderRadius: '6px', padding: '10px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
                     {(p.kpiHeader || fp === 'ANALYTICAL_LIST_PAGE' || fp === 'OVERVIEW_PAGE') && (
                       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '6px' }}>
-                        {['Total Items: 4', 'Pending: 2', 'Compliance: 96%'].map((kpi) => (
+                        {['Total Records', 'Active / Approved', 'Pending Action'].map((kpi) => (
                           <div key={kpi} style={{ padding: '6px 8px', borderRadius: '4px', backgroundColor: '#F0F9FF', border: '1px solid #BAE6FD', fontSize: '11px', fontWeight: 700, color: '#0369A1' }}>
                             {kpi}
                           </div>
@@ -1208,20 +1388,21 @@ export const RequirementsDesigner: React.FC<RequirementsDesignerProps> = ({
                     )}
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '6px', borderBottom: '1px solid #F1F5F9', paddingBottom: '6px' }}>
                       <span style={{ fontSize: '11.5px', fontWeight: 600, color: '#334155' }}>
-                        {fp === 'WORKLIST' ? 'All (4) · Pending (2) · Processed (2)' : fp === 'FREESTYLE_WIZARD' ? 'Step 1: Details → Step 2: Review' : 'Filter Bar + Results'}
+                        {previewBarTitle}
                       </span>
                       <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
-                        {p.bulkActions && <span style={{ fontSize: '10.5px', padding: '2px 6px', borderRadius: '4px', backgroundColor: '#EFF6FF', color: '#0066FF', fontWeight: 600 }}>Bulk Select</span>}
+                        {p.bulkActions && <span style={{ fontSize: '10.5px', padding: '2px 6px', borderRadius: '4px', backgroundColor: '#EFF6FF', color: '#0066FF', fontWeight: 600 }}>☑ Bulk Select</span>}
                         {acts.map((a, i) => (
                           <span key={i} style={{ fontSize: '10.5px', padding: '2px 6px', borderRadius: '4px', backgroundColor: '#DCFCE7', color: '#15803D', fontWeight: 600 }}>{a.label}</span>
                         ))}
                       </div>
                     </div>
-                    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', fontSize: '11px', color: '#475569' }}>
-                      {(cols.length > 0 ? cols : ['ID', 'Status', 'Amount']).map((c) => (
+                    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center', fontSize: '11px', color: '#475569' }}>
+                      {p.bulkActions && <span style={{ padding: '3px 6px', backgroundColor: '#EFF6FF', color: '#0066FF', borderRadius: '4px', fontWeight: 700 }}>☐</span>}
+                      {(cols.length > 0 ? cols : ['Document ID', 'Status', 'Amount']).map((c) => (
                         <span key={c} style={{ padding: '3px 8px', backgroundColor: '#F1F5F9', borderRadius: '4px', fontWeight: 600 }}>{c}</span>
                       ))}
-                      {p.statusBadge && <span style={{ padding: '3px 8px', backgroundColor: '#DCFCE7', color: '#166534', borderRadius: '999px', fontWeight: 700 }}>● Released</span>}
+                      {p.statusBadge && <span style={{ padding: '3px 8px', backgroundColor: '#DCFCE7', color: '#166534', borderRadius: '999px', fontWeight: 700 }}>● Status Badge</span>}
                     </div>
                   </div>
                 </div>
@@ -1311,11 +1492,15 @@ export const RequirementsDesigner: React.FC<RequirementsDesignerProps> = ({
                 }
               ] as Array<{ id: FioriFloorplanType; label: string; desc: string; sketch: React.ReactNode }>).map((fp) => {
                 const currentFloorplan = project.requirementsSpec?.uiPreferences?.floorplan || 'LIST_REPORT_OBJECT_PAGE';
+                const aiRecFloorplan = (project.requirementsSpec?.uiPreferences as any)?.aiRecommendedFloorplan;
+                const aiRationale = (project.requirementsSpec?.uiPreferences as any)?.floorplanRationale;
                 const isSelected = currentFloorplan === fp.id;
+                const isAiRec = aiRecFloorplan === fp.id;
                 return (
                   <button
                     key={fp.id}
                     type="button"
+                    title={isAiRec && aiRationale ? aiRationale : fp.desc}
                     onClick={async () => {
                       const nextPrefs: RequirementsUiPreferences = {
                         ...(project.requirementsSpec?.uiPreferences || {}),
@@ -1340,9 +1525,15 @@ export const RequirementsDesigner: React.FC<RequirementsDesignerProps> = ({
                       cursor: 'pointer',
                       display: 'flex',
                       flexDirection: 'column',
-                      gap: '8px'
+                      gap: '8px',
+                      position: 'relative'
                     }}
                   >
+                    {isAiRec && (
+                      <span style={{ alignSelf: 'flex-start', fontSize: '10px', fontWeight: 700, color: '#6D28D9', backgroundColor: '#F3E8FF', border: '1px solid #DDD6FE', padding: '1px 7px', borderRadius: '999px' }}>
+                        ✨ AI Recommended
+                      </span>
+                    )}
                     {fp.sketch}
                     <div>
                       <div style={{ fontSize: '12.5px', fontWeight: 700, color: isSelected ? '#0066FF' : '#0F172A' }}>
@@ -1428,10 +1619,14 @@ export const RequirementsDesigner: React.FC<RequirementsDesignerProps> = ({
               const prefs: RequirementsUiPreferences = project.requirementsSpec?.uiPreferences || {};
               const rootEntity = project.dataModelSpec?.entities?.find((e) => e.entityType === 'ROOT' || e.isRoot) || project.dataModelSpec?.entities?.[0];
               const entityFields = rootEntity?.fields || [];
+              const businessDefaultFields = entityFields.filter(
+                (f) => f.type !== 'sysuuid_x16' && !/^(ADMIN_|KEY$)/i.test(String(f.semanticRole || '')) && !/^(CreatedAt|CreatedBy|LastChanged)/i.test(f.name)
+              );
               const selectedCols = Array.isArray(prefs.visibleColumns) && prefs.visibleColumns.length > 0
                 ? prefs.visibleColumns
-                : entityFields.slice(0, 6).map((f) => f.name);
+                : (businessDefaultFields.length > 0 ? businessDefaultFields : entityFields).slice(0, 6).map((f) => f.name);
               const customActions = Array.isArray(prefs.customActions) ? prefs.customActions : [];
+              const defaultPageTitle = project.sourceTransactionCode ? `Manage ${project.sourceTransactionCode}` : project.projectName;
 
               const savePrefs = async (patch: Partial<RequirementsUiPreferences>) => {
                 const nextPrefs: RequirementsUiPreferences = { ...prefs, ...patch };
@@ -1447,33 +1642,18 @@ export const RequirementsDesigner: React.FC<RequirementsDesignerProps> = ({
 
               return (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', paddingTop: '10px', borderTop: '1px solid #E2E8F0' }}>
-                  {/* Row 1: App Title & Density */}
-                  <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '12px' }}>
-                    <div>
-                      <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: '#334155', marginBottom: '4px' }}>
-                        App Page Title
-                      </label>
-                      <input
-                        type="text"
-                        defaultValue={prefs.pageTitle || project.projectName}
-                        onBlur={(e) => savePrefs({ pageTitle: e.target.value })}
-                        placeholder="e.g. Purchase Order Release Cockpit"
-                        style={{ width: '100%', padding: '7px 10px', borderRadius: '6px', border: '1px solid #CBD5E1', fontSize: '12.5px', boxSizing: 'border-box' }}
-                      />
-                    </div>
-                    <div>
-                      <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: '#334155', marginBottom: '4px' }}>
-                        UI Density
-                      </label>
-                      <select
-                        value={prefs.uiDensity || 'COMPACT'}
-                        onChange={(e) => savePrefs({ uiDensity: e.target.value as 'COMPACT' | 'COZY' })}
-                        style={{ width: '100%', padding: '7px 10px', borderRadius: '6px', border: '1px solid #CBD5E1', fontSize: '12.5px', backgroundColor: '#F8FAFC' }}
-                      >
-                        <option value="COMPACT">Compact (Desktop Enterprise)</option>
-                        <option value="COZY">Cozy (Touch / Tablet Friendly)</option>
-                      </select>
-                    </div>
+                  {/* Row 1: App Page Title */}
+                  <div>
+                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: '#334155', marginBottom: '4px' }}>
+                      App Page Title
+                    </label>
+                    <input
+                      type="text"
+                      defaultValue={prefs.pageTitle || defaultPageTitle}
+                      onBlur={(e) => savePrefs({ pageTitle: e.target.value })}
+                      placeholder="e.g. Purchase Order Release Cockpit"
+                      style={{ width: '100%', padding: '7px 10px', borderRadius: '6px', border: '1px solid #CBD5E1', fontSize: '12.5px', boxSizing: 'border-box' }}
+                    />
                   </div>
 
                   {/* Row 2: Visible Columns Picker */}
@@ -1566,20 +1746,6 @@ export const RequirementsDesigner: React.FC<RequirementsDesignerProps> = ({
                         + Add Action
                       </button>
                     </div>
-                  </div>
-
-                  {/* Row 4: Custom UI Instructions */}
-                  <div>
-                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: '#334155', marginBottom: '4px' }}>
-                      Additional UI / Layout Instructions
-                    </label>
-                    <textarea
-                      rows={2}
-                      defaultValue={prefs.customUiNotes || ''}
-                      onBlur={(e) => savePrefs({ customUiNotes: e.target.value })}
-                      placeholder="e.g. Highlight overdue items in red, group line items by vendor..."
-                      style={{ width: '100%', padding: '7px 10px', borderRadius: '6px', border: '1px solid #CBD5E1', fontSize: '12.5px', boxSizing: 'border-box' }}
-                    />
                   </div>
                 </div>
               );

@@ -21,6 +21,7 @@ interface StudioNavigationProps {
   onSelectView: (view: StudioInternalView) => void;
   hasActiveProject: boolean;
   project?: GenerationProject | null;
+  viewMode?: 'TECHNICAL' | 'BUSINESS';
 }
 
 interface SubItem {
@@ -93,7 +94,8 @@ export const StudioNavigation: React.FC<StudioNavigationProps> = ({
   activeView,
   onSelectView,
   hasActiveProject,
-  project
+  project,
+  viewMode = 'TECHNICAL'
 }) => {
   const isDashboard = activeView === 'projects';
   const isEnvironment = activeView === 'environment';
@@ -173,7 +175,7 @@ export const StudioNavigation: React.FC<StudioNavigationProps> = ({
       {/* ========================================================================= */}
       {/* TIER 1: 4-STAGE PIPELINE STEPPER                                          */}
       {/* ========================================================================= */}
-      <div className="studio-stage-stepper" role="tablist" aria-label="4-Stage Engineering Pipeline">
+      <div className="studio-stage-stepper" role="tablist" aria-label="Generation Pipeline">
         {STAGES.map((stage) => {
           const isActiveStage = currentStage.id === stage.id && !isEnvironment;
           const isCompleted = isStageCompleted(stage.id);

@@ -7,29 +7,46 @@
 
 import { createFioriArtifact, FIORI_ARTIFACT_TYPES, TARGET_UI5_VERSION_S4HANA2023 } from './fioriArtifactContract.js';
 import { buildODataMetadataXml } from '../preview/mockODataMetadata.js';
+import { buildInteractiveFioriPreviewHtml } from '../preview/fioriHorizonTemplate.js';
 import { formatCdsViewName } from '../abap/cdsViewEntityGenerator.js';
 
 function buildSampleMockRows(entity, count = 5) {
   const rows = [];
   const fields = entity.fields || [];
+  const statuses = ['APPROVED', 'PENDING_REVIEW', 'IN_PROCESS', 'DRAFT'];
+  const suppliers = ['Acme Industrial Parts GmbH', 'Apex Logistics Corp', 'Titan Components SE', 'Precision Tools Ltd'];
+  const currencies = ['USD', 'EUR', 'GBP', 'CHF'];
+  const plants = ['1000', '1100', '2000', '3000'];
+  const companies = ['1010', '1710', '2010', '3010'];
   for (let i = 1; i <= count; i++) {
     const row = {};
     for (const f of fields) {
       const name = f.name;
+      const lower = name.toLowerCase();
       const t = String(f.type || '').toLowerCase();
       if (t === 'sysuuid_x16') {
         row[name] = `00000000-0000-0000-0000-${String(i).padStart(12, '0')}`;
       } else if (t === 'abap.boolean') {
         row[name] = i % 2 === 1;
+      } else if (f.semanticRole === 'STATUS' || lower.includes('status')) {
+        row[name] = statuses[(i - 1) % statuses.length];
+      } else if (lower.includes('suppliername') || lower.includes('vendorname')) {
+        row[name] = suppliers[(i - 1) % suppliers.length];
+      } else if (lower.includes('supplier') || lower.includes('vendor') || lower.includes('lifnr')) {
+        row[name] = String(100000 + i);
+      } else if (lower.includes('company') || lower.includes('bukrs')) {
+        row[name] = companies[(i - 1) % companies.length];
+      } else if (lower.includes('plant') || lower.includes('werks')) {
+        row[name] = plants[(i - 1) % plants.length];
       } else if (t === 'abap.int4' || t === 'abap.int8') {
         row[name] = i * 10;
       } else if (t === 'abap.dec' || t === 'abap.curr' || t === 'abap.quan') {
         row[name] = Number((i * 1250.5).toFixed(2));
-      } else if (t === 'abap.dats') {
+      } else if (t === 'abap.dats' || lower.includes('date')) {
         row[name] = `2026-11-${String(10 + i).padStart(2, '0')}`;
-      } else if (t === 'abap.cuky') {
-        row[name] = 'USD';
-      } else if (t === 'abap.unit') {
+      } else if (t === 'abap.cuky' || lower.includes('currency') || lower.includes('waers')) {
+        row[name] = currencies[(i - 1) % currencies.length];
+      } else if (t === 'abap.unit' || lower.includes('unit') || lower.includes('meins')) {
         row[name] = 'EA';
       } else if (f.isKey) {
         row[name] = `${String(entity.name || 'REC').slice(0, 4).toUpperCase()}-${String(1000 + i)}`;
@@ -49,10 +66,35 @@ export function generateFioriProjectScaffolding(project, architecture, uiConfig 
   const prefix = (rootEntity.name || 'CUSTOM').replace(/[^a-zA-Z0-9_]/g, '').toLowerCase();
   const appId = uiConfig.appId || `com.fiorify.custom.${prefix}`;
   const appTitle = uiConfig.pageTitle || project.projectName || `${rootEntity.businessName || rootEntity.name} Application`;
+  const uiPrefs = {
+    ...(project.requirementsSpec?.uiPreferences || {}),
+    ...(uiConfig || {})
+  };
+  const floorplan = String(uiPrefs.floorplan || '').toUpperCase();
+  const isFreestylePattern =
+    String(uiPrefs.uiType || '').toUpperCase() === 'FREESTYLE' ||
+    floorplan === 'WORKLIST' ||
+    floorplan === 'ANALYTICAL_LIST_PAGE' ||
+    floorplan === 'OVERVIEW_PAGE' ||
+    floorplan === 'FREESTYLE_WIZARD';
   const artifacts = [];
 
   // 1. webapp/Component.js
-  const componentJs = `sap.ui.define(["sap/fe/core/AppComponent"], function (AppComponent) {
+  const componentJs = isFreestylePattern
+    ? `sap.ui.define(["sap/ui/core/UIComponent"], function (UIComponent) {
+  "use strict";
+
+  return UIComponent.extend("${appId}.Component", {
+    metadata: {
+      manifest: "json"
+    },
+    init: function () {
+      UIComponent.prototype.init.apply(this, arguments);
+    }
+  });
+});
+`
+    : `sap.ui.define(["sap/fe/core/AppComponent"], function (AppComponent) {
   "use strict";
 
   return AppComponent.extend("${appId}.Component", {
@@ -109,18 +151,9 @@ export function generateFioriProjectScaffolding(project, architecture, uiConfig 
       }
     }, 7000);
     function showCdnFallback() {
-      var c = document.getElementById('content');
-      if (c && !document.getElementById('Fiorify-fallback-banner')) {
-        c.innerHTML = '<div id="Fiorify-fallback-banner" style="font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;padding:32px 24px;max-width:750px;margin:40px auto;background:#fff;border:1px solid #e2e8f0;border-radius:8px;box-shadow:0 4px 6px rgba(0,0,0,0.05);">' +
-          '<h2 style="font-size:18px;font-weight:700;color:#0f172a;margin:0 0 12px 0;">Interactive Fiori Elements Preview</h2>' +
-          '<div style="padding:10px 14px;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:6px;color:#166534;font-size:13px;margin-bottom:16px;">' +
-          '<strong>Local Mock OData V4 Service Active</strong> — Run <code>npm install &amp;&amp; npm start</code> to serve UI5 resources locally.' +
-          '</div>' +
-          '<div style="font-size:12px;color:#64748b;background:#f8fafc;padding:12px;border-radius:6px;font-family:monospace;">' +
-          'Target App ID: ${appId}<br/>' +
-          'Root Entity: ${rootEntity.name}' +
-          '</div>' +
-          '</div>';
+      if (!window.__fiorifyFallbackLoaded) {
+        window.__fiorifyFallbackLoaded = true;
+        window.location.replace('./preview.html');
       }
     }
   </script>
@@ -142,6 +175,19 @@ export function generateFioriProjectScaffolding(project, architecture, uiConfig 
     objectName: 'index.html',
     filePath: 'webapp/index.html',
     content: indexHtml,
+    language: 'HTML',
+    sourceEntityIds: [rootEntity.entityId]
+  }));
+
+  // 2b. Self-contained offline/proxy-safe Horizon preview fallback
+  const previewServiceBase = `/sap/opu/odata4/sap/${formatCdsViewName('ZUI_', (rootEntity.name || 'CUSTOM').replace(/[^a-zA-Z0-9_]/g, '')).toLowerCase()}/srvd/sap/${formatCdsViewName('ZUI_', (rootEntity.name || 'CUSTOM').replace(/[^a-zA-Z0-9_]/g, '')).toLowerCase()}/0001`;
+  const previewFallbackHtml = buildInteractiveFioriPreviewHtml(project, previewServiceBase);
+  artifacts.push(createFioriArtifact({
+    projectId: project.projectId,
+    artifactType: FIORI_ARTIFACT_TYPES.FIORI_DOCUMENTATION,
+    objectName: 'preview.html',
+    filePath: 'webapp/preview.html',
+    content: previewFallbackHtml,
     language: 'HTML',
     sourceEntityIds: [rootEntity.entityId]
   }));
@@ -282,7 +328,10 @@ server:
   }));
 
   for (const ent of project.dataModelSpec?.entities || []) {
-    const mockRows = buildSampleMockRows(ent, 5);
+    const aiRows = ent.entityId === rootEntity.entityId && Array.isArray(project.dataModelSpec?.sampleMockRows)
+      ? project.dataModelSpec.sampleMockRows
+      : null;
+    const mockRows = aiRows && aiRows.length > 0 ? aiRows : buildSampleMockRows(ent, 5);
     artifacts.push(createFioriArtifact({
       projectId: project.projectId,
       artifactType: FIORI_ARTIFACT_TYPES.FIORI_DOCUMENTATION,
@@ -500,16 +549,31 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  // 3. Proxy /resources/* and /test-resources/* to SAPUI5 CDN for instant zero-install launch
+  // 3. Proxy /resources/* and /test-resources/* to SAPUI5 CDN (following redirects)
   if (urlPath.startsWith('/resources/') || urlPath.startsWith('/test-resources/')) {
-    const cdnUrl = UI5_CDN_BASE + req.url;
-    https.get(cdnUrl, (cdnRes) => {
-      res.writeHead(cdnRes.statusCode || 200, cdnRes.headers);
-      cdnRes.pipe(res);
-    }).on('error', (err) => {
-      res.writeHead(502, { 'Content-Type': 'text/plain' });
-      res.end('Failed to load UI5 resource from CDN: ' + err.message);
-    });
+    const fetchWithRedirect = (targetUrl, depth = 0) => {
+      if (depth > 4) {
+        res.writeHead(502, { 'Content-Type': 'text/plain' });
+        res.end('Too many redirects from UI5 CDN');
+        return;
+      }
+      https.get(targetUrl, (cdnRes) => {
+        if ([301, 302, 307, 308].includes(cdnRes.statusCode) && cdnRes.headers.location) {
+          const nextUrl = cdnRes.headers.location.startsWith('http')
+            ? cdnRes.headers.location
+            : new URL(cdnRes.headers.location, targetUrl).toString();
+          cdnRes.resume();
+          fetchWithRedirect(nextUrl, depth + 1);
+          return;
+        }
+        res.writeHead(cdnRes.statusCode || 200, cdnRes.headers);
+        cdnRes.pipe(res);
+      }).on('error', (err) => {
+        res.writeHead(502, { 'Content-Type': 'text/plain' });
+        res.end('Failed to load UI5 resource from CDN: ' + err.message);
+      });
+    };
+    fetchWithRedirect(UI5_CDN_BASE + req.url);
     return;
   }
 

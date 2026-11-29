@@ -425,6 +425,31 @@ export class FrontendGenerationProjectService {
   }
 
   /**
+   * Re-synthesizes a custom Z* / Y* project's requirements, floorplan, CDS fields,
+   * and mock rows using optional intent text, preferred pattern, or SAP GUI screenshot.
+   */
+  async aiSynthesizeProject(
+    projectId: string,
+    payload: {
+      businessContextText?: string;
+      preferredFloorplan?: string;
+      screenshotBase64?: string | null;
+      screenshotMimeType?: string;
+    }
+  ): Promise<{ success: boolean; aiPowered: boolean; project: GenerationProject }> {
+    const res = await authFetch(`${API_PROJECTS}/${encodeURIComponent(projectId)}/ai-synthesize`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.errorMessage || `Failed to synthesize custom blueprint (HTTP ${res.status})`);
+    }
+    return data;
+  }
+
+  /**
    * Imports functional requirements and confirmed gaps from the Discovery assessment.
    */
   async importRequirementsFromAssessment(projectId: string, assessmentId?: string): Promise<{ importedCount: number; requirements: GenerationRequirement[] }> {

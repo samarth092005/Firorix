@@ -9,6 +9,7 @@
 import crypto from 'node:crypto';
 import { defaultGenerationProjectStore } from '../projects/generationProjectStore.js';
 import { defaultArchitectureDecisionEngine } from '../architecture/architectureDecisionEngine.js';
+import { defaultAiArchitectService } from '../../services/ai/aiArchitectService.js';
 import { defaultFioriGeneratorEngine } from '../fiori/fioriGeneratorEngine.js';
 import { defaultPreviewManager } from './previewManager.js';
 import { generateFioriManifest } from '../fiori/manifestGenerator.js';
@@ -250,7 +251,26 @@ export class PreviewCopilotService {
       throw err;
     }
 
-    const patch = parseInstructionToPatch(instruction, project);
+    // Deterministic-first: resolve common UI commands locally with 0 AI cost
+    const deterministicPatch = parseInstructionToPatch(instruction, project);
+    const hasDeterministicMatch =
+      Object.keys(deterministicPatch.uiPreferencesPatch || {}).length > 0 ||
+      (deterministicPatch.newFields || []).length > 0 ||
+      (deterministicPatch.newActions || []).length > 0;
+
+    const aiResult = hasDeterministicMatch
+      ? null
+      : await defaultAiArchitectService.interpretCopilotRequest({ prompt: instruction, project });
+
+    const patch = aiResult
+      ? {
+          summary: aiResult.summary,
+          impactedLayers: ['Fiori Manifest', 'UI5 View / Annotations'],
+          uiPreferencesPatch: aiResult.uiPreferencesPatch,
+          newFields: [],
+          newActions: []
+        }
+      : deterministicPatch;
     const updatedClone = applyPatchToProjectClone(project, patch);
 
     const beforeMap = renderPreviewArtifactMap(project, this.archEngine);

@@ -119,6 +119,21 @@ export async function handleGenerationRoutes(req, res, url, context = {}) {
   // REQUIREMENTS ROUTES (GEN-03)
   // ============================================================
 
+  // 2B. POST /api/v1/generation/projects/:projectId/ai-synthesize (Case 3 Custom Z*/Y* AI Blueprint Synthesis)
+  const aiSynthMatch = pathname.match(/^\/api\/v1\/generation\/projects\/([^/]+)\/ai-synthesize$/);
+  if (req.method === 'POST' && aiSynthMatch) {
+    if (!requirePermission(PERMISSIONS.GENERATION_MANAGE)) return true;
+    const projectId = decodeURIComponent(aiSynthMatch[1]);
+    try {
+      const body = await readJsonBody(req);
+      const result = await generationProjectService.resynthesizeProjectWithAi(projectId, body, currentUser);
+      sendJson(res, 200, result);
+    } catch (err) {
+      sendError(res, err);
+    }
+    return true;
+  }
+
   // 3. POST /api/v1/generation/projects/:projectId/requirements/import (or /import-assessment)
   const importMatch = pathname.match(/^\/api\/v1\/generation\/projects\/([^/]+)\/requirements\/(import|import-assessment)$/);
   if (req.method === 'POST' && importMatch) {

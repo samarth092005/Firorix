@@ -22,8 +22,299 @@ export function getSimplificationItem(tcode) {
   return S4HANA_SIMPLIFICATION_LIST[key] || null;
 }
 
-export function synthesizeTransactionTitle(tcode) {
-  if (!tcode) return 'Custom Business Application';
+const SAP_LEXICON = Object.freeze({
+  // Modules
+  FI: { label: 'Finance', module: 'Finance' },
+  CO: { label: 'Controlling', module: 'Controlling' },
+  MM: { label: 'Materials Management', module: 'Supply Chain / Procurement' },
+  SD: { label: 'Sales & Distribution', module: 'Sales and Distribution' },
+  PP: { label: 'Production Planning', module: 'Manufacturing / PP' },
+  PM: { label: 'Plant Maintenance', module: 'Asset Management' },
+  QM: { label: 'Quality Management', module: 'Quality Management' },
+  WM: { label: 'Warehouse Management', module: 'Supply Chain / Procurement' },
+  EWM: { label: 'Extended Warehouse Management', module: 'Supply Chain / Procurement' },
+  HR: { label: 'Human Resources', module: 'Human Capital Management' },
+  HCM: { label: 'Human Capital', module: 'Human Capital Management' },
+  PS: { label: 'Project System', module: 'Project Systems' },
+  GL: { label: 'General Ledger', module: 'Finance' },
+  AP: { label: 'Accounts Payable', module: 'Finance' },
+  AR: { label: 'Accounts Receivable', module: 'Finance' },
+  // Actions
+  CREATE: { label: 'Create', isAction: true },
+  CRE: { label: 'Create', isAction: true },
+  NEW: { label: 'Create', isAction: true },
+  CHANGE: { label: 'Change', isAction: true },
+  CHG: { label: 'Change', isAction: true },
+  EDIT: { label: 'Edit', isAction: true },
+  UPD: { label: 'Update', isAction: true },
+  DISPLAY: { label: 'Display', isAction: true },
+  DISP: { label: 'Display', isAction: true },
+  DSP: { label: 'Display', isAction: true },
+  VIEW: { label: 'View', isAction: true },
+  MAINT: { label: 'Maintenance', isAction: true },
+  MANAGE: { label: 'Management', isAction: true },
+  APPROVE: { label: 'Approval', isAction: true },
+  APPROVAL: { label: 'Approval', isAction: true },
+  APPR: { label: 'Approval', isAction: true },
+  REL: { label: 'Release', isAction: true },
+  RELEASE: { label: 'Release', isAction: true },
+  POST: { label: 'Posting', isAction: true },
+  CLR: { label: 'Clearing', isAction: true },
+  CLEAR: { label: 'Clearing', isAction: true },
+  CHECK: { label: 'Check', isAction: true },
+  CHK: { label: 'Check', isAction: true },
+  VAL: { label: 'Validation', isAction: true },
+  PRINT: { label: 'Print', isAction: true },
+  PRNT: { label: 'Print', isAction: true },
+  EXPORT: { label: 'Export', isAction: true },
+  EXP: { label: 'Export', isAction: true },
+  IMPORT: { label: 'Import', isAction: true },
+  IMP: { label: 'Import', isAction: true },
+  UPLOAD: { label: 'Upload', isAction: true },
+  UPLD: { label: 'Upload', isAction: true },
+  DOWNLOAD: { label: 'Download', isAction: true },
+  DNLD: { label: 'Download', isAction: true },
+  // Business Objects & Concepts
+  PO: { label: 'Purchase Order', module: 'Supply Chain / Procurement' },
+  PR: { label: 'Purchase Requisition', module: 'Supply Chain / Procurement' },
+  GR: { label: 'Goods Receipt', module: 'Supply Chain / Procurement' },
+  GI: { label: 'Goods Issue', module: 'Supply Chain / Procurement' },
+  SO: { label: 'Sales Order', module: 'Sales and Distribution' },
+  WO: { label: 'Work Order', module: 'Asset Management' },
+  PURCHASE: { label: 'Purchasing', module: 'Supply Chain / Procurement' },
+  PURCH: { label: 'Purchasing', module: 'Supply Chain / Procurement' },
+  MAT: { label: 'Material', module: 'Supply Chain / Procurement' },
+  MATERIAL: { label: 'Material', module: 'Supply Chain / Procurement' },
+  VEND: { label: 'Vendor', module: 'Supply Chain / Procurement' },
+  VENDOR: { label: 'Vendor', module: 'Supply Chain / Procurement' },
+  SUPP: { label: 'Supplier', module: 'Supply Chain / Procurement' },
+  SUPPLIER: { label: 'Supplier', module: 'Supply Chain / Procurement' },
+  CUST: { label: 'Customer', module: 'Sales and Distribution' },
+  CUSTOMER: { label: 'Customer', module: 'Sales and Distribution' },
+  ORD: { label: 'Order' },
+  ORDER: { label: 'Order' },
+  INV: { label: 'Invoice', module: 'Finance' },
+  INVOICE: { label: 'Invoice', module: 'Finance' },
+  BILL: { label: 'Billing', module: 'Finance' },
+  BELD: { label: 'Billing Document', module: 'Finance' },
+  DOC: { label: 'Document' },
+  PAY: { label: 'Payment', module: 'Finance' },
+  PAYMENT: { label: 'Payment', module: 'Finance' },
+  TAX: { label: 'Tax', module: 'Finance' },
+  DEFECT: { label: 'Defect', module: 'Quality Management' },
+  INSPECT: { label: 'Inspection', module: 'Quality Management' },
+  INSPECTION: { label: 'Inspection', module: 'Quality Management' },
+  INSP: { label: 'Inspection', module: 'Quality Management' },
+  FREIGHT: { label: 'Freight', module: 'Supply Chain / Procurement' },
+  SHIP: { label: 'Shipment', module: 'Supply Chain / Procurement' },
+  DELIV: { label: 'Delivery', module: 'Sales and Distribution' },
+  DELIVERY: { label: 'Delivery', module: 'Sales and Distribution' },
+  STOCK: { label: 'Stock', module: 'Supply Chain / Procurement' },
+  PRICE: { label: 'Pricing', module: 'Sales and Distribution' },
+  COST: { label: 'Cost', module: 'Controlling' },
+  BUDGET: { label: 'Budget', module: 'Controlling' },
+  EQUIP: { label: 'Equipment', module: 'Asset Management' },
+  PLANT: { label: 'Plant', module: 'Supply Chain / Procurement' },
+  EMP: { label: 'Employee', module: 'Human Capital Management' },
+  LEAVE: { label: 'Leave', module: 'Human Capital Management' },
+  TIME: { label: 'Time', module: 'Human Capital Management' },
+  REQ: { label: 'Request' },
+  REQUEST: { label: 'Request' },
+  REPORT: { label: 'Report' },
+  RPT: { label: 'Report' },
+  REP: { label: 'Report' },
+  COCKPIT: { label: 'Cockpit' },
+  CKT: { label: 'Cockpit' },
+  DASH: { label: 'Dashboard' },
+  MON: { label: 'Monitor' },
+  MONITOR: { label: 'Monitor' },
+  WIZ: { label: 'Wizard' },
+  WIZARD: { label: 'Wizard' },
+  ONBOARD: { label: 'Onboarding' },
+  BOM: { label: 'Bill of Materials', module: 'Manufacturing / PP' },
+  MRP: { label: 'Material Requirements Planning', module: 'Manufacturing / PP' },
+  RFQ: { label: 'Request for Quotation', module: 'Supply Chain / Procurement' },
+  ASN: { label: 'Advance Shipping Notice', module: 'Supply Chain / Procurement' },
+  KPI: { label: 'KPI' },
+  CFG: { label: 'Configuration' },
+  LOG: { label: 'Log' },
+  AUDIT: { label: 'Audit' },
+  AUD: { label: 'Audit' },
+  STATUS: { label: 'Status' },
+  STAT: { label: 'Status' },
+  LIST: { label: 'List' },
+  DATA: { label: 'Data' },
+  INFO: { label: 'Information' },
+  QUEUE: { label: 'Queue' },
+  WORKLIST: { label: 'Worklist' }
+});
+
+const LEXICON_KEYS_BY_LEN = Object.keys(SAP_LEXICON).sort((a, b) => b.length - a.length);
+const TECHNICAL_NOISE_RE = /\b(CUSTOM\s+APPLICATION|CUSTOM\s+APP|GW\s+SERVICE|DYNPRO|ABAP\s+PROGRAM|PROGRAM|SCREEN\s+\d+|APP)\b/gi;
+const TECHNICAL_ONLY_DESC_RE = /^(PENDING|SAPL[A-Z0-9_\/]*|SAPM[A-Z0-9_\/]*|Z?[A-Z0-9_]+\s+PROGRAM|DYNPRO\s*\d*|MODULE\s+POOL|REPORT\s+[A-Z0-9_]+)$/i;
+
+function segmentConcatenatedToken(token) {
+  const clean = String(token || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (!clean) return [];
+  if (SAP_LEXICON[clean]) return [clean];
+
+  // Dynamic greedy longest-match segmentation for concatenated custom T-Codes (e.g. ZMATCREATE, ZFIAPINV01)
+  const result = [];
+  let i = 0;
+  let unknownBuf = '';
+  while (i < clean.length) {
+    let matched = null;
+    for (const key of LEXICON_KEYS_BY_LEN) {
+      if (key.length >= 2 && clean.startsWith(key, i)) {
+        matched = key;
+        break;
+      }
+    }
+    if (matched) {
+      if (unknownBuf) {
+        result.push(unknownBuf);
+        unknownBuf = '';
+      }
+      result.push(matched);
+      i += matched.length;
+    } else {
+      unknownBuf += clean[i];
+      i += 1;
+    }
+  }
+  if (unknownBuf) result.push(unknownBuf);
+  return result;
+}
+
+function cleanSapDescriptionText(rawDesc) {
+  let txt = String(rawDesc || '').trim();
+  if (!txt) return '';
+  txt = txt.replace(TECHNICAL_NOISE_RE, ' ').replace(/\s{2,}/g, ' ').trim();
+  if (!txt) return '';
+  // Normalize ALL CAPS SAP TSTCT descriptions into readable Title Case
+  if (txt === txt.toUpperCase() && /[A-Z]{3,}/.test(txt)) {
+    txt = txt
+      .toLowerCase()
+      .replace(/\b([a-z])/g, (m) => m.toUpperCase());
+  }
+  return txt.slice(0, 90);
+}
+
+/**
+ * Dynamic, evidence-based naming engine exclusively for customer Z* / Y* SAP transactions.
+ * Separates Original T-Code, Business Display Title, Technical Classification, and Evidence Status.
+ */
+export function normalizeCustomTransactionNaming({
+  tcode,
+  sapDescription = '',
+  businessMetadata = null,
+  programName = '',
+  packageName = '',
+  transactionType = ''
+} = {}) {
+  const originalTcode = String(tcode || '').trim().toUpperCase();
+  const techTypeSuffix = transactionType ? ` (${transactionType})` : '';
+  const technicalClassification = `Custom SAP Transaction${techTypeSuffix}`;
+
+  // 1. Priority 1: Verified SAP transaction description (TSTCT)
+  const rawSapDesc = String(sapDescription || '').trim();
+  const isMeaningfulSapDesc =
+    rawSapDesc.length >= 3 &&
+    rawSapDesc.toUpperCase() !== originalTcode &&
+    !TECHNICAL_ONLY_DESC_RE.test(rawSapDesc) &&
+    !/pending/i.test(rawSapDesc);
+
+  if (isMeaningfulSapDesc) {
+    const cleaned = cleanSapDescriptionText(rawSapDesc);
+    if (cleaned) {
+      return {
+        originalTcode,
+        businessDisplayTitle: cleaned,
+        technicalClassification,
+        namingEvidenceStatus: 'VERIFIED',
+        businessPurposeStatus: 'Verified',
+        inferredModule: inferLineOfBusiness(originalTcode, cleaned)
+      };
+    }
+  }
+
+  // 2. Priority 2: Verified business metadata
+  const metaDesc = String(businessMetadata?.description || '').trim();
+  if (metaDesc.length >= 3 && metaDesc.toUpperCase() !== originalTcode && !/pending/i.test(metaDesc)) {
+    return {
+      originalTcode,
+      businessDisplayTitle: cleanSapDescriptionText(metaDesc),
+      technicalClassification,
+      namingEvidenceStatus: 'VERIFIED',
+      businessPurposeStatus: 'Verified',
+      inferredModule: businessMetadata?.module || inferLineOfBusiness(originalTcode, metaDesc)
+    };
+  }
+
+  // 3. Priority 3 & 4: Intelligent interpretation of T-Code + optional repository/program tokens
+  const stem = originalTcode.replace(/^[ZY]_?/, '');
+  const rawParts = stem.split('_').filter(Boolean);
+  const allSegments = rawParts.flatMap((p) => segmentConcatenatedToken(p));
+
+  const recognizedLabels = [];
+  const unknownParts = [];
+  let detectedModule = null;
+
+  for (const seg of allSegments) {
+    const entry = SAP_LEXICON[seg];
+    if (entry) {
+      if (!recognizedLabels.includes(entry.label)) {
+        recognizedLabels.push(entry.label);
+      }
+      if (entry.module && !detectedModule) {
+        detectedModule = entry.module;
+      }
+    } else if (!/^\d+$/.test(seg) && seg.length > 1) {
+      unknownParts.push(seg);
+    }
+  }
+
+  // Also check programName/packageName for indirect business hints if T-Code alone had none
+  if (recognizedLabels.length === 0 && (programName || packageName)) {
+    const repoTokens = `${programName} ${packageName}`
+      .toUpperCase()
+      .replace(/[^A-Z0-9_]/g, '_')
+      .split('_')
+      .filter((t) => t && !/^(Z|Y|SAPL|SAPM|PENDING|VERIFICATION)$/.test(t));
+    for (const rt of repoTokens.flatMap((p) => segmentConcatenatedToken(p))) {
+      const entry = SAP_LEXICON[rt];
+      if (entry) {
+        if (!recognizedLabels.includes(entry.label)) recognizedLabels.push(entry.label);
+        if (entry.module && !detectedModule) detectedModule = entry.module;
+      }
+    }
+  }
+
+  if (recognizedLabels.length > 0) {
+    const title = recognizedLabels.slice(0, 4).join(' ');
+    return {
+      originalTcode,
+      businessDisplayTitle: title,
+      technicalClassification,
+      namingEvidenceStatus: 'INFERRED',
+      businessPurposeStatus: 'Inferred',
+      inferredModule: detectedModule || 'Provisional / Cross-Functional'
+    };
+  }
+
+  // 5. Generic neutral fallback when business purpose cannot be established
+  return {
+    originalTcode,
+    businessDisplayTitle: originalTcode ? `Custom Transaction ${originalTcode}` : 'Custom SAP Transaction',
+    technicalClassification,
+    namingEvidenceStatus: 'UNKNOWN',
+    businessPurposeStatus: 'Unknown',
+    inferredModule: 'Unverified / Pending Classification'
+  };
+}
+
+export function synthesizeTransactionTitle(tcode, context = {}) {
+  if (!tcode) return 'Custom Business Transaction';
   const clean = String(tcode).trim().toUpperCase();
 
   if (STANDARD_TRANSACTION_CATALOG[clean]?.description) {
@@ -31,14 +322,7 @@ export function synthesizeTransactionTitle(tcode) {
   }
 
   if (clean.startsWith('Z') || clean.startsWith('Y')) {
-    const tokens = clean.replace(/^[ZY]_?/, '').split('_').filter(Boolean);
-    if (tokens.length > 0) {
-      const formatted = tokens
-        .map((tok) => tok.charAt(0).toUpperCase() + tok.slice(1).toLowerCase())
-        .join(' ');
-      return `${formatted} Custom Application`;
-    }
-    return `Custom Modernization (${clean})`;
+    return normalizeCustomTransactionNaming({ tcode: clean, ...context }).businessDisplayTitle;
   }
 
   if (/^ME/i.test(clean)) return `Purchasing & Sourcing Processing (${clean})`;
@@ -63,7 +347,7 @@ export function synthesizeTransactionTitle(tcode) {
   return `SAP Transaction ${clean}`;
 }
 
-export function inferLineOfBusiness(tcode) {
+export function inferLineOfBusiness(tcode, descriptionHint = '') {
   const tc = (tcode || '').toUpperCase();
   if (tc.startsWith('M') || tc.startsWith('MB') || tc.startsWith('ME')) return 'Supply Chain / Procurement';
   if (tc.startsWith('V') || tc.startsWith('SD')) return 'Sales and Distribution';
@@ -73,7 +357,19 @@ export function inferLineOfBusiness(tcode) {
   if (tc.startsWith('I') || tc.startsWith('PM')) return 'Asset Management';
   if (tc.startsWith('Q')) return 'Quality Management';
   if (tc.startsWith('S') || tc.startsWith('SE') || tc.startsWith('SM') || tc.startsWith('SU') || tc.startsWith('PFCG')) return 'Technology / Basis';
-  if (tc.startsWith('Z') || tc.startsWith('Y')) return 'Custom Applications';
+  if (tc.startsWith('Z') || tc.startsWith('Y')) {
+    const combinedTokens = `${tc.replace(/^[ZY]_?/, '')}_${String(descriptionHint || '').toUpperCase()}`
+      .replace(/[^A-Z0-9_]/g, '_')
+      .split('_')
+      .filter(Boolean)
+      .flatMap((t) => segmentConcatenatedToken(t));
+    for (const seg of combinedTokens) {
+      if (SAP_LEXICON[seg]?.module) {
+        return SAP_LEXICON[seg].module;
+      }
+    }
+    return 'Unverified / Pending Classification';
+  }
   return 'Cross-Functional';
 }
 

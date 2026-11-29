@@ -241,32 +241,9 @@ export const RecommendationPanel: React.FC<RecommendationPanelProps> = ({
             ))}
           </ul>
         </div>
-
-        {/* Known Limitations */}
-        <div
-          style={{
-            padding: '16px',
-            backgroundColor: 'var(--fiori-surface-subtle, #F8FAFC)',
-            border: '1px solid var(--fiori-border, #E2E8F0)',
-            borderRadius: 'var(--radius-sm, 4px)',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '10px'
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', fontWeight: 700, color: 'var(--fiori-navy, #102A43)' }}>
-            <AlertTriangle size={15} color="var(--fiori-warning, #E9730C)" />
-            Known Limitations &amp; Functional Scope:
-          </div>
-          <ul style={{ margin: 0, paddingLeft: '18px', fontSize: '12px', lineHeight: 1.6, color: 'var(--fiori-text-primary, #1B2838)' }}>
-            {recommendation.knownLimitations.map((lim, i) => (
-              <li key={i} style={{ marginBottom: '4px' }}>{lim}</li>
-            ))}
-          </ul>
-        </div>
       </div>
 
-      {/* 2x2 Grid: Outstanding Checks & Required Next Steps */}
+      {/* Required Next Steps */}
       <div
         style={{
           display: 'grid',
@@ -274,32 +251,6 @@ export const RecommendationPanel: React.FC<RecommendationPanelProps> = ({
           gap: '16px'
         }}
       >
-        {/* Outstanding Technical Checks */}
-        <div
-          style={{
-            padding: '16px',
-            backgroundColor: 'var(--fiori-surface-subtle, #F8FAFC)',
-            border: '1px solid var(--fiori-border, #E2E8F0)',
-            borderRadius: 'var(--radius-sm, 4px)',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '10px'
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', fontWeight: 700, color: 'var(--fiori-navy, #102A43)' }}>
-            <Clock size={15} color="var(--fiori-primary, #0A6ED1)" />
-            Outstanding Technical Checks (Prerequisites):
-          </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-            {recommendation.outstandingChecks.map((chk, i) => (
-              <div key={i} style={{ display: 'flex', alignItems: 'flex-start', gap: '8px', fontSize: '12px' }}>
-                <input type="checkbox" readOnly checked={false} style={{ marginTop: '2px' }} />
-                <span style={{ color: 'var(--fiori-text-primary, #1B2838)' }}>{chk}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-
         {/* Required Next Steps */}
         <div
           style={{

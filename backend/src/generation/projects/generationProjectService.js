@@ -20,6 +20,7 @@ import { defaultGenerationProjectStore } from './generationProjectStore.js';
 import { defaultAssessmentStore, LIFECYCLE_STATES } from '../../services/assessmentStore.js';
 import { defaultGenerationHandoffStore } from '../../services/generationHandoffStore.js';
 import { semanticArchetypeEngine } from '../datamodel/semanticArchetypeEngine.js';
+import { defaultAiArchitectService } from '../../services/ai/aiArchitectService.js';
 import { STANDARD_TRANSACTION_CATALOG, synthesizeTransactionTitle } from '../../services/standardTransactionKnowledge.js';
 import { defaultCryptographicSignatureService } from '../../infrastructure/security/cryptographicSignatureService.js';
 import { authService, USER_ROLES } from '../../services/authService.js';
@@ -327,12 +328,46 @@ export class GenerationProjectService {
       status: 'DRAFT'
     }));
 
+    // Auto-seed Role & Authorization + Search/Filter/CSV Export standard functional requirements
+    initialRequirements.push(
+      {
+        requirementId: `REQ-${cleanTcode}-AUTH`,
+        title: `Role & Authorization Control (${cleanTcode})`,
+        category: 'AUTHORIZATION',
+        priority: 'MUST_HAVE',
+        status: 'DRAFT',
+        sourceType: 'DISCOVERY_ASSESSMENT',
+        description: `Enforce SAP PFCG business role and CDS DCL authorization checks for ${cleanTcode} read/write/approval actions.`,
+        acceptanceCriteria: [
+          'DCL access control restricts unauthorized org units/company codes.',
+          'Approval actions are restricted to authorized approver business roles.'
+        ],
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString()
+      },
+      {
+        requirementId: `REQ-${cleanTcode}-EXPORT`,
+        title: `Smart Search, Status Filter & CSV Export`,
+        category: 'UI',
+        priority: 'SHOULD_HAVE',
+        status: 'DRAFT',
+        sourceType: 'DISCOVERY_ASSESSMENT',
+        description: `Enable instant keyword search, status filtering, and client-side CSV/Excel export in the ${cleanTcode} Fiori application.`,
+        acceptanceCriteria: [
+          'Users can filter records by document key and status.',
+          'Users can export filtered records as CSV with readable business headers.'
+        ],
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString()
+      }
+    );
+
     if (Array.isArray(identifiedGaps)) {
       identifiedGaps.forEach((gap, idx) => {
         const gapTitle = typeof gap === 'string' ? gap : (gap.gapTitle || gap.description || `Gap ${idx + 1}`);
         initialRequirements.push({
           requirementId: `REQ-${cleanTcode}-GAP-${idx + 1}`,
-          title: `Custom Requirement: ${gapTitle.slice(0, 60)}`,
+          title: gapTitle,
           category: 'BUSINESS',
           priority: 'SHOULD_HAVE',
           status: 'DRAFT',
@@ -340,7 +375,7 @@ export class GenerationProjectService {
           source: 'FIT_GAP_FINDING',
           description: gapTitle,
           acceptanceCriteria: [
-            `Verify custom business rule for "${gapTitle.slice(0, 40)}" in RAP validation/action.`
+            `Verify business rule for "${gapTitle}" in RAP validation/action.`
           ],
           createdAt: new Date().toISOString(),
           updatedAt: new Date().toISOString()
@@ -348,15 +383,99 @@ export class GenerationProjectService {
       });
     }
 
-    const starterDataModel = archetype.starterDataModel;
+    const smartFloorplan =
+      /^(ME95|ME54N|SBWP|ME28|ME29N)$/i.test(cleanTcode) || /release|approve|worklist|queue|inbox/i.test(`${cleanTcode} ${cleanDesc}`)
+        ? 'WORKLIST'
+        : /^(FBL1N|FBL3N|MB52|ST03|VA05)$/i.test(cleanTcode) || /report|analytics|kpi|monitor|aging|spend/i.test(`${cleanTcode} ${cleanDesc}`)
+          ? 'ANALYTICAL_LIST_PAGE'
+          : /cockpit|overview|dashboard|exec/i.test(`${cleanTcode} ${cleanDesc}`)
+            ? 'OVERVIEW_PAGE'
+            : /wizard|onboard|guided|intake/i.test(`${cleanTcode} ${cleanDesc}`)
+              ? 'FREESTYLE_WIZARD'
+              : 'LIST_REPORT_OBJECT_PAGE';
+
+    const effectiveBusinessContextText = payload.businessContextText || handoffRecord?.businessContextText || '';
+    const effectiveScreenshotBase64 = payload.screenshotBase64 || handoffRecord?.screenshotBase64 || null;
+    const effectiveScreenshotMimeType = payload.screenshotMimeType || handoffRecord?.screenshotMimeType || 'image/png';
+
+    let aiBlueprint = null;
+    if (
+      payload.useArchetype !== false &&
+      payload.useAi !== false &&
+      (/^[ZY]/i.test(cleanTcode) || payload.useAi === true || effectiveScreenshotBase64 || effectiveBusinessContextText)
+    ) {
+      aiBlueprint = await defaultAiArchitectService.synthesizeCustomTCodeBlueprint({
+        tcode: sourceTCode,
+        description: cleanDesc,
+        businessArea: businessDomain || assessment.businessArea || '',
+        businessContextText: effectiveBusinessContextText,
+        screenshotBase64: effectiveScreenshotBase64,
+        screenshotMimeType: effectiveScreenshotMimeType,
+        apiKey: payload.geminiApiKey || null
+      });
+    }
+
+    const effectiveFloorplan = aiBlueprint?.recommendedFloorplan || smartFloorplan;
+    const effectiveRequirements = aiBlueprint?.requirements?.length
+      ? [
+          ...aiBlueprint.requirements,
+          ...initialRequirements.filter((r) => r.sourceType === 'FIT_GAP_FINDING' || String(r.requirementId).includes('-AUTH') || String(r.requirementId).includes('-EXPORT'))
+        ]
+      : initialRequirements;
+
+    const effectiveUiPreferences = aiBlueprint
+      ? {
+          floorplan: aiBlueprint.recommendedFloorplan,
+          aiRecommendedFloorplan: aiBlueprint.recommendedFloorplan,
+          floorplanRationale: aiBlueprint.floorplanRationale,
+          pageTitle: aiBlueprint.pageTitle,
+          customActions: aiBlueprint.customActions,
+          visibleColumns: aiBlueprint.visibleColumns,
+          kpiHeader: true,
+          statusBadge: true,
+          bulkActions: aiBlueprint.recommendedFloorplan === 'WORKLIST'
+        }
+      : {
+          floorplan: smartFloorplan,
+          kpiHeader: true,
+          statusBadge: true,
+          bulkActions: smartFloorplan === 'WORKLIST'
+        };
+
+    const starterDataModel = aiBlueprint
+      ? {
+          specVersion: 1,
+          rootEntity: aiBlueprint.rootEntity.name,
+          entities: [
+            aiBlueprint.rootEntity,
+            ...(aiBlueprint.childEntity ? [aiBlueprint.childEntity] : [])
+          ],
+          relationships: aiBlueprint.childEntity
+            ? [
+                {
+                  relationshipId: `REL-${cleanTcode}-ITEMS`,
+                  name: '_Items',
+                  sourceEntityId: aiBlueprint.rootEntity.entityId,
+                  targetEntityId: aiBlueprint.childEntity.entityId,
+                  relationshipType: 'COMPOSITION',
+                  cardinality: '0..*'
+                }
+              ]
+            : [],
+          sampleMockRows: aiBlueprint.sampleMockRows || [],
+          aiPowered: true,
+          status: 'IN_PROGRESS'
+        }
+      : archetype.starterDataModel;
+
     const starterArchitecture = {
       ...archetype.starterArchitecture,
       rapScenario: payload.architectureBaseline?.backendModel || handoffRecord?.architectureBaseline?.backendModel || archetype.starterArchitecture.rapScenario || 'RAP_MANAGED',
       odataVersion: payload.architectureBaseline?.odataVersion || handoffRecord?.architectureBaseline?.odataVersion || 'ODATA_V4',
-      uiPattern: payload.architectureBaseline?.uiPattern || handoffRecord?.architectureBaseline?.uiPattern || 'LIST_REPORT_OBJECT_PAGE',
+      uiPattern: payload.architectureBaseline?.uiPattern || handoffRecord?.architectureBaseline?.uiPattern || effectiveFloorplan,
       cleanCoreTier: payload.architectureBaseline?.cleanCoreTier || handoffRecord?.architectureBaseline?.cleanCoreTier || 'TIER_2_CLOUD_DEVELOPER',
       isDraftEnabled: true,
-      rootEntity: rootEntityName,
+      rootEntity: aiBlueprint?.rootEntity?.name || rootEntityName,
       status: 'CONFIGURED'
     };
 
@@ -378,11 +497,14 @@ export class GenerationProjectService {
       targetDeploymentModel: payload.targetDeploymentModel || TARGET_DEPLOYMENT_MODELS.ON_PREMISE,
       requirementsSpec: payload.requirementsSpec || (payload.useArchetype !== false ? {
         specVersion: 1,
-        items: initialRequirements,
+        items: effectiveRequirements,
+        uiPreferences: effectiveUiPreferences,
+        aiPowered: Boolean(aiBlueprint),
         status: 'IN_PROGRESS'
       } : {
         specVersion: 1,
         items: [],
+        uiPreferences: effectiveUiPreferences,
         status: 'EMPTY'
       }),
       dataModelSpec: payload.dataModelSpec || (payload.useArchetype !== false ? starterDataModel : {
@@ -617,6 +739,108 @@ export class GenerationProjectService {
       recommendedArtifacts: ['RAP_MANAGED_SERVICE', 'BUSINESS_OBJECT', 'CDS_ROOT_VIEW'],
       assessment
     };
+  }
+
+  /**
+   * Re-synthesizes a custom Z* / Y* project's requirements, floorplan, CDS data model,
+   * and domain mock rows from optional user intent text, preferred pattern, or SAP GUI screenshot.
+   */
+  async resynthesizeProjectWithAi(projectId, options = {}, userContext = null) {
+    const project = await this.projectStore.getProject(projectId, userContext);
+    if (!project) {
+      const err = new Error(`Generation project "${projectId}" not found.`);
+      err.code = 'NOT_FOUND';
+      throw err;
+    }
+
+    const tcode = (project.sourceTransactionCode || 'ZCUSTOM').toUpperCase();
+    const preferredFloorplan = options.preferredFloorplan ? String(options.preferredFloorplan).toUpperCase() : null;
+    const contextText = [
+      options.businessContextText || '',
+      preferredFloorplan ? `Preferred Fiori Pattern: ${preferredFloorplan}` : ''
+    ]
+      .filter(Boolean)
+      .join('. ');
+
+    const aiBlueprint = await defaultAiArchitectService.synthesizeCustomTCodeBlueprint({
+      tcode,
+      description: project.projectDescription || project.projectName || tcode,
+      businessArea: project.assessmentContext?.businessDomain || 'Enterprise Operations',
+      businessContextText: contextText,
+      screenshotBase64: options.screenshotBase64 || null,
+      screenshotMimeType: options.screenshotMimeType || 'image/png',
+      apiKey: options.geminiApiKey || null
+    });
+
+    if (!aiBlueprint) {
+      // Deterministic fallback update if preferredFloorplan was chosen
+      if (preferredFloorplan) {
+        const updated = await this.projectStore.updateProject(
+          projectId,
+          {
+            requirementsSpec: {
+              ...(project.requirementsSpec || {}),
+              uiPreferences: {
+                ...(project.requirementsSpec?.uiPreferences || {}),
+                floorplan: preferredFloorplan
+              }
+            }
+          },
+          userContext
+        );
+        return { success: true, aiPowered: false, project: updated };
+      }
+      return { success: true, aiPowered: false, project };
+    }
+
+    const effectiveFloorplan = preferredFloorplan || aiBlueprint.recommendedFloorplan;
+    const preservedReqs = (project.requirementsSpec?.items || []).filter(
+      (r) => r.sourceType === 'FIT_GAP_FINDING' || String(r.requirementId || '').includes('-AUTH') || String(r.requirementId || '').includes('-EXPORT')
+    );
+
+    const entities = [aiBlueprint.rootEntity];
+    const relationships = [];
+    if (aiBlueprint.childEntity) {
+      entities.push(aiBlueprint.childEntity);
+      relationships.push({
+        relationshipId: `REL-${tcode}-HDR-ITM`,
+        sourceEntityId: aiBlueprint.rootEntity.entityId,
+        targetEntityId: aiBlueprint.childEntity.entityId,
+        cardinality: '1:N',
+        type: 'COMPOSITION'
+      });
+    }
+
+    const updatedProject = await this.projectStore.updateProject(
+      projectId,
+      {
+        projectName: aiBlueprint.pageTitle ? `${tcode} — ${aiBlueprint.pageTitle}` : project.projectName,
+        requirementsSpec: {
+          ...(project.requirementsSpec || {}),
+          items: [...aiBlueprint.requirements, ...preservedReqs],
+          uiPreferences: {
+            ...(project.requirementsSpec?.uiPreferences || {}),
+            floorplan: effectiveFloorplan,
+            aiRecommendedFloorplan: aiBlueprint.recommendedFloorplan,
+            floorplanRationale: aiBlueprint.floorplanRationale,
+            pageTitle: aiBlueprint.pageTitle,
+            customActions: aiBlueprint.customActions,
+            visibleColumns: aiBlueprint.visibleColumns
+          }
+        },
+        dataModelSpec: {
+          ...(project.dataModelSpec || {}),
+          status: 'DRAFT',
+          aiPowered: true,
+          entities,
+          relationships,
+          sampleMockRows: aiBlueprint.sampleMockRows
+        }
+      },
+      userContext
+    );
+
+    return { success: true, aiPowered: true, project: updatedProject };
   }
 }
 

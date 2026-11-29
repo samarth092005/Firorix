@@ -29,23 +29,37 @@ export class PreviewManager {
     const rootEntity = entities.find((e) => e.entityType === 'ROOT' || e.isRoot) || entities[0];
     if (!rootEntity) return syntheticStore;
 
-    // Generate root entities first
+    // Generate root entities first (prefer AI-synthesized realistic rows when available)
     const rootRecords = [];
     const rootKeyField = (rootEntity.fields || []).find((f) => f.isKey) || { name: 'ID' };
     const rootBizKeyField = (rootEntity.fields || []).find((f) => f.semanticRole === 'BUSINESS_KEY');
+    const aiRows = Array.isArray(project.dataModelSpec?.sampleMockRows) ? project.dataModelSpec.sampleMockRows : [];
 
-    for (let i = 1; i <= 5; i++) {
-      const record = {};
-      for (const f of rootEntity.fields || []) {
-        record[f.name] = this._generateSyntheticFieldValue(f, i, rootEntity, null, null);
+    if (aiRows.length > 0) {
+      for (const aiRow of aiRows) {
+        const record = { ...aiRow };
+        const now = new Date().toISOString();
+        record.CreatedBy = record.CreatedBy || 'MOCK_ADMIN';
+        record.CreatedAt = record.CreatedAt || now;
+        record.LastChangedBy = record.LastChangedBy || 'MOCK_ADMIN';
+        record.LastChangedAt = record.LastChangedAt || now;
+        record.LocalLastChangedAt = record.LocalLastChangedAt || now;
+        rootRecords.push(record);
       }
-      const now = new Date().toISOString();
-      record.CreatedBy = 'MOCK_ADMIN';
-      record.CreatedAt = now;
-      record.LastChangedBy = 'MOCK_ADMIN';
-      record.LastChangedAt = now;
-      record.LocalLastChangedAt = now;
-      rootRecords.push(record);
+    } else {
+      for (let i = 1; i <= 5; i++) {
+        const record = {};
+        for (const f of rootEntity.fields || []) {
+          record[f.name] = this._generateSyntheticFieldValue(f, i, rootEntity, null, null);
+        }
+        const now = new Date().toISOString();
+        record.CreatedBy = 'MOCK_ADMIN';
+        record.CreatedAt = now;
+        record.LastChangedBy = 'MOCK_ADMIN';
+        record.LastChangedAt = now;
+        record.LocalLastChangedAt = now;
+        rootRecords.push(record);
+      }
     }
     syntheticStore[rootEntity.name] = rootRecords;
 
