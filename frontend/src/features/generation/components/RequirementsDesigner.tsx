@@ -695,8 +695,6 @@ export const RequirementsDesigner: React.FC<RequirementsDesignerProps> = ({
                 <option value="ALL">All Statuses</option>
                 <option value="DRAFT">Pending Review</option>
                 <option value="CONFIRMED">Confirmed</option>
-                <option value="NEEDS_CLARIFICATION">Needs Clarification</option>
-                <option value="DEFERRED">Deferred</option>
                 <option value="REJECTED">Rejected</option>
               </select>
 
@@ -869,28 +867,6 @@ export const RequirementsDesigner: React.FC<RequirementsDesignerProps> = ({
                     }}
                   >
                     <Check size={14} /> Confirm
-                  </button>
-
-                  <button
-                    onClick={() =>
-                      setActionDialog({
-                        open: true,
-                        action: 'DEFER',
-                        reqId: selectedRequirement.requirementId,
-                        reason: ''
-                      })
-                    }
-                    style={{
-                      padding: '6px 12px',
-                      background: '#fff',
-                      border: '1px solid #cbd5e1',
-                      color: '#64748b',
-                      borderRadius: '6px',
-                      fontSize: '12px',
-                      cursor: 'pointer'
-                    }}
-                  >
-                    Defer
                   </button>
 
                   <button

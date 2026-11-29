@@ -714,6 +714,7 @@ export const ModernizationDecisionPanel: React.FC<ModernizationDecisionPanelProp
               </div>
             )}
 
+            {candidates.length > 0 && (
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: '10px', flexWrap: 'wrap', gap: '12px' }}>
               <div style={{ fontSize: '12px', color: '#64748B' }}>
                 Selected Candidate App: <strong style={{ color: '#0F172A' }}>{selectedCandidateId || 'None'}</strong>
@@ -721,7 +722,7 @@ export const ModernizationDecisionPanel: React.FC<ModernizationDecisionPanelProp
               <button
                 type="button"
                 onClick={handleSaveFoundCandidate}
-                disabled={candidateSaveStatus === 'SAVING' || candidates.length === 0}
+                disabled={candidateSaveStatus === 'SAVING'}
                 style={{
                   display: 'inline-flex',
                   alignItems: 'center',
@@ -732,7 +733,7 @@ export const ModernizationDecisionPanel: React.FC<ModernizationDecisionPanelProp
                   fontWeight: 600,
                   borderRadius: '6px',
                   border: 'none',
-                  cursor: candidateSaveStatus === 'SAVING' || candidates.length === 0 ? 'not-allowed' : 'pointer',
+                  cursor: candidateSaveStatus === 'SAVING' ? 'not-allowed' : 'pointer',
                   backgroundColor: '#0070F2',
                   color: '#FFFFFF',
                   boxShadow: '0 1px 2px rgba(0, 112, 242, 0.2)'
@@ -742,6 +743,7 @@ export const ModernizationDecisionPanel: React.FC<ModernizationDecisionPanelProp
                 {candidateSaveStatus === 'SAVING' ? 'Saving Candidate...' : 'Save Selected Candidate to Assessment'}
               </button>
             </div>
+            )}
           </div>
 
           {/* Section B: Administrative Enablement Checklist */}

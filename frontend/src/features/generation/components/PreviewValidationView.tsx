@@ -281,7 +281,6 @@ export const PreviewValidationView: React.FC<PreviewValidationViewProps> = ({
   const [showTelemetry, setShowTelemetry] = useState(false);
   const [isCopilotOpen, setIsCopilotOpen] = useState(false);
   const [copilotNotice, setCopilotNotice] = useState<string | null>(null);
-  const [deviceMode, setDeviceMode] = useState<'desktop' | 'tablet' | 'mobile'>('desktop');
   const iframeRef = useRef<HTMLIFrameElement>(null);
 
   // Backend Artifacts State
@@ -512,26 +511,6 @@ export const PreviewValidationView: React.FC<PreviewValidationViewProps> = ({
                   <button
                     type="button"
                     className="preview-action-btn"
-                    onClick={handleRestart}
-                    disabled={loading}
-                    title="Restart Mock Server"
-                  >
-                    <RotateCw size={14} />
-                    <span>Restart</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="preview-action-btn"
-                    onClick={handleResetData}
-                    disabled={loading}
-                    title="Reset synthetic data to baseline"
-                  >
-                    <RefreshCw size={14} />
-                    <span>Reset Data</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="preview-action-btn"
                     onClick={() => window.open(session?.previewUrl, '_blank')}
                     title="Open in new browser tab"
                   >
@@ -560,28 +539,6 @@ export const PreviewValidationView: React.FC<PreviewValidationViewProps> = ({
                   <span>Launch Local Preview</span>
                 </button>
               )}
-
-              <div style={{ display: 'inline-flex', border: '1px solid #CBD5E1', borderRadius: '6px', overflow: 'hidden' }}>
-                {(['desktop', 'tablet', 'mobile'] as const).map((mode) => (
-                  <button
-                    key={mode}
-                    type="button"
-                    onClick={() => setDeviceMode(mode)}
-                    style={{
-                      padding: '5px 10px',
-                      border: 'none',
-                      backgroundColor: deviceMode === mode ? '#0F172A' : '#FFFFFF',
-                      color: deviceMode === mode ? '#FFFFFF' : '#475569',
-                      fontSize: '11.5px',
-                      fontWeight: 600,
-                      cursor: 'pointer',
-                      textTransform: 'capitalize'
-                    }}
-                  >
-                    {mode}
-                  </button>
-                ))}
-              </div>
 
               <button
                 type="button"
@@ -674,7 +631,7 @@ export const PreviewValidationView: React.FC<PreviewValidationViewProps> = ({
                     minWidth: 0,
                     display: 'flex',
                     justifyContent: 'center',
-                    backgroundColor: deviceMode === 'desktop' ? '#FFFFFF' : '#F1F5F9',
+                    backgroundColor: '#FFFFFF',
                     border: '1px solid #CBD5E1',
                     borderRadius: '8px',
                     overflow: 'hidden',
@@ -687,13 +644,12 @@ export const PreviewValidationView: React.FC<PreviewValidationViewProps> = ({
                     src={session.previewUrl}
                     title="Fiori Elements App Preview"
                     style={{
-                      width: deviceMode === 'mobile' ? '390px' : deviceMode === 'tablet' ? '768px' : '100%',
+                      width: '100%',
                       maxWidth: '100%',
                       height: '720px',
-                      border: deviceMode === 'desktop' ? 'none' : '1px solid #CBD5E1',
+                      border: 'none',
                       display: 'block',
-                      backgroundColor: '#FAFAFA',
-                      transition: 'width 0.2s ease'
+                      backgroundColor: '#FAFAFA'
                     }}
                   />
                 </div>
@@ -961,27 +917,6 @@ export const PreviewValidationView: React.FC<PreviewValidationViewProps> = ({
               {!loadingArtifacts && artifacts.length === 0 && (
                 <div style={{ padding: '16px 12px', backgroundColor: '#FFFBEB', border: '1px solid #FDE68A', borderRadius: '6px', fontSize: '12px', color: '#92400E', display: 'flex', flexDirection: 'column', gap: '10px' }}>
                   <span>No ABAP artifacts have been generated for this project yet.</span>
-                  <div style={{ display: 'inline-flex', border: '1px solid #CBD5E1', borderRadius: '6px', overflow: 'hidden' }}>
-                {(['desktop', 'tablet', 'mobile'] as const).map((mode) => (
-                  <button
-                    key={mode}
-                    type="button"
-                    onClick={() => setDeviceMode(mode)}
-                    style={{
-                      padding: '5px 10px',
-                      border: 'none',
-                      backgroundColor: deviceMode === mode ? '#0F172A' : '#FFFFFF',
-                      color: deviceMode === mode ? '#FFFFFF' : '#475569',
-                      fontSize: '11.5px',
-                      fontWeight: 600,
-                      cursor: 'pointer',
-                      textTransform: 'capitalize'
-                    }}
-                  >
-                    {mode}
-                  </button>
-                ))}
-              </div>
 
               <button
                 type="button"

@@ -140,6 +140,13 @@ export const ReviewExportView: React.FC<ReviewExportViewProps> = ({
           <p style={{ margin: '4px 0 0 0', fontSize: '13px', color: '#64748B' }}>
             Final readiness verification, SAP connectivity setup, and standalone Customer ZIP packaging.
           </p>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginTop: '8px', fontSize: '12px', fontWeight: 600, color: '#15803D', flexWrap: 'wrap' }}>
+            <span>ABAP RAP Core ✓</span>
+            <span>·</span>
+            <span>Fiori UI5 App ✓</span>
+            <span>·</span>
+            <span>1-Click Local Runner (START_APP.bat) ✓</span>
+          </div>
         </div>
 
         <button

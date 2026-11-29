@@ -5,11 +5,16 @@ import {
   LayoutTemplate,
   ArrowRight,
   Minimize2,
-  Maximize2
+  Maximize2,
+  Play,
+  Loader2,
+  ShieldCheck,
+  AlertCircle
 } from 'lucide-react';
 import { GenerationProject, StudioInternalView } from '../types';
 import { AbapGenerator } from './AbapGenerator';
 import { FioriUiGenerator } from './FioriUiGenerator';
+import { frontendGenerationProjectService } from '../services/generationProjectService';
 
 interface BuildWorkspaceViewProps {
   project: GenerationProject;
@@ -26,6 +31,66 @@ export const BuildWorkspaceView: React.FC<BuildWorkspaceViewProps> = ({
   const [activeCard, setActiveCard] = useState<'abap' | 'fiori' | null>(null);
   const [abapApproved, setAbapApproved] = useState<boolean>(false);
   const [fioriApproved, setFioriApproved] = useState<boolean>(false);
+  const [isFullStackBuilding, setIsFullStackBuilding] = useState<boolean>(false);
+  const [buildError, setBuildError] = useState<string | null>(null);
+  const [buildProgress, setBuildProgress] = useState<{
+    abap: 'idle' | 'running' | 'done';
+    fiori: 'idle' | 'running' | 'done';
+    validation: 'idle' | 'running' | 'done';
+    abapCount?: number;
+    fioriCount?: number;
+    validationStatus?: string;
+    errorCount?: number;
+    warningCount?: number;
+  }>({ abap: 'idle', fiori: 'idle', validation: 'idle' });
+
+  const handleGenerateFullStack = async () => {
+    setIsFullStackBuilding(true);
+    setBuildError(null);
+    setBuildProgress({ abap: 'running', fiori: 'idle', validation: 'idle' });
+    try {
+      const abapRes = await frontendGenerationProjectService.generateAbap(project.projectId, {
+        forceOverwrite: true
+      });
+      setBuildProgress((p) => ({
+        ...p,
+        abap: 'done',
+        abapCount: abapRes.totalGenerated,
+        fiori: 'running'
+      }));
+
+      const fioriRes = await frontendGenerationProjectService.generateFiori(project.projectId, {
+        ...(project.requirementsSpec?.uiPreferences || {}),
+        appId: `com.fiorify.custom.${project.projectId.toLowerCase().replace(/[^a-z0-9]/g, '')}`,
+        pageTitle: project.projectName,
+        forceOverwrite: true
+      });
+      setBuildProgress((p) => ({
+        ...p,
+        fiori: 'done',
+        fioriCount: fioriRes.totalGenerated,
+        validation: 'running'
+      }));
+
+      const valRes = await frontendGenerationProjectService.validateGeneration(project.projectId);
+      setBuildProgress((p) => ({
+        ...p,
+        validation: 'done',
+        validationStatus: valRes.validationReport?.status || 'VALID',
+        errorCount: valRes.validationReport?.errorsCount ?? 0,
+        warningCount: valRes.validationReport?.warningsCount ?? 0
+      }));
+      setAbapApproved(true);
+      setFioriApproved(true);
+
+      const updated = await frontendGenerationProjectService.getProject(project.projectId);
+      onProjectUpdated(updated);
+    } catch (err: any) {
+      setBuildError(err.message || 'Full-stack build failed');
+    } finally {
+      setIsFullStackBuilding(false);
+    }
+  };
 
   useEffect(() => {
     if (!activeCard) return;
@@ -231,33 +296,130 @@ export const BuildWorkspaceView: React.FC<BuildWorkspaceViewProps> = ({
             Build Workspace (ABAP RAP Core &amp; Fiori UI5 App)
           </h2>
           <p style={{ margin: '3px 0 0', fontSize: '13px', color: '#64748B' }}>
-            Click a card to zoom in, generate &amp; inspect code, then approve to return here.
+            Generate ABAP + Fiori together in one click, or open either card to inspect &amp; edit code.
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => onNavigateView('preview-validation')}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            disabled={isFullStackBuilding}
+            onClick={handleGenerateFullStack}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '7px',
+              padding: '9px 16px',
+              borderRadius: '8px',
+              border: 'none',
+              background: isFullStackBuilding
+                ? '#94A3B8'
+                : 'linear-gradient(180deg, #1A75FF 0%, #005CE6 100%)',
+              color: '#FFFFFF',
+              fontSize: '13px',
+              fontWeight: 600,
+              cursor: isFullStackBuilding ? 'not-allowed' : 'pointer'
+            }}
+          >
+            {isFullStackBuilding ? <Loader2 size={14} className="animate-spin" /> : <Play size={14} />}
+            <span>{isFullStackBuilding ? 'Generating Full Stack...' : 'Generate Full Stack (ABAP + Fiori)'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigateView('preview-validation')}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              padding: '9px 16px',
+              borderRadius: '8px',
+              border: '1px solid #CBD5E1',
+              backgroundColor: '#FFFFFF',
+              color: '#0F172A',
+              fontSize: '13px',
+              fontWeight: 600,
+              cursor: 'pointer'
+            }}
+          >
+            <span>Next: Live Preview</span>
+            <ArrowRight size={14} />
+          </button>
+        </div>
+      </div>
+
+      {buildError && (
+        <div
           style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '6px',
-            padding: '9px 16px',
+            padding: '12px 16px',
+            backgroundColor: '#FEF2F2',
+            border: '1px solid #FECACA',
             borderRadius: '8px',
-            border: 'none',
-            background: fioriCount > 0
-              ? 'linear-gradient(180deg, #1A75FF 0%, #005CE6 100%)'
-              : '#0F172A',
-            color: '#FFFFFF',
+            color: '#B91C1C',
             fontSize: '13px',
-            fontWeight: 600,
-            cursor: 'pointer'
+            display: 'flex',
+            alignItems: 'center',
+            gap: '8px'
           }}
         >
-          <span>Next: Live Preview</span>
-          <ArrowRight size={14} />
-        </button>
-      </div>
+          <AlertCircle size={15} />
+          <span>{buildError}</span>
+        </div>
+      )}
+
+      {(isFullStackBuilding || buildProgress.validation === 'done') && (
+        <div
+          style={{
+            padding: '14px 18px',
+            backgroundColor: buildProgress.validation === 'done' ? '#F0FDF4' : '#EFF6FF',
+            border: `1px solid ${buildProgress.validation === 'done' ? '#BBF7D0' : '#BFDBFE'}`,
+            borderRadius: '10px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: '12px'
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '18px', flexWrap: 'wrap', fontSize: '13px' }}>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontWeight: 600, color: '#0F172A' }}>
+              {buildProgress.abap === 'done' ? <CheckCircle2 size={15} color="#16A34A" /> : <Loader2 size={14} color="#0066FF" />}
+              1. ABAP RAP Core {buildProgress.abapCount ? `(${buildProgress.abapCount} files)` : ''}
+            </span>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontWeight: 600, color: '#0F172A' }}>
+              {buildProgress.fiori === 'done' ? <CheckCircle2 size={15} color="#16A34A" /> : buildProgress.fiori === 'running' ? <Loader2 size={14} color="#0066FF" /> : <span style={{ color: '#94A3B8' }}>○</span>}
+              2. Fiori UI5 App {buildProgress.fioriCount ? `(${buildProgress.fioriCount} files)` : ''}
+            </span>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontWeight: 600, color: '#0F172A' }}>
+              {buildProgress.validation === 'done' ? <ShieldCheck size={15} color="#16A34A" /> : buildProgress.validation === 'running' ? <Loader2 size={14} color="#0066FF" /> : <span style={{ color: '#94A3B8' }}>○</span>}
+              3. Validation {buildProgress.validationStatus ? `(${buildProgress.validationStatus} · ${buildProgress.errorCount ?? 0} Errors)` : ''}
+            </span>
+          </div>
+
+          {buildProgress.validation === 'done' && (
+            <button
+              type="button"
+              onClick={() => onNavigateView('preview-validation')}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                padding: '7px 14px',
+                borderRadius: '7px',
+                border: 'none',
+                backgroundColor: '#16A34A',
+                color: '#FFFFFF',
+                fontSize: '12.5px',
+                fontWeight: 600,
+                cursor: 'pointer'
+              }}
+            >
+              <span>Open Live Preview</span>
+              <ArrowRight size={14} />
+            </button>
+          )}
+        </div>
+      )}
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '16px' }}>
         <div

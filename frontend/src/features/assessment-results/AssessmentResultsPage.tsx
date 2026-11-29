@@ -753,16 +753,8 @@ export const AssessmentResultsPage: React.FC = () => {
             <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
               <button
                 type="button"
-                className="fiori-btn fiori-btn-secondary"
-                onClick={() => handleTabChange('FIT_GAP')}
-                style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
-              >
-                Inspect Fit-Gap Scope <ArrowRight size={14} />
-              </button>
-              <button
-                type="button"
                 className="fiori-btn fiori-btn-primary"
-                onClick={() => handleTabChange('MODERNIZATION_DECISION')}
+                onClick={() => handleTabChange(isStandardMatch ? 'FIT_GAP' : 'MODERNIZATION_DECISION')}
                 style={{
                   display: 'flex',
                   alignItems: 'center',
@@ -771,7 +763,9 @@ export const AssessmentResultsPage: React.FC = () => {
                   borderColor: isStandardMatch ? undefined : '#8C19C5'
                 }}
               >
-                <Sparkles size={14} /> Modernization Decision (Stage 3)
+                <Sparkles size={14} />{' '}
+                {isStandardMatch ? 'Inspect Fit-Gap Scope' : 'Commission Custom Build (Stage 3)'}
+                <ArrowRight size={14} />
               </button>
             </div>
           </div>
