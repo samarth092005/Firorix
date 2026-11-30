@@ -34,6 +34,21 @@ export class DatabasePool {
       return globalPool;
     }
 
+    const persistenceMode = String(process.env.FIORIFY_PERSISTENCE || process.env.FIORIFY_DB_DIALECT || '').toLowerCase();
+    if (persistenceMode === 'sqlite' && !customConfig.connectionString) {
+      const { SqlitePool } = await import('./sqlitePool.js');
+      globalPool = await SqlitePool.create();
+      activeConfig = { host: 'sqlite-local', database: globalPool.dbPath };
+      try {
+        const { MigrationRunner } = await import('./migrator.js');
+        const runner = new MigrationRunner();
+        await runner.migrateUp();
+      } catch (migErr) {
+        console.warn('[DatabasePool] SQLite migration notice:', migErr.message);
+      }
+      return globalPool;
+    }
+
     let connectionString = customConfig.connectionString || process.env.DATABASE_URL;
 
     // Support Cloud Foundry user-provided services

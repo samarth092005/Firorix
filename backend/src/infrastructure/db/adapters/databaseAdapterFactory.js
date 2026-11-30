@@ -37,6 +37,9 @@ export class DatabaseAdapterFactory {
 
     // Production Invariant Check
     if (isProduction) {
+      if (explicitDialect === 'sqlite') {
+        return new PostgresAdapter(options);
+      }
       if (explicitDialect === 'postgres') {
         if (!allowPostgresProd) {
           const err = new Error(

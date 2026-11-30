@@ -436,11 +436,11 @@ export async function handleDiscoveryRoutes(req, res, url, context = {}) {
               ? effectiveDiscovery.description
               : (STANDARD_TRANSACTION_CATALOG[effectiveDiscovery.tcode]?.description || synthesizeTransactionTitle(effectiveDiscovery.tcode))),
         ...(customNaming ? { namingMetadata: customNaming } : {}),
-        program: effectiveDiscovery.program || effectiveDiscovery.programName || STANDARD_TRANSACTION_CATALOG[effectiveDiscovery.tcode]?.program || 'UNKNOWN',
+        program: (effectiveDiscovery.program && effectiveDiscovery.program !== 'PENDING_VERIFICATION') ? effectiveDiscovery.program : ((effectiveDiscovery.programName && effectiveDiscovery.programName !== 'PENDING_VERIFICATION') ? effectiveDiscovery.programName : (STANDARD_TRANSACTION_CATALOG[effectiveDiscovery.tcode]?.program || null)),
         screenNumber: effectiveDiscovery.screenNumber || '0100',
-        packageName: effectiveDiscovery.package || effectiveDiscovery.packageName || STANDARD_TRANSACTION_CATALOG[effectiveDiscovery.tcode]?.packageName || 'FBAS',
+        packageName: (effectiveDiscovery.package && effectiveDiscovery.package !== 'PENDING_VERIFICATION') ? effectiveDiscovery.package : ((effectiveDiscovery.packageName && effectiveDiscovery.packageName !== 'PENDING_VERIFICATION') ? effectiveDiscovery.packageName : (STANDARD_TRANSACTION_CATALOG[effectiveDiscovery.tcode]?.packageName || null)),
         originalSystem: effectiveDiscovery.classification === 'CUSTOM' ? (systemId.split('-')[0] || 'S21') : 'SAP',
-        softwareComponent: effectiveDiscovery.softwareComponent || 'S4CORE 108',
+        softwareComponent: effectiveDiscovery.softwareComponent || null,
         metadataStatus: effectiveDiscovery.exists === false ? 'NOT_AVAILABLE' : (effectiveDiscovery.missingEvidence?.length > 0 ? 'INCOMPLETE' : 'COMPLETE'),
         evidence: effectiveDiscovery.evidence ? effectiveDiscovery.evidence.map(e => typeof e === 'string' ? e : `[${e.sourceName || e.evidenceType}] ${e.sourceRecordId || ''}: ${e.confidence || ''}`) : [],
         classificationDetails: effectiveDiscovery.classificationDetails

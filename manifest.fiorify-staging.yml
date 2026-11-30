@@ -3,8 +3,8 @@ applications:
   - name: fiorify-staging
     routes:
       - route: fiorify-staging.cfapps.eu10-005.hana.ondemand.com
-    memory: 1024M
-    disk_quota: 2048M
+    memory: 512M
+    disk_quota: 768M
     buildpacks:
       - nodejs_buildpack
     command: node backend/src/server.js
@@ -14,9 +14,9 @@ applications:
     health-check-invocation-timeout: 10
     env:
       NODE_ENV: staging
+      NODE_OPTIONS: "--max-old-space-size=384"
       FIORIFY_AUTH_PROVIDER: LOCAL
-      FIORIFY_PERSISTENCE: postgres
-      FIORIFY_ALLOW_POSTGRES_IN_PRODUCTION: "true"
+      FIORIFY_PERSISTENCE: sqlite
       FIORIFY_ENFORCE_AUTH: "true"
       CORS_ALLOWED_ORIGINS: "https://fiorify-staging.cfapps.eu10-005.hana.ondemand.com"
       SAP_DESTINATION_NAME: S21_FIORI
@@ -29,4 +29,3 @@ applications:
       - Fiorify-destination
       - Fiorify-connectivity
       - Fiorify-xsuaa
-      - Fiorify-postgres-ups

@@ -569,6 +569,46 @@ export class OfficialFioriCatalogueAdapter {
           }
         }
 
+        // Case B.2: Live Official Fiori Apps Reference Library lookup for unlisted standard T-Codes
+        if (collectedResults.length === 0) {
+          const safeTcode = cleanTcode.replace(/'/g, "''");
+          const directByCode = await this.queryLibrary(`appId eq '${safeTcode}'`, 5);
+          if (directByCode.success && Array.isArray(directByCode.results)) {
+            for (const r of directByCode.results) {
+              const norm = normalizeCatalogueApp(r, 'OFFICIAL_CATALOGUE_LIVE');
+              if (norm) {
+                this.memoryCache.set(norm.appId, norm);
+                collectedResults.push(norm);
+              }
+            }
+          }
+
+          const cleanDesc = (textQuery || '').trim();
+          const isGenericDesc =
+            !cleanDesc ||
+            cleanDesc.toUpperCase() === cleanTcode ||
+            cleanDesc.includes(`(${cleanTcode})`) ||
+            /^(SAP Transaction|Business Transaction|Custom Business Transaction)$/i.test(cleanDesc);
+
+          if (!isGenericDesc) {
+            // Strip parenthetical qualifiers like "(Purchasing)" for broader FAL matching
+            const primaryPhrase = cleanDesc.replace(/\([^)]*\)/g, '').trim();
+            const searchPhrase = (primaryPhrase.length >= 4 ? primaryPhrase : cleanDesc).slice(0, 60).replace(/'/g, "''");
+            if (searchPhrase.length >= 4) {
+              const liveByDesc = await this.queryLibrary(`substringof('${searchPhrase}',AppNameCombined)`, Math.min(limit, 15));
+              if (liveByDesc.success && Array.isArray(liveByDesc.results)) {
+                for (const r of liveByDesc.results) {
+                  const norm = normalizeCatalogueApp(r, 'OFFICIAL_CATALOGUE_LIVE');
+                  if (norm) {
+                    this.memoryCache.set(norm.appId, norm);
+                    collectedResults.push(norm);
+                  }
+                }
+              }
+            }
+          }
+        }
+
         // Include synthesized WebGUI candidate for standard transactions (e.g. FB03)
         if (cleanTcode === 'FB03' || !collectedResults.some(c => c.uiTechnology?.includes('GUI'))) {
           if (STANDARD_TRANSACTION_CATALOG[cleanTcode]) {
