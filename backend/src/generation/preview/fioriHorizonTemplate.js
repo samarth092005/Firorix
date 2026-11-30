@@ -1597,11 +1597,23 @@ export function buildInteractiveFioriPreviewHtml(project, serviceBasePath = '') 
         const navTd = document.createElement('td');
         navTd.style.textAlign = 'right';
         if (FLOORPLAN === 'WORKLIST') {
-          const safeKey = String(keyVal).replace(/'/g, "\\'");
           navTd.style.whiteSpace = 'nowrap';
-          navTd.innerHTML = '<button class="fiori-btn fiori-btn-primary" style="padding:3px 8px;font-size:11px;margin-right:4px;" onclick="handleInlineRowAction(event, \'' + safeKey + '\', \'APPROVED\')">Approve</button>'
-            + '<button class="fiori-btn fiori-btn-secondary" style="padding:3px 8px;font-size:11px;margin-right:6px;" onclick="handleInlineRowAction(event, \'' + safeKey + '\', \'REJECTED\')">Reject</button>'
-            + '<span style="color:#0070f2;font-size:16px;font-weight:700;">›</span>';
+          const appBtn = document.createElement('button');
+          appBtn.className = 'fiori-btn fiori-btn-primary';
+          appBtn.style.cssText = 'padding:3px 8px;font-size:11px;margin-right:4px;';
+          appBtn.textContent = 'Approve';
+          appBtn.onclick = (e) => handleInlineRowAction(e, keyVal, 'APPROVED');
+          const rejBtn = document.createElement('button');
+          rejBtn.className = 'fiori-btn fiori-btn-secondary';
+          rejBtn.style.cssText = 'padding:3px 8px;font-size:11px;margin-right:6px;';
+          rejBtn.textContent = 'Reject';
+          rejBtn.onclick = (e) => handleInlineRowAction(e, keyVal, 'REJECTED');
+          const chev = document.createElement('span');
+          chev.style.cssText = 'color:#0070f2;font-size:16px;font-weight:700;';
+          chev.textContent = '›';
+          navTd.appendChild(appBtn);
+          navTd.appendChild(rejBtn);
+          navTd.appendChild(chev);
         } else {
           navTd.innerHTML = '<span style="color:#0070f2;font-size:16px;font-weight:700;">›</span>';
         }

@@ -40,7 +40,7 @@ function makeSampleProject(tcode, floorplan) {
   };
 }
 
-test('Multi-Floorplan UI Differentiation: 5 floorplans render genuinely distinct HTML layouts', () => {
+test('Multi-Floorplan UI Differentiation: 5 floorplans render genuinely distinct HTML layouts with valid JS', () => {
   const listReportHtml = buildInteractiveFioriPreviewHtml(makeSampleProject('ZPBBELD', 'LIST_REPORT_OBJECT_PAGE'));
   const worklistHtml = buildInteractiveFioriPreviewHtml(makeSampleProject('ZAPPROVE', 'WORKLIST'));
   const alpHtml = buildInteractiveFioriPreviewHtml(makeSampleProject('ZSPEND_REP', 'ANALYTICAL_LIST_PAGE'));
@@ -70,6 +70,13 @@ test('Multi-Floorplan UI Differentiation: 5 floorplans render genuinely distinct
   assert.match(wizardHtml, /wizardStep1/);
   assert.match(wizardHtml, /wizardStep3/);
   assert.match(wizardHtml, /id="mainTableCard" class="fiori-card" style="display: none;"/);
+
+  // Verify embedded <script> has valid JS syntax across all 5 floorplans
+  for (const html of [listReportHtml, worklistHtml, alpHtml, ovpHtml, wizardHtml]) {
+    const m = html.match(/<script>([\s\S]*?)<\/script>/);
+    assert.ok(m && m[1], 'Preview HTML must contain a <script> block');
+    assert.doesNotThrow(() => new Function(m[1]), 'Preview <script> must parse cleanly with 0 JS syntax errors');
+  }
 });
 
 test('Freestyle UI5 Generator produces distinct XML views per floorplan', () => {
@@ -89,7 +96,6 @@ test('Freestyle UI5 Generator produces distinct XML views per floorplan', () => 
 test('AI Architect Service caps Copilot calls per project to control cost', async () => {
   const project = makeSampleProject('ZCOSTCAP', 'LIST_REPORT_OBJECT_PAGE');
   project.projectId = `GEN-CAP-${Date.now()}`;
-  // Force unconfigured key so no live network call is needed to test guardrails
   const res = await defaultAiArchitectService.interpretCopilotRequest({
     prompt: 'Make status green',
     project,

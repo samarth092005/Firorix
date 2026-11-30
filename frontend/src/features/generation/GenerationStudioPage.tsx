@@ -145,10 +145,10 @@ export const GenerationStudioPage: React.FC = () => {
             description: `Clean Core RAP Modernization synthesized from Assessment ${incomingAssessmentId}`
           });
           if (isCancelled) return;
-          await loadProjects();
           setActiveProject(res.project);
           setActiveView('launchpad');
           updateUrlParams(res.project.projectId, 'launchpad', true);
+          void loadProjects();
         })
         .catch((err: any) => {
           if (isCancelled) return;
@@ -176,10 +176,10 @@ export const GenerationStudioPage: React.FC = () => {
         .then(async (res) => {
           if (isCancelled) return;
           setHandoffStatusMessage('Workspace provisioned. Initializing engineering context...');
-          await loadProjects();
           setActiveProject(res.project);
           setActiveView('launchpad');
           updateUrlParams(res.project.projectId, 'launchpad', true);
+          void loadProjects();
         })
         .catch((err: any) => {
           if (isCancelled) return;
