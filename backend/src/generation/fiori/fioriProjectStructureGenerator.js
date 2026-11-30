@@ -156,6 +156,18 @@ export function generateFioriProjectScaffolding(project, architecture, uiConfig 
         window.location.replace('./preview.html');
       }
     }
+    window.addEventListener('error', function(ev) {
+      var msg = (ev && ev.message) || '';
+      if (msg.indexOf('sap/fe/') !== -1 || msg.indexOf('ModuleError') !== -1 || msg.indexOf('failed to load') !== -1) {
+        showCdnFallback();
+      }
+    });
+    window.addEventListener('unhandledrejection', function(ev) {
+      var msg = String((ev && ev.reason && ev.reason.message) || (ev && ev.reason) || '');
+      if (msg.indexOf('sap/fe/') !== -1 || msg.indexOf('ModuleError') !== -1) {
+        showCdnFallback();
+      }
+    });
   </script>
 </head>
 <body class="sapUiBody" id="content">
@@ -461,8 +473,13 @@ const server = http.createServer((req, res) => {
   res.setHeader('OData-Version', '4.0');
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Headers', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, PUT, DELETE, OPTIONS');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, POST, PATCH, PUT, DELETE, OPTIONS');
   if (req.method === 'OPTIONS') { res.writeHead(204); res.end(); return; }
+  if (req.method === 'HEAD') {
+    res.writeHead(200, { 'OData-Version': '4.0', 'x-csrf-token': 'fiorify-mock-csrf' });
+    res.end();
+    return;
+  }
 
   if (urlPath.startsWith('/sap/bc/lrep/')) {
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -529,7 +546,10 @@ const MIME_TYPES = {
   '.png': 'image/png'
 };
 
-const mock = spawn(process.execPath, [path.join(__dirname, 'mockserver.js')], { stdio: 'inherit' });
+const mock = spawn(process.execPath, [path.join(__dirname, 'mockserver.js')], {
+  stdio: 'inherit',
+  env: { ...process.env, MOCK_PORT: String(MOCK_PORT) }
+});
 
 const server = http.createServer((req, res) => {
   const urlPath = (req.url || '/').split('?')[0];
