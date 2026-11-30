@@ -40,13 +40,14 @@ export class SemanticArchetypeEngine {
    */
   classifyDomain(tcode = '', description = '', businessArea = '') {
     const cleanT = String(tcode || '').trim().toUpperCase();
+    const effectiveT = /^[ZY]/i.test(cleanT) ? cleanT.replace(/^[ZY]_?/, '') : cleanT;
     const cleanDesc = String(description || '').toLowerCase();
     const cleanArea = String(businessArea || '').toLowerCase();
-    const combined = `${cleanDesc} ${cleanArea}`;
+    const combined = `${effectiveT.toLowerCase()} ${cleanDesc} ${cleanArea}`;
 
     // 1. ABAP / Basis / System Diagnostics
     if (
-      /^(ST|SM|SLG|DB|AL|RZ|STAT|SU01|PFCG|SM12|SM21|SM50|SM66|ST03|ST04|ST05|ST12)/i.test(cleanT) ||
+      /^(ST|SM|SLG|DB|AL|RZ|STAT|SU01|PFCG|SM12|SM21|SM50|SM66|ST03|ST04|ST05|ST12)/i.test(effectiveT) ||
       /dump|runtime error|system log|diagnostic|lock entry|work process|job monitor|buffer|spool|abap basis/i.test(combined)
     ) {
       return DOMAIN_ARCHETYPES.BASIS;
@@ -54,7 +55,7 @@ export class SemanticArchetypeEngine {
 
     // 2. PM - Plant Maintenance & Asset Operations
     if (
-      /^(IW|IE|IL|IH|IP|IB|IA|IR)/i.test(cleanT) ||
+      /^(IW|IE|IL|IH|IP|IB|IA|IR|PM)/i.test(effectiveT) ||
       /maintenance order|plant maintenance|equipment master|functional location|maintenance notification|asset maintenance|preventive maintenance|work order/i.test(combined)
     ) {
       return DOMAIN_ARCHETYPES.PM;
@@ -62,7 +63,7 @@ export class SemanticArchetypeEngine {
 
     // 3. QM - Quality Management
     if (
-      /^(QA|QE|QN|QP|QS|QDB)/i.test(cleanT) ||
+      /^(QA|QE|QN|QP|QS|QDB|QM)/i.test(effectiveT) ||
       /quality|inspection lot|quality notification|usage decision|inspection characteristic|sampling|defect/i.test(combined)
     ) {
       return DOMAIN_ARCHETYPES.QM;
@@ -70,7 +71,7 @@ export class SemanticArchetypeEngine {
 
     // 4. WM / EWM - Warehouse Management & Logistics
     if (
-      /^(LT|LS|LU|LB|LX|\/SCWM\/)/i.test(cleanT) ||
+      /^(LT|LS|LU|LB|LX|WM|EWM|\/SCWM\/)/i.test(effectiveT) ||
       /warehouse|transfer order|storage bin|storage type|goods movement|picking|putaway|warehouse task/i.test(combined)
     ) {
       return DOMAIN_ARCHETYPES.WM;
@@ -78,23 +79,23 @@ export class SemanticArchetypeEngine {
 
     // 5. HCM - Human Capital Management & Time Recording
     if (
-      /^(CAT|PA[0-9]|PB[0-9]|PT[0-9]|PU[0-9]|PPOME)/i.test(cleanT) ||
-      /time sheet|timesheet|personnel|employee master|labor|payroll|attendance|cross-application time/i.test(combined)
+      /^(CAT|PA[0-9]|PB[0-9]|PT[0-9]|PU[0-9]|PPOME|HR|HCM)/i.test(effectiveT) ||
+      /time sheet|timesheet|personnel|employee master|labor|payroll|attendance|cross-application time|leave/i.test(combined)
     ) {
       return DOMAIN_ARCHETYPES.HCM;
     }
 
     // 6. MM - Materials Management & Purchasing
     if (
-      /^(ME|MM|MIGO|MIRO|MB|MR|MN|EBAN|EKKO)/i.test(cleanT) ||
-      /purchas|procure|material master|goods receipt|inventory|supplier invoice|requisition|sourcing/i.test(combined)
+      /^(ME|MM|MIGO|MIRO|MB|MR|MN|EBAN|EKKO|PO|PR)/i.test(effectiveT) ||
+      /purchas|procure|material master|goods receipt|inventory|supplier invoice|requisition|sourcing|vendor|supplier|freight/i.test(combined)
     ) {
       return DOMAIN_ARCHETYPES.MM;
     }
 
     // 7. PP - Production Planning & Manufacturing
     if (
-      /^(CO0|CO1|CO2|MD0|MD1|CR0|CR1|CS0|CS1|PL0|C2)/i.test(cleanT) ||
+      /^(CO0|CO1|CO2|MD0|MD1|CR0|CR1|CS0|CS1|PL0|C2|PP)/i.test(effectiveT) ||
       /production order|manufacturing|bill of material|bom|routing|work center|mrp|order confirmation/i.test(combined)
     ) {
       return DOMAIN_ARCHETYPES.PP;
@@ -102,16 +103,16 @@ export class SemanticArchetypeEngine {
 
     // 8. FI - Financial Accounting & Controlling
     if (
-      /^(FB|F-|FS|BK|BS|KO0|KS0|FBL|FK|FD)/i.test(cleanT) ||
-      /financ|general ledger|gl account|journal entry|accounts payable|accounts receivable|payment|clearing|controlling|cost center|profit center/i.test(combined)
+      /^(FB|F-|FS|BK|BS|KO0|KS0|FBL|FK|FD|FI|GL|AP|AR)/i.test(effectiveT) ||
+      /financ|general ledger|gl account|journal entry|accounts payable|accounts receivable|payment|clearing|controlling|cost center|profit center|tax|billing|invoice/i.test(combined)
     ) {
       return DOMAIN_ARCHETYPES.FI;
     }
 
     // 9. SD - Sales & Distribution
     if (
-      /^(VA|VF|VL|XD|VK|VD|VBAK|VBAP)/i.test(cleanT) ||
-      /sales order|sales and distribution|billing|outbound delivery|shipping|customer quote|customer contract/i.test(combined)
+      /^(VA|VF|VL|XD|VK|VD|VBAK|VBAP|SD|SO)/i.test(effectiveT) ||
+      /sales order|sales and distribution|outbound delivery|shipping|customer quote|customer contract/i.test(combined)
     ) {
       return DOMAIN_ARCHETYPES.SD;
     }

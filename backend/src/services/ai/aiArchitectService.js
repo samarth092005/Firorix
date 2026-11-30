@@ -164,6 +164,16 @@ export class AiArchitectService {
     return Boolean(this.resolveApiKey(overrideKey));
   }
 
+  getCachedBlueprint({ tcode, description = '', businessArea = '', businessContextText = '', screenshotBase64 = null } = {}) {
+    const cleanTcode = String(tcode || 'ZCUSTOM').trim().toUpperCase().replace(/[^A-Z0-9_]/g, '');
+    const cacheKey = crypto
+      .createHash('sha256')
+      .update(`${cleanTcode}|${description}|${businessArea}|${businessContextText}|${screenshotBase64 ? screenshotBase64.slice(0, 128) : ''}`)
+      .digest('hex');
+    loadPersistentCache();
+    return blueprintCache.get(cacheKey) || null;
+  }
+
   async _callGeminiJson({ parts, systemInstruction, apiKey, timeoutMs = 15000 }) {
     const key = this.resolveApiKey(apiKey);
     if (!key) return null;

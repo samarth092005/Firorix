@@ -4,6 +4,8 @@ import { buildInteractiveFioriPreviewHtml } from '../src/generation/preview/fior
 import { generateFreestyleUi5Artifacts } from '../src/generation/fiori/freestyleUi5Generator.js';
 import { defaultAiArchitectService } from '../src/services/ai/aiArchitectService.js';
 import { synthesizeTransactionTitle, inferLineOfBusiness } from '../src/services/standardTransactionKnowledge.js';
+import { semanticArchetypeEngine, DOMAIN_ARCHETYPES } from '../src/generation/datamodel/semanticArchetypeEngine.js';
+import { defaultPreviewManager } from '../src/generation/preview/previewManager.js';
 
 function makeSampleProject(tcode, floorplan) {
   return {
@@ -109,4 +111,21 @@ test('Case 3 Z*/Y* title and line-of-business inference avoids generic Custom Ap
   assert.equal(inferLineOfBusiness('ZQM_DEFECT'), 'Quality Management');
   assert.equal(synthesizeTransactionTitle('ZQM_INSPECTION'), 'Quality Management Inspection');
   assert.equal(inferLineOfBusiness('ZPURCHASE'), 'Supply Chain / Procurement');
+});
+
+test('Domain-aware Z* classification and aligned mock rows prevent blank -- cells', () => {
+  assert.equal(semanticArchetypeEngine.classifyDomain('ZMM_VENDOR'), DOMAIN_ARCHETYPES.MM);
+  assert.equal(semanticArchetypeEngine.classifyDomain('ZQM_DEFECT'), DOMAIN_ARCHETYPES.QM);
+
+  const proj = makeSampleProject('ZMM_VENDOR', 'ANALYTICAL_LIST_PAGE');
+  proj.dataModelSpec.sampleMockRows = [
+    { UnrelatedAiField: 'foo', ApprovalStatus: 'APPROVED' },
+    { UnrelatedAiField: 'bar' }
+  ];
+  const store = defaultPreviewManager.generateSyntheticRecords(proj);
+  const rows = store['Z_I_ZMM_VENDOR'] || [];
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].ApprovalStatus, 'APPROVED');
+  assert.ok(rows[0].DocumentNumber, 'Missing fields in sampleMockRows must be filled deterministically');
+  assert.ok(rows[1].VendorName, 'Every column in rootEntity.fields must have a non-empty value');
 });

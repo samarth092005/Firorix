@@ -36,14 +36,20 @@ export class PreviewManager {
     const aiRows = Array.isArray(project.dataModelSpec?.sampleMockRows) ? project.dataModelSpec.sampleMockRows : [];
 
     if (aiRows.length > 0) {
-      for (const aiRow of aiRows) {
-        const record = { ...aiRow };
+      for (let i = 0; i < aiRows.length; i++) {
+        const aiRow = aiRows[i] || {};
+        const record = {};
+        for (const f of rootEntity.fields || []) {
+          record[f.name] = aiRow[f.name] !== undefined && aiRow[f.name] !== null && aiRow[f.name] !== ''
+            ? aiRow[f.name]
+            : this._generateSyntheticFieldValue(f, i + 1, rootEntity, null, null);
+        }
         const now = new Date().toISOString();
-        record.CreatedBy = record.CreatedBy || 'MOCK_ADMIN';
-        record.CreatedAt = record.CreatedAt || now;
-        record.LastChangedBy = record.LastChangedBy || 'MOCK_ADMIN';
-        record.LastChangedAt = record.LastChangedAt || now;
-        record.LocalLastChangedAt = record.LocalLastChangedAt || now;
+        record.CreatedBy = aiRow.CreatedBy || 'MOCK_ADMIN';
+        record.CreatedAt = aiRow.CreatedAt || now;
+        record.LastChangedBy = aiRow.LastChangedBy || 'MOCK_ADMIN';
+        record.LastChangedAt = aiRow.LastChangedAt || now;
+        record.LocalLastChangedAt = aiRow.LocalLastChangedAt || now;
         rootRecords.push(record);
       }
     } else {

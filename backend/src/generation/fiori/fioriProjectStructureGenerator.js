@@ -328,10 +328,22 @@ server:
   }));
 
   for (const ent of project.dataModelSpec?.entities || []) {
+    const fallbackRows = buildSampleMockRows(ent, 5);
     const aiRows = ent.entityId === rootEntity.entityId && Array.isArray(project.dataModelSpec?.sampleMockRows)
       ? project.dataModelSpec.sampleMockRows
       : null;
-    const mockRows = aiRows && aiRows.length > 0 ? aiRows : buildSampleMockRows(ent, 5);
+    const mockRows = aiRows && aiRows.length > 0
+      ? aiRows.map((aiRow, idx) => {
+          const base = fallbackRows[idx % fallbackRows.length] || {};
+          const aligned = {};
+          for (const f of ent.fields || []) {
+            aligned[f.name] = aiRow?.[f.name] !== undefined && aiRow[f.name] !== null && aiRow[f.name] !== ''
+              ? aiRow[f.name]
+              : base[f.name];
+          }
+          return aligned;
+        })
+      : fallbackRows;
     artifacts.push(createFioriArtifact({
       projectId: project.projectId,
       artifactType: FIORI_ARTIFACT_TYPES.FIORI_DOCUMENTATION,

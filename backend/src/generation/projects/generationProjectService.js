@@ -404,32 +404,26 @@ export class GenerationProjectService {
       (/^[ZY]/i.test(cleanTcode) || payload.useAi === true || effectiveScreenshotBase64 || effectiveBusinessContextText);
 
     let aiBlueprint = null;
-    let deferredAiSynthesis = false;
     if (shouldAttemptAi) {
-      const aiPromise = defaultAiArchitectService.synthesizeCustomTCodeBlueprint({
-        tcode: sourceTCode,
-        description: cleanDesc,
-        businessArea: businessDomain || assessment.businessArea || '',
-        businessContextText: effectiveBusinessContextText,
-        screenshotBase64: effectiveScreenshotBase64,
-        screenshotMimeType: effectiveScreenshotMimeType,
-        apiKey: payload.geminiApiKey || null
-      });
-
       if (payload.waitForAi === true) {
-        aiBlueprint = await aiPromise;
+        aiBlueprint = await defaultAiArchitectService.synthesizeCustomTCodeBlueprint({
+          tcode: sourceTCode,
+          description: cleanDesc,
+          businessArea: businessDomain || assessment.businessArea || '',
+          businessContextText: effectiveBusinessContextText,
+          screenshotBase64: effectiveScreenshotBase64,
+          screenshotMimeType: effectiveScreenshotMimeType,
+          apiKey: payload.geminiApiKey || null
+        });
       } else {
-        // Fast-path: use cached/fast (<2s) AI blueprint immediately; otherwise return workspace fast and enrich in background
-        const RACE_TIMEOUT = Symbol('RACE_TIMEOUT');
-        const raced = await Promise.race([
-          aiPromise,
-          new Promise((resolve) => setTimeout(() => resolve(RACE_TIMEOUT), 2000))
-        ]);
-        if (raced === RACE_TIMEOUT) {
-          deferredAiSynthesis = true;
-        } else {
-          aiBlueprint = raced;
-        }
+        // Instant <1ms cache lookup: avoid blocking workspace creation or split-brain background overwrites
+        aiBlueprint = defaultAiArchitectService.getCachedBlueprint({
+          tcode: sourceTCode,
+          description: cleanDesc,
+          businessArea: businessDomain || assessment.businessArea || '',
+          businessContextText: effectiveBusinessContextText,
+          screenshotBase64: effectiveScreenshotBase64
+        });
       }
     }
 
@@ -548,22 +542,6 @@ export class GenerationProjectService {
     };
 
     const createdProject = await this.projectStore.createProject(projectPayload, userContext);
-
-    // If AI synthesis exceeded the 2s fast-path budget, complete it asynchronously without blocking workspace load
-    if (deferredAiSynthesis && createdProject?.projectId) {
-      void this.resynthesizeProjectWithAi(
-        createdProject.projectId,
-        {
-          businessContextText: effectiveBusinessContextText,
-          screenshotBase64: effectiveScreenshotBase64,
-          screenshotMimeType: effectiveScreenshotMimeType,
-          geminiApiKey: payload.geminiApiKey || null
-        },
-        userContext
-      ).catch((bgErr) => {
-        console.warn('[GenerationProjectService] Background AI synthesis skipped:', bgErr?.message || bgErr);
-      });
-    }
 
     // Coordinate with legacy handoff store if needed
     try {
