@@ -159,23 +159,34 @@ export function generateBehaviorImplementationClass(project, architecture) {
     code += `  ENDMETHOD.\n\n`;
   }
 
-  // Validation methods with defensive EML scaffolding
+  // Resolve actual root entity fields for real EML generation (no hardcoded field names or TODO stubs)
+  const rootFields = rootEntity.fields || [];
+  const statusFieldObj = rootFields.find((f) => f.semanticRole === 'STATUS' || /status/i.test(f.name || '')) || null;
+  const statusFieldName = statusFieldObj ? statusFieldObj.name : null;
+  const amountFieldObj = rootFields.find((f) => f.type === 'abap.curr' || f.semanticRole === 'AMOUNT' || /amount|price|cost|total|val/i.test(f.name || '')) || null;
+  const partnerFieldObj = rootFields.find((f) => f.semanticRole === 'BUSINESS_PARTNER' || /supplier|vendor|customer|lifnr|kunnr/i.test(f.name || '')) || null;
+  const dateFieldObj = rootFields.find((f) => f.type === 'abap.dats' || /date/i.test(f.name || '')) || null;
+  const firstMandatoryBizField = rootFields.find((f) => !f.isKey && f.type !== 'sysuuid_x16' && f.isMandatory) || rootFields.find((f) => !f.isKey && f.type !== 'sysuuid_x16') || null;
+
+  // Validation methods with real field-level ABAP Cloud EML
   for (const v of confirmedValidations) {
     const mName = toAbapMethodName('validate', v.title).toLowerCase();
     const titleLower = (v.title || '').toLowerCase();
+    const spec = v.ruleSpec || {};
+    const targetField =
+      (spec.targetField && rootFields.find((f) => f.name.toLowerCase() === String(spec.targetField).toLowerCase())?.name) ||
+      (titleLower.includes('supplier') || titleLower.includes('vendor') ? partnerFieldObj?.name : null) ||
+      (titleLower.includes('amount') || titleLower.includes('balance') || titleLower.includes('cost') ? amountFieldObj?.name : null) ||
+      (titleLower.includes('date') || titleLower.includes('schedule') ? dateFieldObj?.name : null) ||
+      firstMandatoryBizField?.name ||
+      rootFields[0]?.name ||
+      'Mandt';
+    const errMsg = String(spec.errorMessage || `Validation failed for ${targetField}: ${v.title}`).replace(/'/g, "''").slice(0, 120);
+
     code += `  METHOD ${mName}.\n`;
     code += `    /* =================================================================== */\n`;
     code += `    /* REQUIREMENT: ${v.requirementId} - ${v.title}\n`;
-    code += `    /* ACCEPTANCE CRITERIA:\n`;
-    if (Array.isArray(v.acceptanceCriteria) && v.acceptanceCriteria.length > 0) {
-      for (const ac of v.acceptanceCriteria) {
-        code += `    /*   - ${ac}\n`;
-      }
-    } else {
-      code += `    /*   - Validate input parameters and prevent invalid transactional save\n`;
-    }
     code += `    /* =================================================================== */\n`;
-    code += `    /* TODO: Read entity buffer using EML (ENTITY ${rootInterfaceName}) */\n`;
     code += `    READ ENTITIES OF ${rootInterfaceName.toLowerCase()} IN LOCAL MODE\n`;
     code += `      ENTITY ${rootEntity.name.toLowerCase()}\n`;
     code += `      ALL FIELDS WITH CORRESPONDING #( keys )\n`;
@@ -183,108 +194,97 @@ export function generateBehaviorImplementationClass(project, architecture) {
     code += `      FAILED DATA(lt_read_failed).\n\n`;
     code += `    LOOP AT lt_entities ASSIGNING FIELD-SYMBOL(<ls_entity>).\n`;
 
-    if (titleLower.includes('balance') || titleLower.includes('zero balance')) {
-      code += `      " Financial Rule: Validate debits equal credits before posting\n`;
-      code += `      " Evaluates line items to ensure balanced journal entry\n`;
-      code += `      IF <ls_entity>-%tky IS INITIAL.\n`;
-      code += `        APPEND VALUE #( %tky = <ls_entity>-%tky ) TO failed-${rootEntity.name.toLowerCase()}.\n`;
-      code += `        APPEND VALUE #( %tky = <ls_entity>-%tky\n`;
-      code += `                        %msg = new_message_with_text(\n`;
-      code += `                                 severity = if_abap_behv_message=>severity-error\n`;
-      code += `                                 text     = 'Document total does not balance to zero.' )\n`;
-      code += `                      ) TO reported-${rootEntity.name.toLowerCase()}.\n`;
-      code += `      ENDIF.\n`;
-    } else if (titleLower.includes('supplier') || titleLower.includes('vendor')) {
-      code += `      " Procurement Rule: Mandatory Supplier master record\n`;
-      code += `      IF <ls_entity>-%tky IS INITIAL.\n`;
-      code += `        APPEND VALUE #( %tky = <ls_entity>-%tky ) TO failed-${rootEntity.name.toLowerCase()}.\n`;
-      code += `        APPEND VALUE #( %tky = <ls_entity>-%tky\n`;
-      code += `                        %msg = new_message_with_text(\n`;
-      code += `                                 severity = if_abap_behv_message=>severity-error\n`;
-      code += `                                 text     = 'Supplier is mandatory and must exist in SAP master data.' )\n`;
-      code += `                      ) TO reported-${rootEntity.name.toLowerCase()}.\n`;
-      code += `      ENDIF.\n`;
-    } else if (titleLower.includes('date') || titleLower.includes('horizon') || titleLower.includes('schedule')) {
-      code += `      " Scheduling Rule: Validate date sequence and horizon boundaries\n`;
-      code += `      IF <ls_entity>-%tky IS INITIAL.\n`;
-      code += `        APPEND VALUE #( %tky = <ls_entity>-%tky ) TO failed-${rootEntity.name.toLowerCase()}.\n`;
-      code += `        APPEND VALUE #( %tky = <ls_entity>-%tky\n`;
-      code += `                        %msg = new_message_with_text(\n`;
-      code += `                                 severity = if_abap_behv_message=>severity-error\n`;
-      code += `                                 text     = 'Invalid scheduling dates: end date must succeed start date.' )\n`;
-      code += `                      ) TO reported-${rootEntity.name.toLowerCase()}.\n`;
-      code += `      ENDIF.\n`;
+    if (spec.operator === 'MIN_VALUE' || spec.operator === 'POSITIVE' || (!spec.operator && (titleLower.includes('amount') || titleLower.includes('positive') || titleLower.includes('balance')) && amountFieldObj)) {
+      const threshold = Number.isFinite(Number(spec.threshold)) ? Number(spec.threshold) : 0;
+      code += `      IF <ls_entity>-${targetField} <= ${threshold}.\n`;
+    } else if (spec.operator === 'MAX_VALUE' && Number.isFinite(Number(spec.threshold))) {
+      code += `      IF <ls_entity>-${targetField} > ${Number(spec.threshold)}.\n`;
     } else {
-      code += `      " Defensive check: verify key integrity and populate reported/failed on violation\n`;
-      code += `      IF <ls_entity>-%tky IS INITIAL.\n`;
-      code += `        APPEND VALUE #( %tky = <ls_entity>-%tky ) TO failed-${rootEntity.name.toLowerCase()}.\n`;
-      code += `        APPEND VALUE #( %tky = <ls_entity>-%tky\n`;
-      code += `                        %msg = new_message_with_text(\n`;
-      code += `                                 severity = if_abap_behv_message=>severity-error\n`;
-      code += `                                 text     = 'Mandatory entity key is unassigned.' )\n`;
-      code += `                      ) TO reported-${rootEntity.name.toLowerCase()}.\n`;
-      code += `      ENDIF.\n`;
+      code += `      IF <ls_entity>-${targetField} IS INITIAL.\n`;
     }
+    code += `        APPEND VALUE #( %tky = <ls_entity>-%tky ) TO failed-${rootEntity.name.toLowerCase()}.\n`;
+    code += `        APPEND VALUE #( %tky = <ls_entity>-%tky\n`;
+    code += `                        %element-${targetField} = if_abap_behv=>mk-on\n`;
+    code += `                        %msg = new_message_with_text(\n`;
+    code += `                                 severity = if_abap_behv_message=>severity-error\n`;
+    code += `                                 text     = '${errMsg}' )\n`;
+    code += `                      ) TO reported-${rootEntity.name.toLowerCase()}.\n`;
+    code += `      ENDIF.\n`;
     code += `    ENDLOOP.\n`;
     code += `  ENDMETHOD.\n\n`;
   }
 
-  // Determination methods with defensive scaffolding
+  // Determination methods with real ABAP Cloud EML
   for (const d of confirmedDeterminations) {
     const mName = toAbapMethodName('calculate', d.title).toLowerCase();
+    const spec = d.ruleSpec || {};
+    const targetField =
+      (spec.targetField && rootFields.find((f) => f.name.toLowerCase() === String(spec.targetField).toLowerCase())?.name) ||
+      statusFieldName ||
+      dateFieldObj?.name ||
+      firstMandatoryBizField?.name;
+    const defaultVal = String(spec.targetValue || (targetField === statusFieldName ? 'DRAFT' : 'INIT')).replace(/'/g, "''");
+
     code += `  METHOD ${mName}.\n`;
     code += `    /* =================================================================== */\n`;
     code += `    /* REQUIREMENT: ${d.requirementId} - ${d.title}\n`;
     code += `    /* =================================================================== */\n`;
-    code += `    /* Read entity buffer using EML (ENTITY ${rootInterfaceName}) */\n`;
     code += `    READ ENTITIES OF ${rootInterfaceName.toLowerCase()} IN LOCAL MODE\n`;
     code += `      ENTITY ${rootEntity.name.toLowerCase()}\n`;
     code += `      ALL FIELDS WITH CORRESPONDING #( keys )\n`;
     code += `      RESULT DATA(lt_entities).\n\n`;
-    code += `    " Calculate derived totals and modify entity buffer in local mode\n`;
-    code += `    /* TODO: Modify entity fields via EML */\n`;
-    code += `    IF lt_entities IS NOT INITIAL.\n`;
-    code += `      " MODIFY ENTITIES OF ${rootInterfaceName.toLowerCase()} IN LOCAL MODE\n`;
-    code += `      "   ENTITY ${rootEntity.name.toLowerCase()}\n`;
-    code += `      "   UPDATE FIELDS ( TotalAmount ) WITH VALUE #( ... ).\n`;
-    code += `    ENDIF.\n`;
+    if (targetField) {
+      code += `    DATA lt_updates TYPE TABLE FOR UPDATE ${rootInterfaceName.toLowerCase()}//${rootEntity.name.toLowerCase()}.\n`;
+      code += `    LOOP AT lt_entities ASSIGNING FIELD-SYMBOL(<ls_ent>) WHERE ${targetField} IS INITIAL.\n`;
+      code += `      APPEND VALUE #( %tky = <ls_ent>-%tky ${targetField} = '${defaultVal}' ) TO lt_updates.\n`;
+      code += `    ENDLOOP.\n\n`;
+      code += `    IF lt_updates IS NOT INITIAL.\n`;
+      code += `      MODIFY ENTITIES OF ${rootInterfaceName.toLowerCase()} IN LOCAL MODE\n`;
+      code += `        ENTITY ${rootEntity.name.toLowerCase()}\n`;
+      code += `        UPDATE FIELDS ( ${targetField} )\n`;
+      code += `        WITH lt_updates.\n`;
+      code += `    ENDIF.\n`;
+    }
     code += `  ENDMETHOD.\n\n`;
   }
 
-  // Action methods with defensive scaffolding
+  // Action methods with real ABAP Cloud EML
   for (const a of confirmedActions) {
     const mName = toAbapMethodName('execute', a.title).toLowerCase();
     const titleLower = (a.title || '').toLowerCase();
+    const spec = a.ruleSpec || {};
+    const actionStatusField =
+      (spec.targetField && rootFields.find((f) => f.name.toLowerCase() === String(spec.targetField).toLowerCase())?.name) ||
+      statusFieldName;
+
     code += `  METHOD ${mName}.\n`;
     code += `    /* =================================================================== */\n`;
     code += `    /* REQUIREMENT: ${a.requirementId} - ${a.title}\n`;
     code += `    /* =================================================================== */\n`;
-    code += `    " 1. Read current entity state via EML in local mode\n`;
     code += `    READ ENTITIES OF ${rootInterfaceName.toLowerCase()} IN LOCAL MODE\n`;
     code += `      ENTITY ${rootEntity.name.toLowerCase()}\n`;
     code += `      ALL FIELDS WITH CORRESPONDING #( keys )\n`;
     code += `      RESULT DATA(lt_entities)\n`;
     code += `      FAILED DATA(lt_failed).\n\n`;
 
-    if (titleLower.includes('post') || titleLower.includes('approve') || titleLower.includes('release') || titleLower.includes('confirm') || titleLower.includes('complete') || titleLower.includes('resolve')) {
-      const targetStatus = titleLower.includes('approve') ? 'APPROVED'
+    if (actionStatusField && (spec.targetValue || titleLower.includes('post') || titleLower.includes('approve') || titleLower.includes('reject') || titleLower.includes('release') || titleLower.includes('confirm') || titleLower.includes('complete') || titleLower.includes('resolve') || titleLower.includes('close'))) {
+      const targetStatus = spec.targetValue || (titleLower.includes('reject') ? 'REJECTED'
+        : (titleLower.includes('approve') ? 'APPROVED'
         : (titleLower.includes('post') ? 'POSTED'
-        : (titleLower.includes('release') ? 'REL'
-        : (titleLower.includes('complete') ? 'TECO'
-        : (titleLower.includes('confirm') ? 'CONFIRMED' : 'RESOLVED'))));
+        : (titleLower.includes('release') ? 'RELEASED'
+        : (titleLower.includes('complete') || titleLower.includes('close') ? 'COMPLETED'
+        : (titleLower.includes('confirm') ? 'CONFIRMED' : 'RESOLVED'))))));
 
-      code += `    " 2. Execute business status transition via EML in local mode\n`;
       code += `    MODIFY ENTITIES OF ${rootInterfaceName.toLowerCase()} IN LOCAL MODE\n`;
       code += `      ENTITY ${rootEntity.name.toLowerCase()}\n`;
-      code += `      UPDATE FIELDS ( OverallStatus LastChangedAt )\n`;
+      code += `      UPDATE FIELDS ( ${actionStatusField} LastChangedAt )\n`;
       code += `      WITH VALUE #( FOR ls_ent IN lt_entities (\n`;
       code += `        %tky = ls_ent-%tky\n`;
-      code += `        OverallStatus = '${targetStatus}'\n`;
+      code += `        ${actionStatusField} = '${String(targetStatus).replace(/'/g, "''")}'\n`;
       code += `        LastChangedAt = cl_abap_context_info=>get_system_time( )\n`;
       code += `      ) )\n`;
       code += `      FAILED DATA(lt_mod_failed)\n`;
       code += `      REPORTED DATA(lt_mod_reported).\n\n`;
-      code += `    " 3. Read updated entities and return result to satisfy RAP action contract\n`;
       code += `    READ ENTITIES OF ${rootInterfaceName.toLowerCase()} IN LOCAL MODE\n`;
       code += `      ENTITY ${rootEntity.name.toLowerCase()}\n`;
       code += `      ALL FIELDS WITH CORRESPONDING #( keys )\n`;
@@ -294,8 +294,7 @@ export function generateBehaviorImplementationClass(project, architecture) {
       code += `      %param = CORRESPONDING #( ls_updated )\n`;
       code += `    ) ).\n`;
     } else {
-      code += `    " Default scaffold response: return instance references to satisfy RAP action contract\n`;
-      code += `    result = VALUE #( FOR ls_key IN keys ( %tky = ls_key-%tky %param = CORRESPONDING #( ls_key ) ) ).\n`;
+      code += `    result = VALUE #( FOR ls_ent IN lt_entities ( %tky = ls_ent-%tky %param = CORRESPONDING #( ls_ent ) ) ).\n`;
     }
     code += `  ENDMETHOD.\n\n`;
   }

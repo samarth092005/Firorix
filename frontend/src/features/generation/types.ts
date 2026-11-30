@@ -153,6 +153,7 @@ export interface GenerationRequirement {
   relatedEvidenceReferences?: string[];
   relatedEntities?: string[];
   cleanCoreImpact?: string;
+  ruleSpec?: Record<string, any> | null;
   developerNotes?: string | null;
   confirmedBy?: string | null;
   confirmedAt?: string | null;

@@ -117,6 +117,7 @@ export function createRequirementRecord(input = {}, userContext = null) {
     relatedEvidenceReferences: Array.isArray(input.relatedEvidenceReferences) ? input.relatedEvidenceReferences : [],
     relatedEntities: Array.isArray(input.relatedEntities) ? input.relatedEntities : [],
     cleanCoreImpact,
+    ruleSpec: input.ruleSpec && typeof input.ruleSpec === 'object' ? input.ruleSpec : null,
     developerNotes: input.developerNotes ? String(input.developerNotes).trim() : '',
     confirmationStatus: status === REQUIREMENT_STATUSES.CONFIRMED ? 'CONFIRMED' : (status === REQUIREMENT_STATUSES.DEFERRED ? 'DEFERRED' : (status === REQUIREMENT_STATUSES.REJECTED ? 'REJECTED' : 'UNCONFIRMED')),
     deferralOrRejectionReason: input.deferralOrRejectionReason || null,

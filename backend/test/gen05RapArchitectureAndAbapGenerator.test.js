@@ -197,7 +197,7 @@ describe('GEN-05: RAP Architecture Designer & ABAP Generator', () => {
     assert.ok(rootBdef.content.includes('action executeReleasePaymentBlock result [1] $self;'));
   });
 
-  it('6. Generates Behavior Implementation Class skeleton (BP_I_*) with TODO blocks', () => {
+  it('6. Generates Behavior Implementation Class (BP_I_*) with real EML blocks', () => {
     const arch = engine.evaluate(sampleProject);
     const classes = generateBehaviorImplementationClass(sampleProject, arch);
     assert.equal(classes.length, 1);
@@ -205,7 +205,9 @@ describe('GEN-05: RAP Architecture Designer & ABAP Generator', () => {
     assert.equal(cls.objectName, 'ZBP_I_ZPAYMENTHEADER');
     assert.ok(cls.content.includes('CLASS zbp_i_zpaymentheader DEFINITION PUBLIC ABSTRACT FINAL'));
     assert.ok(cls.content.includes('validateverifybankkeyvalidity'));
-    assert.ok(cls.content.includes('TODO: Read entity buffer using EML'));
+    assert.ok(cls.content.includes('READ ENTITIES OF'));
+    assert.ok(cls.content.includes('%element-'));
+    assert.ok(!cls.content.includes('TODO: Read entity buffer using EML'));
     assert.ok(cls.content.includes('REQUIREMENT: REQ-VAL-01 - Verify Bank Key Validity'));
   });
 

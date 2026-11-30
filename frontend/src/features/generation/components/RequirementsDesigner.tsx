@@ -73,6 +73,91 @@ export const RequirementsDesigner: React.FC<RequirementsDesignerProps> = ({
   const [customScreenshotName, setCustomScreenshotName] = useState<string>('');
   const [isSynthesizingAi, setIsSynthesizingAi] = useState<boolean>(false);
 
+  // Deterministic Executable Business Rule Builder (available for both Case 2 & Case 3)
+  const rootEntityFields = (
+    project.dataModelSpec?.entities?.find((e) => e.entityType === 'ROOT' || e.isRoot) ||
+    project.dataModelSpec?.entities?.[0]
+  )?.fields?.filter((f) => f.type !== 'sysuuid_x16') || [];
+  const [ruleTypeChoice, setRuleTypeChoice] = useState<'FIELD_VALIDATION' | 'WORKFLOW_ACTION' | 'VALUE_HELP_BINDING' | 'DERIVATION_DETERMINATION'>('FIELD_VALIDATION');
+  const [ruleTargetField, setRuleTargetField] = useState<string>(rootEntityFields[0]?.name || '');
+  const [ruleOperator, setRuleOperator] = useState<string>('MANDATORY');
+  const [ruleValueInput, setRuleValueInput] = useState<string>('');
+  const [ruleVhEntity, setRuleVhEntity] = useState<string>('I_SupplierStdVH');
+  const [isAddingRule, setIsAddingRule] = useState<boolean>(false);
+
+  const handleCreateExecutableRule = async () => {
+    const fieldName = ruleTargetField || rootEntityFields[0]?.name || 'Status';
+    setIsAddingRule(true);
+    setError(null);
+    try {
+      let title = '';
+      let description = '';
+      let category: GenerationRequirement['category'] = 'VALIDATION';
+      let ruleSpec: Record<string, any> = { ruleType: ruleTypeChoice, targetField: fieldName };
+
+      if (ruleTypeChoice === 'FIELD_VALIDATION') {
+        category = 'VALIDATION';
+        const opLabel = ruleOperator === 'POSITIVE' ? '> 0' : ruleOperator === 'MAX_VALUE' ? `<= ${ruleValueInput || '10000'}` : 'Mandatory';
+        title = `Validate ${fieldName} (${opLabel})`;
+        description = `Enforce RAP validation on save for ${fieldName}: ${opLabel}.`;
+        ruleSpec = {
+          ruleType: 'FIELD_VALIDATION',
+          targetField: fieldName,
+          operator: ruleOperator,
+          threshold: ruleOperator === 'MAX_VALUE' ? Number(ruleValueInput || 10000) : 0,
+          errorMessage: `${fieldName} failed rule (${opLabel}).`
+        };
+      } else if (ruleTypeChoice === 'WORKFLOW_ACTION') {
+        category = 'ACTION';
+        const actLabel = ruleValueInput.trim() || 'Approve';
+        const targetSt = /reject/i.test(actLabel) ? 'REJECTED' : /post/i.test(actLabel) ? 'POSTED' : /close|complete/i.test(actLabel) ? 'COMPLETED' : 'APPROVED';
+        title = `Action: ${actLabel}`;
+        description = `Execute RAP instance action "${actLabel}" updating ${fieldName} to ${targetSt}.`;
+        ruleSpec = { ruleType: 'WORKFLOW_ACTION', targetField: fieldName, targetValue: targetSt };
+      } else if (ruleTypeChoice === 'VALUE_HELP_BINDING') {
+        category = 'UI_INTERACTION';
+        const vhMap: Record<string, string> = {
+          I_SupplierStdVH: 'Supplier',
+          I_CompanyCodeStdVH: 'CompanyCode',
+          I_CurrencyStdVH: 'Currency',
+          I_PlantStdVH: 'Plant',
+          I_ProductStdVH: 'Product'
+        };
+        title = `Value Help: ${fieldName} -> ${ruleVhEntity}`;
+        description = `Bind SAP C1 released value help ${ruleVhEntity} to ${fieldName} in CDS projection.`;
+        ruleSpec = {
+          ruleType: 'VALUE_HELP_BINDING',
+          targetField: fieldName,
+          valueHelpEntity: ruleVhEntity,
+          valueHelpElement: vhMap[ruleVhEntity] || fieldName
+        };
+      } else {
+        category = 'DETERMINATION';
+        const defVal = ruleValueInput.trim() || 'DRAFT';
+        title = `Derive Default ${fieldName} = ${defVal}`;
+        description = `Set default value "${defVal}" on ${fieldName} via RAP determination on modify.`;
+        ruleSpec = { ruleType: 'DERIVATION_DETERMINATION', targetField: fieldName, targetValue: defVal };
+      }
+
+      await defaultFrontendGenerationProjectService.createRequirement(project.projectId, {
+        title,
+        description,
+        category,
+        priority: 'MUST_HAVE',
+        status: 'CONFIRMED',
+        acceptanceCriteria: [`Verified in BDEF/EML or CDS projection for ${fieldName}.`],
+        ruleSpec
+      });
+      await loadRequirements();
+      setRuleValueInput('');
+      setActionSuccess(`Added executable rule "${title}" (generates real ABAP/CDS code).`);
+    } catch (err: any) {
+      setError(err?.message || 'Failed to add executable business rule.');
+    } finally {
+      setIsAddingRule(false);
+    }
+  };
+
   const handleCustomScreenshotUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -572,6 +657,116 @@ export const RequirementsDesigner: React.FC<RequirementsDesignerProps> = ({
               }}
             >
               {isSynthesizingAi ? 'Synthesizing...' : 'Synthesize Custom App'}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Deterministic Executable Business Rule Builder (Case 2 & Case 3) */}
+      {activeReqCard === null && (
+        <div
+          style={{
+            backgroundColor: '#FFFFFF',
+            border: '1px solid #E2E8F0',
+            borderRadius: '10px',
+            padding: '14px 18px',
+            marginBottom: '16px',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '10px'
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+            <span style={{ fontSize: '13px', fontWeight: 700, color: '#0F172A' }}>
+              ⚙️ Executable Business Rule Builder (Deterministic RAP / CDS)
+            </span>
+            <span style={{ fontSize: '11px', color: '#475569' }}>
+              Directly compiles into BDEF validations, ABAP EML, or CDS @Consumption.valueHelpDefinition
+            </span>
+          </div>
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+            <select
+              value={ruleTypeChoice}
+              onChange={(e) => setRuleTypeChoice(e.target.value as any)}
+              style={{ padding: '7px 10px', borderRadius: '6px', border: '1px solid #CBD5E1', fontSize: '12.5px', backgroundColor: '#F8FAFC' }}
+            >
+              <option value="FIELD_VALIDATION">Field Validation (BDEF + EML)</option>
+              <option value="WORKFLOW_ACTION">Workflow Action (BDEF + EML)</option>
+              <option value="VALUE_HELP_BINDING">SAP C1 Value Help (CDS)</option>
+              <option value="DERIVATION_DETERMINATION">Auto-Derivation (Determination)</option>
+            </select>
+
+            <select
+              value={ruleTargetField}
+              onChange={(e) => setRuleTargetField(e.target.value)}
+              style={{ padding: '7px 10px', borderRadius: '6px', border: '1px solid #CBD5E1', fontSize: '12.5px', backgroundColor: '#FFFFFF' }}
+            >
+              {rootEntityFields.map((f) => (
+                <option key={f.name} value={f.name}>
+                  Field: {f.label || f.name} ({f.name})
+                </option>
+              ))}
+            </select>
+
+            {ruleTypeChoice === 'FIELD_VALIDATION' && (
+              <select
+                value={ruleOperator}
+                onChange={(e) => setRuleOperator(e.target.value)}
+                style={{ padding: '7px 10px', borderRadius: '6px', border: '1px solid #CBD5E1', fontSize: '12.5px', backgroundColor: '#FFFFFF' }}
+              >
+                <option value="MANDATORY">Mandatory (IS INITIAL check)</option>
+                <option value="POSITIVE">Must be &gt; 0</option>
+                <option value="MAX_VALUE">Max Threshold (&lt;= N)</option>
+              </select>
+            )}
+
+            {ruleTypeChoice === 'VALUE_HELP_BINDING' && (
+              <select
+                value={ruleVhEntity}
+                onChange={(e) => setRuleVhEntity(e.target.value)}
+                style={{ padding: '7px 10px', borderRadius: '6px', border: '1px solid #CBD5E1', fontSize: '12.5px', backgroundColor: '#FFFFFF' }}
+              >
+                <option value="I_SupplierStdVH">I_SupplierStdVH (Supplier)</option>
+                <option value="I_CompanyCodeStdVH">I_CompanyCodeStdVH (Company Code)</option>
+                <option value="I_CurrencyStdVH">I_CurrencyStdVH (Currency)</option>
+                <option value="I_PlantStdVH">I_PlantStdVH (Plant)</option>
+                <option value="I_ProductStdVH">I_ProductStdVH (Material/Product)</option>
+              </select>
+            )}
+
+            {(ruleTypeChoice === 'WORKFLOW_ACTION' || ruleTypeChoice === 'DERIVATION_DETERMINATION' || (ruleTypeChoice === 'FIELD_VALIDATION' && ruleOperator === 'MAX_VALUE')) && (
+              <input
+                type="text"
+                value={ruleValueInput}
+                onChange={(e) => setRuleValueInput(e.target.value)}
+                placeholder={
+                  ruleTypeChoice === 'WORKFLOW_ACTION'
+                    ? 'Action name (e.g. Approve, Reject, Post)'
+                    : ruleTypeChoice === 'DERIVATION_DETERMINATION'
+                      ? 'Default value (e.g. DRAFT, OPEN)'
+                      : 'Max numeric limit (e.g. 50000)'
+                }
+                style={{ flex: '1 1 180px', padding: '7px 10px', borderRadius: '6px', border: '1px solid #CBD5E1', fontSize: '12.5px' }}
+              />
+            )}
+
+            <button
+              type="button"
+              disabled={isAddingRule}
+              onClick={handleCreateExecutableRule}
+              style={{
+                padding: '7px 14px',
+                borderRadius: '6px',
+                border: 'none',
+                backgroundColor: '#0F172A',
+                color: '#FFFFFF',
+                fontSize: '12.5px',
+                fontWeight: 600,
+                cursor: isAddingRule ? 'not-allowed' : 'pointer',
+                opacity: isAddingRule ? 0.7 : 1
+              }}
+            >
+              {isAddingRule ? 'Adding...' : '+ Add Business Rule'}
             </button>
           </div>
         </div>

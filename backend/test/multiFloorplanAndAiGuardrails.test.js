@@ -6,6 +6,8 @@ import { defaultAiArchitectService } from '../src/services/ai/aiArchitectService
 import { synthesizeTransactionTitle, inferLineOfBusiness } from '../src/services/standardTransactionKnowledge.js';
 import { semanticArchetypeEngine, DOMAIN_ARCHETYPES } from '../src/generation/datamodel/semanticArchetypeEngine.js';
 import { defaultPreviewManager } from '../src/generation/preview/previewManager.js';
+import { generateBehaviorImplementationClass } from '../src/generation/abap/behaviorClassGenerator.js';
+import { generateCdsEntities } from '../src/generation/abap/cdsViewEntityGenerator.js';
 
 function makeSampleProject(tcode, floorplan) {
   return {
@@ -128,4 +130,42 @@ test('Domain-aware Z* classification and aligned mock rows prevent blank -- cell
   assert.equal(rows[0].ApprovalStatus, 'APPROVED');
   assert.ok(rows[0].DocumentNumber, 'Missing fields in sampleMockRows must be filled deterministically');
   assert.ok(rows[1].VendorName, 'Every column in rootEntity.fields must have a non-empty value');
+});
+
+test('Executable Requirement ruleSpec compiles into real ABAP EML and CDS Value Help (no TODO stubs)', () => {
+  const proj = makeSampleProject('ZEXEC_RULE', 'WORKLIST');
+  proj.requirementsSpec.items = [
+    {
+      requirementId: 'REQ-VAL-1',
+      title: 'Validate NetAmount (> 0)',
+      category: 'VALIDATION',
+      status: 'CONFIRMED',
+      ruleSpec: { ruleType: 'FIELD_VALIDATION', targetField: 'NetAmount', operator: 'POSITIVE', threshold: 0, errorMessage: 'Amount must be positive.' }
+    },
+    {
+      requirementId: 'REQ-ACT-1',
+      title: 'Action: Approve',
+      category: 'ACTION',
+      status: 'CONFIRMED',
+      ruleSpec: { ruleType: 'WORKFLOW_ACTION', targetField: 'ApprovalStatus', targetValue: 'APPROVED' }
+    },
+    {
+      requirementId: 'REQ-VH-1',
+      title: 'Value Help: VendorName -> I_SupplierStdVH',
+      category: 'UI_INTERACTION',
+      status: 'CONFIRMED',
+      ruleSpec: { ruleType: 'VALUE_HELP_BINDING', targetField: 'VendorName', valueHelpEntity: 'I_SupplierStdVH', valueHelpElement: 'Supplier' }
+    }
+  ];
+  const arch = { selectedProfile: 'MANAGED_RAP_DRAFT', draftDecision: { enabled: true } };
+  const bpArts = generateBehaviorImplementationClass(proj, arch);
+  const bpCode = bpArts[0]?.content || '';
+  assert.match(bpCode, /IF <ls_entity>-NetAmount <= 0\./);
+  assert.match(bpCode, /%element-NetAmount = if_abap_behv=>mk-on/);
+  assert.match(bpCode, /UPDATE FIELDS \( ApprovalStatus LastChangedAt \)/);
+  assert.doesNotMatch(bpCode, /TODO: Read entity buffer/);
+
+  const cdsArts = generateCdsEntities(proj, arch);
+  const projCds = cdsArts.find((a) => a.objectName.startsWith('ZC_'))?.content || '';
+  assert.match(projCds, /@Consumption\.valueHelpDefinition: \[\{ entity: \{ name: 'I_SupplierStdVH', element: 'Supplier' \} \}\]/);
 });

@@ -232,7 +232,14 @@ export function generateCdsEntities(project, architecture) {
         projCds += `  @Semantics.quantity.unitOfMeasure: '${ref}'\n`;
       }
 
-      if (f.valueHelpEntity) {
+      // Check requirement-bound VALUE_HELP_BINDING ruleSpec first, then SAP C1 defaults
+      const reqVh = (project.requirementsSpec?.items || []).find(
+        (r) => r.status === 'CONFIRMED' && r.ruleSpec?.ruleType === 'VALUE_HELP_BINDING' &&
+               String(r.ruleSpec?.targetField || '').toLowerCase() === String(f.name || '').toLowerCase()
+      );
+      if (reqVh?.ruleSpec?.valueHelpEntity) {
+        projCds += `  @Consumption.valueHelpDefinition: [{ entity: { name: '${reqVh.ruleSpec.valueHelpEntity}', element: '${reqVh.ruleSpec.valueHelpElement || f.name}' } }]\n`;
+      } else if (f.valueHelpEntity) {
         projCds += `  @Consumption.valueHelpDefinition: [{ entity: { name: '${f.valueHelpEntity}', element: '${f.valueHelpElement || f.name}' } }]\n`;
       } else if (f.type === 'abap.cuky' || f.semanticRole === 'CURRENCY_CODE') {
         projCds += `  @Consumption.valueHelpDefinition: [{ entity: { name: 'I_CurrencyStdVH', element: 'Currency' } }]\n`;
@@ -240,6 +247,14 @@ export function generateCdsEntities(project, architecture) {
         projCds += `  @Consumption.valueHelpDefinition: [{ entity: { name: 'I_UnitOfMeasureStdVH', element: 'UnitOfMeasure' } }]\n`;
       } else if (/companycode|bukrs/i.test(f.name)) {
         projCds += `  @Consumption.valueHelpDefinition: [{ entity: { name: 'I_CompanyCodeStdVH', element: 'CompanyCode' } }]\n`;
+      } else if (/supplier|vendor|lifnr/i.test(f.name) && !/name/i.test(f.name)) {
+        projCds += `  @Consumption.valueHelpDefinition: [{ entity: { name: 'I_SupplierStdVH', element: 'Supplier' } }]\n`;
+      } else if (/customer|kunnr/i.test(f.name) && !/name/i.test(f.name)) {
+        projCds += `  @Consumption.valueHelpDefinition: [{ entity: { name: 'I_CustomerStdVH', element: 'Customer' } }]\n`;
+      } else if (/plant|werks/i.test(f.name)) {
+        projCds += `  @Consumption.valueHelpDefinition: [{ entity: { name: 'I_PlantStdVH', element: 'Plant' } }]\n`;
+      } else if (/material|product|matnr/i.test(f.name) && !/name|desc/i.test(f.name)) {
+        projCds += `  @Consumption.valueHelpDefinition: [{ entity: { name: 'I_ProductStdVH', element: 'Product' } }]\n`;
       }
 
       if (f.textElement) {
