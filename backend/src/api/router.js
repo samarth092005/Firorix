@@ -18,6 +18,7 @@ import { handleHandoffRoutes } from '../routes/handoffRoutes.js';
 import { handleGenerationProjectRoutes } from '../generation/routes/generationProjectRoutes.js';
 import { handleGenerationRoutes } from '../generation/routes/generationRoutes.js';
 import { handleEvidenceRoutes } from '../generation/routes/evidenceRoutes.js';
+import { handleApplicationRoutes } from '../generation/routes/applicationRoutes.js';
 import { handleMcpRoute } from '../mcp/routes/mcpRoutes.js';
 
 export async function dispatchApiRoutes(req, res, url, context) {
@@ -73,6 +74,7 @@ export async function dispatchApiRoutes(req, res, url, context) {
   if (await handleAssessmentRoutes(req, res, url, context)) return true;
   if (await handleHandoffRoutes(req, res, url, context)) return true;
   if (await handleEvidenceRoutes(req, res, url, context)) return true;
+  if (await handleApplicationRoutes(req, res, url, context)) return true;
   if (await handleGenerationProjectRoutes(req, res, url, context)) return true;
   if (await handleGenerationRoutes(req, res, url, context)) return true;
   if (await handleMcpRoute(req, res, url, { mcpService, checkAdminAuth })) return true;

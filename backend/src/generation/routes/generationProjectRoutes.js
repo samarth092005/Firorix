@@ -20,7 +20,9 @@ export const GOVERNED_PROJECT_FIELDS = Object.freeze([
   'reviewRecord',
   'exportHistory',
   'assessmentContext',
-  'evidenceRegister'
+  'evidenceRegister',
+  'applicationSpec',
+  'applicationDesign'
 ]);
 
 /**

@@ -97,6 +97,8 @@ export class GenerationProjectRepository {
       const specs = [
         { type: 'REQUIREMENTS', content: project.requirementsSpec },
         { type: 'EVIDENCE_REGISTER', content: project.evidenceRegister },
+        { type: 'APPLICATION_SPEC', content: project.applicationSpec },
+        { type: 'APPLICATION_DESIGN', content: project.applicationDesign },
         { type: 'DATA_MODEL', content: project.dataModelSpec },
         { type: 'ARCHITECTURE', content: project.architectureSpec },
         { type: 'GENERAL', content: project.specification }
@@ -314,6 +316,8 @@ export class GenerationProjectRepository {
       specification: specsByType['GENERAL'] || specsByType['ARCHITECTURE'] || { revision: 'v1' },
       requirementsSpec: specsByType['REQUIREMENTS'] || null,
       evidenceRegister: specsByType['EVIDENCE_REGISTER'] || null,
+      applicationSpec: specsByType['APPLICATION_SPEC'] || null,
+      applicationDesign: specsByType['APPLICATION_DESIGN'] || null,
       dataModelSpec: specsByType['DATA_MODEL'] || null,
       architectureSpec: specsByType['ARCHITECTURE'] || null,
       validationReport: specsByType['VALIDATION_REPORT'] || null,
@@ -441,6 +445,20 @@ export class GenerationProjectRepository {
             spec_content = EXCLUDED.spec_content,
             updated_at = CURRENT_TIMESTAMP;
         `, [projectId, evVer, JSON.stringify(updates.evidenceRegister)]);
+      }
+
+      for (const [field, specType] of [['applicationSpec', 'APPLICATION_SPEC'], ['applicationDesign', 'APPLICATION_DESIGN']]) {
+        if (updates[field]) {
+          const ver = (updates[field].versions?.length || 0) + 1;
+          await client.query(`
+            INSERT INTO generation_specifications (project_id, spec_type, spec_version, spec_content)
+            VALUES ($1, $2, $3, $4)
+            ON CONFLICT (project_id, spec_type) DO UPDATE SET
+              spec_version = EXCLUDED.spec_version,
+              spec_content = EXCLUDED.spec_content,
+              updated_at = CURRENT_TIMESTAMP;
+          `, [projectId, specType, ver, JSON.stringify(updates[field])]);
+        }
       }
 
       if (updates.dataModelSpec) {
