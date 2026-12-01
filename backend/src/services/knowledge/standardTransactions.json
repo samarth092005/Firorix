@@ -637,6 +637,18 @@
     "fioriSuccessors": [],
     "lineOfBusiness": "Technology & System Operations"
   },
+  "SM13": {
+    "tcode": "SM13",
+    "description": "Display Update Records",
+    "functionalArea": "Basis — Update Management (BC-CST-UP)",
+    "program": "SAPMSM13",
+    "packageName": "SABP",
+    "softwareComponent": "SAP_BASIS",
+    "screenNumber": "0100",
+    "primaryFioriAppId": null,
+    "fioriSuccessors": [],
+    "lineOfBusiness": "Technology & System Operations"
+  },
   "SU53": {
     "tcode": "SU53",
     "description": "Evaluate Authorization Check",

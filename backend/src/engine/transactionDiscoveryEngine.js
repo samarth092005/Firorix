@@ -222,7 +222,7 @@ export class TransactionDiscoveryEngine {
         httpStatus: 200,
         tcode,
         transactionCode: tcode,
-        exists: true,
+        exists: liveResult.verificationStatus === 'PENDING_VERIFICATION' ? null : true,
         verificationStatus: liveResult.verificationStatus || 'VERIFIED',
         transactionIdentity,
         description: rawTx.description || masterRecord?.description || `Transaction ${tcode}`,

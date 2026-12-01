@@ -206,10 +206,20 @@ export const UnifiedDiscoveryWorkspace: React.FC<UnifiedDiscoveryWorkspaceProps>
 
         if (pipelineRes && pipelineRes.discovery) {
           const disc = pipelineRes.discovery as any;
-          const isNotFound = disc.exists === false || disc.statusCode === 'NOT_FOUND' || disc.verificationStatus === 'NOT_FOUND' || disc.classification === 'NOT_FOUND';
-          const resolvedProgram = disc.programName || disc.program || null;
-          const resolvedPackage = disc.packageName || disc.package || null;
-          const isPendingDdic = !isNotFound && (disc.verificationStatus === 'PENDING_VERIFICATION' || (!resolvedProgram && !resolvedPackage));
+          const intelligence = (pipelineRes as any).intelligence || null;
+          const isCustomNamespace = /^[ZY]/i.test(cleanTcode) || cleanTcode.startsWith('/');
+          const rawProg = disc.programName || disc.program || null;
+          const rawPkg = disc.packageName || disc.package || null;
+          const resolvedProgram = (rawProg && rawProg !== 'PENDING_VERIFICATION' && rawProg !== 'UNKNOWN' && rawProg !== 'Pending DDIC Read') ? rawProg : null;
+          const resolvedPackage = (rawPkg && rawPkg !== 'PENDING_VERIFICATION' && rawPkg !== 'UNKNOWN' && rawPkg !== 'Pending DDIC Read') ? rawPkg : null;
+          const isPendingDdic = disc.verificationStatus === 'PENDING_VERIFICATION' || disc.exists === null || (!resolvedProgram && !resolvedPackage);
+          const isNotFound =
+            intelligence?.classification === 'NOT_FOUND' ||
+            disc.exists === false ||
+            disc.statusCode === 'NOT_FOUND' ||
+            disc.verificationStatus === 'NOT_FOUND' ||
+            disc.classification === 'NOT_FOUND' ||
+            (!isCustomNamespace && isPendingDdic && !resolvedProgram && !resolvedPackage && (!pipelineRes.candidates || pipelineRes.candidates.length === 0));
           const mappedCandidates = ((pipelineRes.candidates || []) as any[]).map((cand) => ({
             ...cand,
             technicalComponent: cand.technicalComponent || cand.softwareComponent || disc.softwareComponent || 'S4CORE 108'
@@ -222,19 +232,20 @@ export const UnifiedDiscoveryWorkspace: React.FC<UnifiedDiscoveryWorkspaceProps>
             client,
             targetRelease,
             timestamp: new Date().toISOString(),
-            exists: !isNotFound,
+            exists: isNotFound ? false : (isPendingDdic && isCustomNamespace ? null : true),
             verificationStatus: isNotFound ? 'NOT_FOUND' : (isPendingDdic ? 'PENDING_VERIFICATION' : (disc.verificationStatus || 'VERIFIED')),
-            classification: isNotFound ? 'NOT_FOUND' : (disc.classification || 'STANDARD'),
+            classification: isNotFound ? 'NOT_FOUND' : (disc.classification || (isCustomNamespace ? 'CUSTOM' : 'STANDARD')),
             description: disc.description || disc.transactionDescription || (isNotFound ? 'Transaction Does Not Exist' : `${cleanTcode} Business Transaction`),
-            programName: isNotFound ? null : (resolvedProgram || 'Pending DDIC Read'),
+            programName: isNotFound ? null : (resolvedProgram || (isPendingDdic ? 'Pending DDIC Read' : null)),
             screenNumber: disc.screenNumber || '0100',
-            packageName: isNotFound ? null : (resolvedPackage || (cleanTcode.startsWith('Z') || cleanTcode.startsWith('Y') ? 'Z_CUSTOM' : 'Pending DDIC Read')),
-            originalSystem: disc.originalSystem || (cleanTcode.startsWith('Z') || cleanTcode.startsWith('Y') ? 'S21' : 'SAP'),
+            packageName: isNotFound ? null : (resolvedPackage || (isCustomNamespace ? 'Z_CUSTOM' : (isPendingDdic ? 'Pending DDIC Read' : null))),
+            originalSystem: disc.originalSystem || (isCustomNamespace ? 'S21' : 'SAP'),
             softwareComponent: disc.softwareComponent || 'S4CORE 108',
             metadataStatus: disc.metadataStatus || (isNotFound ? 'NOT_AVAILABLE' : (isPendingDdic ? 'PARTIAL' : 'COMPLETE')),
-            isLiveVerified: isLiveSystem && !isPendingDdic,
+            isLiveVerified: isLiveSystem && !isPendingDdic && !isNotFound,
             provenance: isLiveSystem ? 'LIVE_SAP_S21' : 'CURATED_DEMO_FIXTURE',
             catalogueCandidates: mappedCandidates as any,
+            intelligence,
             tadirEvidence: disc.tadirEvidence || {
               pgmid: 'R3TR',
               object: 'TRAN',
@@ -242,8 +253,8 @@ export const UnifiedDiscoveryWorkspace: React.FC<UnifiedDiscoveryWorkspaceProps>
               devclass: resolvedPackage || 'Pending DDIC Read',
               srcsystem: disc.originalSystem || 'SAP'
             }
-          };
-          catCandidates = mappedCandidates as any;
+          } as any;
+          catCandidates = isNotFound ? [] : (mappedCandidates as any);
         }
       } catch (pipeErr: any) {
         console.warn('[Discovery Workspace] Backend match pipeline fallback:', pipeErr?.message);
@@ -266,8 +277,14 @@ export const UnifiedDiscoveryWorkspace: React.FC<UnifiedDiscoveryWorkspaceProps>
           }),
           fioriCatalogueAdapter.getAppsByTCode(cleanTcode)
         ]);
-        discoRes = localDisco;
-        catCandidates = localCat;
+        const isCustomFallback = /^[ZY]/i.test(cleanTcode) || cleanTcode.startsWith('/');
+        if (!isCustomFallback && (localDisco.exists === null || localDisco.verificationStatus === 'PENDING_VERIFICATION')) {
+          discoRes = { ...localDisco, exists: false, verificationStatus: 'NOT_FOUND', classification: 'NOT_FOUND' as any };
+          catCandidates = [];
+        } else {
+          discoRes = localDisco;
+          catCandidates = localCat;
+        }
       }
 
       setMetadata(discoRes);
@@ -361,7 +378,7 @@ export const UnifiedDiscoveryWorkspace: React.FC<UnifiedDiscoveryWorkspaceProps>
       // 1. Check existing assessments and sync latest discovery metadata & verdict if found
       try {
         const existingAssessments = await assessmentService.getAssessments();
-        const existing = existingAssessments.find((a) => a.tcode.toUpperCase() === cleanTcode.toUpperCase());
+        const existing = existingAssessments.find((a) => (a?.tcode || '').trim().toUpperCase() === cleanTcode.toUpperCase());
         if (existing) {
           try {
             await assessmentService.updateAssessment(existing.id, {

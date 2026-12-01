@@ -6,6 +6,7 @@ import { defaultUsagePrioritizationEngine } from '../engine/usagePrioritizationE
 import { defaultPfcgRoleMappingEngine } from '../engine/pfcgRoleMappingEngine.js';
 import { readJsonBody } from '../api/index.js';
 import { defaultGenerationProjectStore } from '../generation/projects/generationProjectStore.js';
+import { defaultTransactionIntelligenceEngine, FOUR_CASE_CLASSIFICATIONS } from '../services/transactionIntelligenceEngine.js';
 
 async function findExistingGeneratedApps(projectStore, tcode, userContext) {
   if (!projectStore || typeof projectStore.listProjects !== 'function' || !tcode) return [];
@@ -730,6 +731,12 @@ export async function handleDiscoveryRoutes(req, res, url, context = {}) {
       }
 
       if (!discoveryResult.success && (discoveryResult.statusCode === 'NOT_FOUND' || discoveryResult.verificationStatus === 'NOT_FOUND')) {
+        const intelligence = defaultTransactionIntelligenceEngine.buildIntelligenceSpec({
+          tcode: discoveryResult.tcode || tcode,
+          discoveryResult: { ...discoveryResult, exists: false, verificationStatus: 'NOT_FOUND' },
+          candidates: [],
+          customIntake: payload.customIntake || null
+        });
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(
           JSON.stringify(
@@ -739,6 +746,7 @@ export async function handleDiscoveryRoutes(req, res, url, context = {}) {
               statusCode: 'NOT_FOUND',
               tcode: discoveryResult.tcode || tcode,
               discovery: discoveryResult,
+              intelligence,
               matching: {
                 success: true,
                 statusCode: 'NOT_FOUND',
@@ -813,6 +821,54 @@ export async function handleDiscoveryRoutes(req, res, url, context = {}) {
 
       const existingGeneratedApps = await findExistingGeneratedApps(generationProjectStore, discoveryResult.tcode, req.user);
 
+      const intelligence = defaultTransactionIntelligenceEngine.buildIntelligenceSpec({
+        tcode: discoveryResult.tcode,
+        discoveryResult,
+        candidates: matchResult.rankedCandidates,
+        customIntake: payload.customIntake || null
+      });
+
+      if (intelligence.classification === FOUR_CASE_CLASSIFICATIONS.NOT_FOUND) {
+        const notFoundDiscovery = {
+          ...discoveryResult,
+          exists: false,
+          statusCode: 'NOT_FOUND',
+          verificationStatus: 'NOT_FOUND'
+        };
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify(
+            {
+              success: false,
+              requestId,
+              statusCode: 'NOT_FOUND',
+              tcode: discoveryResult.tcode,
+              discovery: notFoundDiscovery,
+              intelligence,
+              matching: {
+                success: true,
+                statusCode: 'NOT_FOUND',
+                matchClassification: 'NO_MATCH',
+                recommendationReadiness: 'NO_SUITABLE_STANDARD_CANDIDATE',
+                totalCandidatesEvaluated: 0,
+                bestCandidate: null,
+                rankedCandidates: [],
+                candidateComparison: []
+              },
+              recommendationReadiness: 'NO_SUITABLE_STANDARD_CANDIDATE',
+              readinessReason: `Transaction "${discoveryResult.tcode}" has no verified record in SAP TSTC or the standard SAP catalog.`,
+              candidates: [],
+              bestMatch: null,
+              existingGeneratedApps,
+              errorMessage: `Transaction code "${discoveryResult.tcode}" does not exist in SAP system.`
+            },
+            null,
+            2
+          )
+        );
+        return true;
+      }
+
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(
         JSON.stringify(
@@ -821,6 +877,7 @@ export async function handleDiscoveryRoutes(req, res, url, context = {}) {
             requestId,
             tcode: discoveryResult.tcode,
             discovery: discoveryResult,
+            intelligence,
             matching: matchResult,
             mcpAssisted: Boolean(mcpDiscoveryEnvelope),
             mcpDiscovery: mcpDiscoveryEnvelope,

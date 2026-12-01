@@ -409,7 +409,9 @@ export const DiscoveryVerificationModal: React.FC<DiscoveryVerificationModalProp
                   <div>
                     <span style={{ color: '#64748B', display: 'block', fontSize: '11px' }}>ABAP Program</span>
                     <span style={{ fontFamily: 'monospace', fontWeight: 700, color: '#0F172A' }}>
-                      {metadata.programName || 'N/A'}
+                      {(!metadata.programName || metadata.programName === 'PENDING_VERIFICATION' || metadata.programName === 'UNKNOWN')
+                        ? (metadata.verificationStatus === 'PENDING_VERIFICATION' ? 'Pending S21 DDIC' : 'Not exposed via S21 ADT')
+                        : metadata.programName}
                     </span>
                   </div>
                   <div>
@@ -429,11 +431,51 @@ export const DiscoveryVerificationModal: React.FC<DiscoveryVerificationModalProp
                   <div>
                     <span style={{ color: '#64748B', display: 'block', fontSize: '11px' }}>Classification</span>
                     <span style={{ fontWeight: 700, color: isCustom ? '#D97706' : '#2563EB' }}>
-                      {isCustom ? 'Custom SAP Transaction' : 'STANDARD SAP'}
+                      {(metadata as any).intelligence?.classification || (isCustom ? 'Custom SAP Transaction' : 'STANDARD SAP')}
                     </span>
                   </div>
                 </div>
               </div>
+
+              {(metadata as any).intelligence && (
+                <div
+                  style={{
+                    border: '1px solid #E2E8F0',
+                    borderRadius: '8px',
+                    padding: '12px 16px',
+                    backgroundColor: '#F8FAFC',
+                    fontSize: '12px'
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+                    <span style={{ fontWeight: 700, color: '#0F172A' }}>
+                      Transaction Intelligence: {(metadata as any).intelligence.businessDomain}
+                    </span>
+                    <span style={{ fontSize: '11px', fontWeight: 700, color: '#1D4ED8', backgroundColor: '#DBEAFE', padding: '2px 8px', borderRadius: '10px' }}>
+                      {(metadata as any).intelligence.existenceState}
+                    </span>
+                  </div>
+                  {(metadata as any).intelligence.capabilities?.length > 0 && (
+                    <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '6px' }}>
+                      {(metadata as any).intelligence.capabilities.map((cap: string) => (
+                        <span key={cap} style={{ fontSize: '10px', fontWeight: 600, backgroundColor: '#E2E8F0', color: '#334155', padding: '2px 6px', borderRadius: '4px' }}>
+                          {cap}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  {(metadata as any).intelligence.unknowns?.length > 0 && (
+                    <div style={{ color: '#92400E', fontSize: '11px', marginTop: '4px' }}>
+                      <strong>Unverified / Missing:</strong> {(metadata as any).intelligence.unknowns[0]}
+                    </div>
+                  )}
+                  {(metadata as any).intelligence.clarificationQuestions?.length > 0 && (
+                    <div style={{ color: '#1E40AF', fontSize: '11px', marginTop: '4px' }}>
+                      <strong>Clarification Needed:</strong> {(metadata as any).intelligence.clarificationQuestions[0]}
+                    </div>
+                  )}
+                </div>
+              )}
 
               {/* Step 2 Box: Fiori Apps Catalogue Discovery */}
               <div
