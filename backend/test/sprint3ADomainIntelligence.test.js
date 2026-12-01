@@ -192,4 +192,90 @@ test('Sprint 3A — Domain Intelligence & Approval Gate', async (t) => {
     assert.ok(res.domainModel.entities.every((e) => e.provenance !== EVIDENCE_CLASSIFICATIONS.VERIFIED));
     assert.ok(res.domainModel.findings.some((f) => f.code === 'MODEL_GAP' && f.message.includes('NonExistentField')));
   });
+
+  await t.test('7. Central Approval Gate: blocks saveDataModel, entity/field/relationship mutations without approval or with stale approval; allows read-only & approved mutations', async () => {
+    await store.createProject({
+      projectId: 'GEN-S3A-GATE',
+      projectName: 'Gate Closure Test',
+      sourceTransactionCode: 'VA05'
+    });
+    const req = await reqService.createRequirement('GEN-S3A-GATE', {
+      title: 'Display Sales Orders',
+      description: 'Read sales order header and items.',
+      category: 'DATA_READ',
+      priority: 'MUST_HAVE',
+      acceptanceCriteria: ['Displays SalesOrder.']
+    });
+
+    // 7a. Read-only retrieval works WITHOUT approval
+    const dmRead = await dataModelService.getDataModel('GEN-S3A-GATE');
+    assert.equal(dmRead.success, true);
+    const domRead = await dataModelService.getDomainModel('GEN-S3A-GATE');
+    assert.equal(domRead.success, true);
+    const valRead = await dataModelService.validateDataModel('GEN-S3A-GATE');
+    assert.equal(valRead.success, true);
+
+    // 7b. All mutations fail with APPROVAL_REQUIRED before approval
+    await assert.rejects(() => dataModelService.saveDataModel('GEN-S3A-GATE', { entities: [{ name: 'ZTest', entityType: 'ROOT', fields: [{ name: 'ID', type: 'sysuuid_x16', isKey: true }] }] }), { code: 'APPROVAL_REQUIRED' });
+    await assert.rejects(() => dataModelService.addEntity('GEN-S3A-GATE', { name: 'ZTest', entityType: 'ROOT' }), { code: 'APPROVAL_REQUIRED' });
+    await assert.rejects(() => dataModelService.updateEntity('GEN-S3A-GATE', 'ENT-1', { businessName: 'X' }), { code: 'APPROVAL_REQUIRED' });
+    await assert.rejects(() => dataModelService.deleteEntity('GEN-S3A-GATE', 'ENT-1'), { code: 'APPROVAL_REQUIRED' });
+    await assert.rejects(() => dataModelService.addField('GEN-S3A-GATE', 'ENT-1', { name: 'Code', type: 'abap.char' }), { code: 'APPROVAL_REQUIRED' });
+    await assert.rejects(() => dataModelService.updateField('GEN-S3A-GATE', 'ENT-1', 'FLD-1', { label: 'X' }), { code: 'APPROVAL_REQUIRED' });
+    await assert.rejects(() => dataModelService.deleteField('GEN-S3A-GATE', 'ENT-1', 'FLD-1'), { code: 'APPROVAL_REQUIRED' });
+    await assert.rejects(() => dataModelService.addRelationship('GEN-S3A-GATE', { name: '_Items', sourceEntityId: 'E1', targetEntityId: 'E2', relationshipType: 'COMPOSITION', cardinality: '[0..*]' }), { code: 'APPROVAL_REQUIRED' });
+    await assert.rejects(() => dataModelService.deleteRelationship('GEN-S3A-GATE', 'REL-1'), { code: 'APPROVAL_REQUIRED' });
+
+    // 7c. Approve spec, then verify stale specVersion blocks saveDataModel
+    await reqService.confirmRequirement('GEN-S3A-GATE', req.requirementId, 'CONFIRM');
+    await reqService.approveRequirementsSpec('GEN-S3A-GATE');
+    const approvedProj = await store.getProject('GEN-S3A-GATE');
+    await store.updateProject('GEN-S3A-GATE', {
+      requirementsSpec: { ...approvedProj.requirementsSpec, specVersion: approvedProj.requirementsSpec.specVersion + 1 }
+    });
+    await assert.rejects(() => dataModelService.saveDataModel('GEN-S3A-GATE', { entities: [] }), { code: 'STALE_APPROVAL' });
+
+    // Restore matching specVersion and verify all corresponding mutations succeed
+    await store.updateProject('GEN-S3A-GATE', {
+      requirementsSpec: approvedProj.requirementsSpec
+    });
+
+    const saved = await dataModelService.saveDataModel('GEN-S3A-GATE', {
+      entities: [
+        { entityId: 'E-HDR', name: 'ZSalesHdr', entityType: 'ROOT', fields: [{ fieldId: 'F-ID', name: 'ID', type: 'sysuuid_x16', isKey: true }] }
+      ]
+    });
+    assert.equal(saved.success, true);
+
+    const addedChild = await dataModelService.addEntity('GEN-S3A-GATE', { entityId: 'E-ITM', name: 'ZSalesItm', entityType: 'CHILD' });
+    assert.equal(addedChild.name, 'ZSalesItm');
+
+    const updEnt = await dataModelService.updateEntity('GEN-S3A-GATE', 'E-ITM', { businessName: 'Sales Item' });
+    assert.equal(updEnt.businessName, 'Sales Item');
+
+    const addedField = await dataModelService.addField('GEN-S3A-GATE', 'E-ITM', { fieldId: 'F-NOTE', name: 'ItemNote', type: 'abap.char', length: 40 });
+    assert.equal(addedField.name, 'ItemNote');
+
+    const updField = await dataModelService.updateField('GEN-S3A-GATE', 'E-ITM', 'F-NOTE', { label: 'Updated Note' });
+    assert.equal(updField.label, 'Updated Note');
+
+    const addedRel = await dataModelService.addRelationship('GEN-S3A-GATE', {
+      relationshipId: 'REL-HDR-ITM',
+      name: '_Items',
+      sourceEntityId: 'E-HDR',
+      targetEntityId: 'E-ITM',
+      relationshipType: 'COMPOSITION',
+      cardinality: '[0..*]'
+    });
+    assert.equal(addedRel.name, '_Items');
+
+    const delRel = await dataModelService.deleteRelationship('GEN-S3A-GATE', 'REL-HDR-ITM');
+    assert.equal(delRel.success, true);
+
+    const delField = await dataModelService.deleteField('GEN-S3A-GATE', 'E-ITM', 'F-NOTE');
+    assert.equal(delField.success, true);
+
+    const delEnt = await dataModelService.deleteEntity('GEN-S3A-GATE', 'E-ITM');
+    assert.equal(delEnt.success, true);
+  });
 });

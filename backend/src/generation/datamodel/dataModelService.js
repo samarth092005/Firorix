@@ -28,16 +28,25 @@ export class DataModelService {
   }
 
   /**
-   * Sprint 3A: Derives and persists a structured, traceable Domain Model Specification
-   * from an APPROVED Requirements Specification (enforces non-stale approval gate).
+   * Central mutation gate: loads project and enforces non-stale approved Requirements Specification.
    */
-  async deriveDomainModel(projectId, userContext = null) {
+  async _loadProjectForMutation(projectId, userContext = null) {
     const project = await this.projectStore.getProject(projectId, userContext);
     if (!project) {
       const err = new Error(`Project "${projectId}" was not found.`);
       err.code = 'NOT_FOUND';
       throw err;
     }
+    this.domainEngine.assertRequirementsApproved(project);
+    return project;
+  }
+
+  /**
+   * Sprint 3A: Derives and persists a structured, traceable Domain Model Specification
+   * from an APPROVED Requirements Specification (enforces non-stale approval gate).
+   */
+  async deriveDomainModel(projectId, userContext = null) {
+    const project = await this._loadProjectForMutation(projectId, userContext);
 
     const domainModelSpec = this.domainEngine.buildDomainModel(project);
     const updated = await this.projectStore.updateProject(
@@ -103,12 +112,7 @@ export class DataModelService {
    * Saves the entire data model specification atomically.
    */
   async saveDataModel(projectId, dataModelSpec = {}, userContext = null) {
-    const project = await this.projectStore.getProject(projectId, userContext);
-    if (!project) {
-      const err = new Error(`Project "${projectId}" was not found.`);
-      err.code = 'NOT_FOUND';
-      throw err;
-    }
+    const project = await this._loadProjectForMutation(projectId, userContext);
 
     const currentSpec = project.dataModelSpec || { specVersion: 1, entities: [], relationships: [] };
 
@@ -363,12 +367,7 @@ export class DataModelService {
    * Adds a new entity to the project data model.
    */
   async addEntity(projectId, entityPayload = {}, userContext = null) {
-    const project = await this.projectStore.getProject(projectId, userContext);
-    if (!project) {
-      const err = new Error(`Project "${projectId}" was not found.`);
-      err.code = 'NOT_FOUND';
-      throw err;
-    }
+    const project = await this._loadProjectForMutation(projectId, userContext);
 
     const currentSpec = project.dataModelSpec || { specVersion: 1, entities: [], relationships: [] };
     const entities = [...(currentSpec.entities || [])];
@@ -438,12 +437,7 @@ export class DataModelService {
    * Updates an existing entity.
    */
   async updateEntity(projectId, entityId, patch = {}, userContext = null) {
-    const project = await this.projectStore.getProject(projectId, userContext);
-    if (!project) {
-      const err = new Error(`Project "${projectId}" was not found.`);
-      err.code = 'NOT_FOUND';
-      throw err;
-    }
+    const project = await this._loadProjectForMutation(projectId, userContext);
 
     const currentSpec = project.dataModelSpec || { specVersion: 1, entities: [] };
     const entities = [...(currentSpec.entities || [])];
@@ -479,12 +473,7 @@ export class DataModelService {
    * Deletes an entity and cleans up associated relationships.
    */
   async deleteEntity(projectId, entityId, userContext = null) {
-    const project = await this.projectStore.getProject(projectId, userContext);
-    if (!project) {
-      const err = new Error(`Project "${projectId}" was not found.`);
-      err.code = 'NOT_FOUND';
-      throw err;
-    }
+    const project = await this._loadProjectForMutation(projectId, userContext);
 
     const currentSpec = project.dataModelSpec || { specVersion: 1, entities: [], relationships: [] };
     const entities = currentSpec.entities || [];
@@ -524,12 +513,7 @@ export class DataModelService {
    * Adds a field to an entity.
    */
   async addField(projectId, entityId, fieldPayload = {}, userContext = null) {
-    const project = await this.projectStore.getProject(projectId, userContext);
-    if (!project) {
-      const err = new Error(`Project "${projectId}" was not found.`);
-      err.code = 'NOT_FOUND';
-      throw err;
-    }
+    const project = await this._loadProjectForMutation(projectId, userContext);
 
     const currentSpec = project.dataModelSpec || { specVersion: 1, entities: [] };
     const entities = [...(currentSpec.entities || [])];
@@ -559,12 +543,7 @@ export class DataModelService {
    * Updates a field in an entity.
    */
   async updateField(projectId, entityId, fieldId, patch = {}, userContext = null) {
-    const project = await this.projectStore.getProject(projectId, userContext);
-    if (!project) {
-      const err = new Error(`Project "${projectId}" was not found.`);
-      err.code = 'NOT_FOUND';
-      throw err;
-    }
+    const project = await this._loadProjectForMutation(projectId, userContext);
 
     const currentSpec = project.dataModelSpec || { specVersion: 1, entities: [] };
     const entities = [...(currentSpec.entities || [])];
@@ -609,12 +588,7 @@ export class DataModelService {
    * Deletes a field from an entity.
    */
   async deleteField(projectId, entityId, fieldId, userContext = null) {
-    const project = await this.projectStore.getProject(projectId, userContext);
-    if (!project) {
-      const err = new Error(`Project "${projectId}" was not found.`);
-      err.code = 'NOT_FOUND';
-      throw err;
-    }
+    const project = await this._loadProjectForMutation(projectId, userContext);
 
     const currentSpec = project.dataModelSpec || { specVersion: 1, entities: [] };
     const entities = [...(currentSpec.entities || [])];
@@ -655,12 +629,7 @@ export class DataModelService {
    * Adds a relationship between entities.
    */
   async addRelationship(projectId, relationshipPayload = {}, userContext = null) {
-    const project = await this.projectStore.getProject(projectId, userContext);
-    if (!project) {
-      const err = new Error(`Project "${projectId}" was not found.`);
-      err.code = 'NOT_FOUND';
-      throw err;
-    }
+    const project = await this._loadProjectForMutation(projectId, userContext);
 
     const currentSpec = project.dataModelSpec || { specVersion: 1, entities: [], relationships: [] };
     const entities = currentSpec.entities || [];
@@ -738,12 +707,7 @@ export class DataModelService {
    * Deletes a relationship.
    */
   async deleteRelationship(projectId, relationshipId, userContext = null) {
-    const project = await this.projectStore.getProject(projectId, userContext);
-    if (!project) {
-      const err = new Error(`Project "${projectId}" was not found.`);
-      err.code = 'NOT_FOUND';
-      throw err;
-    }
+    const project = await this._loadProjectForMutation(projectId, userContext);
 
     const currentSpec = project.dataModelSpec || { specVersion: 1, relationships: [] };
     const relationships = currentSpec.relationships || [];
