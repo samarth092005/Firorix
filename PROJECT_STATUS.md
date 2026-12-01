@@ -7,7 +7,7 @@
 | Repository | `samarth092005/Firorix` |
 | Integration branch | `test-04` (created from `test-03` @ `7e3600d` on 2026-12-01) |
 | Protected | `test-03` (`7e3600d`), `test-02`, `main` — not modified |
-| Current sprint | Milestone 11–12 — Genuine Fiori frontend & real preview (next) |
+| Current sprint | Milestone 11–14 — Fiori Application Engineering & Delivery (in progress) |
 | Last completed | Milestone 6–10 — Application Intelligence & Backend Engineering Pipeline (PASS) |
 
 Companion records: `MASTER_PRODUCT_ROADMAP.md`, `IMPLEMENTATION_INVENTORY.md`,
@@ -66,6 +66,28 @@ Configuration introduced: `FIORIX_EXTERNAL_AI_ENABLED` (default off),
 `FIORIX_VISION_PROVIDER` (none|gemini|fixture), `FIORIX_OCR_PROVIDER`
 (none|tesseract), `FIORIX_ALLOW_MOCK_PROVIDERS` (tests only). Generated apps:
 `FIORIX_APP_MODE` (mock|connected).
+
+## Milestone 11–14 — Fiori Application Engineering & Delivery: **IN PROGRESS**
+
+| Gate | Scope | Status | Checkpoint |
+|---|---|---|---|
+| 11 | SAPUI5 app generated from approved spec + design; FioriX review screens | PASS (LOCAL) | see git log `feat(sprint-11)` |
+| 12 | Real runtime preview of the generated app; isolation; parity | in progress | — |
+| 13 | Generated-application testing (browser E2E) | open | — |
+| 14 | Regeneration, CAP-native ZIP export, clean-folder execution | open | — |
+
+Gate 11 evidence: `backend/test/sprint11Ui5Generation.test.js` 12/12; frontend
+230/230 (8 new); regression suites for CDS/CAP/Fiori/spec/design/evidence 74/75
+(the 1 failure is the pre-existing legacy RAP audit in `TESTING_BASELINE.md`).
+Generated app built with UI5 Tooling (OpenUI5 1.136.22 LTS) and exercised in
+headless Chrome against its CAP backend (list, object page, deep create with
+items, edit, submit/reject/approve, stale approval refused, validation messages,
+search/filter, role-dependent controls). Verification: LOCAL / MOCK MODE.
+
+Design decision recorded in the generated design (`UI-TECHNOLOGY`): the list
+report / object page floorplans are realised as freestyle SAPUI5 (OpenUI5) —
+Fiori elements V4 editing on CAP needs draft-enabled entities and `sap.fe` ships
+only with licensed SAPUI5.
 
 ## Decisions taken (flag for the user)
 

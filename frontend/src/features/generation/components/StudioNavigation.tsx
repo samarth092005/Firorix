@@ -60,9 +60,12 @@ const STAGES: StageDefinition[] = [
     id: 3,
     title: 'Architecture & Gates',
     subtitle: 'RAP & 13-Gate Check',
-    views: ['architecture', 'spec-lifecycle'],
+    views: ['architecture', 'spec-lifecycle', 'application-spec'],
     defaultView: 'architecture',
-    subItems: []
+    subItems: [
+      { id: 'architecture', label: 'Architecture & Gates', icon: ShieldCheck },
+      { id: 'application-spec', label: 'Specification & Design', icon: FileText }
+    ]
   },
   {
     id: 4,
@@ -153,6 +156,8 @@ export const StudioNavigation: React.FC<StudioNavigationProps> = ({
         return Boolean(project.architectureSpec);
       case 'spec-lifecycle':
         return isStageCompleted(2);
+      case 'application-spec':
+        return Boolean((project.applicationSpec?.versions as Array<{ status?: string }> | undefined)?.some((v) => v.status === 'APPROVED')) && Boolean(project.applicationDesign?.current);
       case 'abap-generator':
       case 'ui-generator':
         return hasArtifacts;

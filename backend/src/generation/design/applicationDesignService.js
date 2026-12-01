@@ -183,7 +183,10 @@ export class ApplicationDesignService {
       const objectId = `${root.name}ObjectPage`;
       pages.push({
         pageId: listId, type: 'LIST_REPORT', entity: root.name, columns,
-        filterFields: visible.filter((f) => f.statusModel || ['Date', 'String'].includes(f.type)).slice(0, 4).map((f) => f.name),
+        filterFields: [
+          ...visible.filter((f) => ['Date', 'String'].includes(f.type) && f.name !== statusByEntity.get(root.name)?.field).slice(0, 4).map((f) => f.name),
+          ...(statusByEntity.get(root.name) ? [statusByEntity.get(root.name).field] : [])
+        ],
         actions: [{ name: 'create', label: 'Create', standard: true }]
       });
       pages.push({
@@ -229,12 +232,14 @@ export class ApplicationDesignService {
     }));
     decide('UI-SECURITY', 'Role visibility hides actions in the UI; the backend enforces every grant and action role.', 'UI-only security is never relied on.');
     decide('PERSISTENCE', 'SQLite file database for development/preview; HANA-compatible CDS for production deployment.', 'Local persistence for mock/demo mode; production database is a deployment decision.');
+    decide('UI-TECHNOLOGY', 'Freestyle SAPUI5 (OpenUI5 LTS: sap.m, sap.f, sap.uxap) realising the list report / object page floorplans against the OData V4 service.',
+      'The generated CAP service is transactional without draft. SAP Fiori elements V4 editing on CAP expects draft-enabled entities, and sap.fe ships only with the licensed SAPUI5 distribution; freestyle OpenUI5 runs the same floorplans on non-draft services and can be built and run offline from npm.');
 
     const design = {
       designVersion: DESIGN_VERSION,
       sourceSpec: { specId: spec.specId, version: spec.version, contentHash: spec.contentHash },
       architecture: {
-        stack: 'SAP CAP (Node.js) + CDS + OData V4 + SAPUI5 / Fiori elements',
+        stack: 'SAP CAP (Node.js) + CDS + OData V4 + SAPUI5 (freestyle, OpenUI5 LTS)',
         services: [{ name: serviceName, path: servicePath, entities: spec.entities.map((e) => e.name), actions: spec.actions.map((a) => `${a.entity}.${a.name}`) }],
         persistence: { development: 'sqlite (file)', production: 'hana (deployment configuration)' },
         authentication: { development: 'mocked users per role', production: 'XSUAA / IAS (deployment configuration)' },
@@ -248,8 +253,8 @@ export class ApplicationDesignService {
       fieldControls,
       valueHelps,
       roleVisibility,
-      responsiveness: { pattern: 'Fiori elements responsive tables; object page sections stack on small screens' },
-      accessibility: { labels: 'Every control uses the field label from the specification', keyboard: 'Standard Fiori elements keyboard support' },
+      responsiveness: { pattern: 'Responsive sap.m tables (pop-in on small screens); dynamic page and object page headers snap; object page sections stack on small screens' },
+      accessibility: { labels: 'Every control uses the field label from the specification', keyboard: 'Standard SAPUI5 control keyboard support; required fields marked on labels; validation messages bound to fields' },
       deferred,
       traceability: { screens: screenTrace, actions: actionTrace },
       decisions,

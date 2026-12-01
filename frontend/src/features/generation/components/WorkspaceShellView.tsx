@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { GenerationProject, StudioInternalView } from '../types';
 import { LaunchpadView } from './LaunchpadView';
+import { isSpecDrivenProject } from './ApplicationLifecyclePanels';
 
 const RequirementsDesigner = lazy(() => import('./RequirementsDesigner').then((m) => ({ default: m.RequirementsDesigner })));
 const DataModelDesigner = lazy(() => import('./DataModelDesigner').then((m) => ({ default: m.DataModelDesigner })));
@@ -26,6 +27,10 @@ const ReviewExportView = lazy(() => import('./ReviewExportView').then((m) => ({ 
 const ToolchainView = lazy(() => import('./ToolchainView').then((m) => ({ default: m.ToolchainView })));
 const DeploymentWorkspaceView = lazy(() => import('./DeploymentWorkspaceView').then((m) => ({ default: m.DeploymentWorkspaceView })));
 const BuildWorkspaceView = lazy(() => import('./BuildWorkspaceView').then((m) => ({ default: m.BuildWorkspaceView })));
+const SpecificationDesignView = lazy(() => import('./ApplicationLifecyclePanels').then((m) => ({ default: m.SpecificationDesignView })));
+const ApplicationBuildPanel = lazy(() => import('./ApplicationLifecyclePanels').then((m) => ({ default: m.ApplicationBuildPanel })));
+const ApplicationRuntimePanel = lazy(() => import('./ApplicationLifecyclePanels').then((m) => ({ default: m.ApplicationRuntimePanel })));
+const ApplicationExportPanel = lazy(() => import('./ApplicationLifecyclePanels').then((m) => ({ default: m.ApplicationExportPanel })));
 const ArchitectureAndGatesView = lazy(() => import('./ArchitectureAndGatesView').then((m) => ({ default: m.ArchitectureAndGatesView })));
 
 const StageFallback: React.FC = () => (
@@ -145,6 +150,16 @@ const VIEW_METADATA: Record<Exclude<StudioInternalView, 'projects'>, ViewMetadat
     emptyStateTitle: 'Review & Export Manager Ready',
     emptyStateDescription: 'Final ZIP bundle packaging, checksum verification, and Clean Core sign-off certificate export.'
   },
+  'application-spec': {
+    title: 'Specification & Design',
+    icon: FileText,
+    phaseName: 'Application Specification & Design Review',
+    phaseNumber: 3,
+    purpose: 'Approve the canonical application specification on behalf of the customer and review the application design derived from it.',
+    prerequisites: ['Confirmed requirements', 'Reviewed evidence findings'],
+    emptyStateTitle: 'No specification yet',
+    emptyStateDescription: 'Generate a specification draft from the confirmed requirements.'
+  },
   deployment: {
     title: 'SAP DEV Deployment',
     icon: Send,
@@ -186,8 +201,10 @@ export const WorkspaceShellView: React.FC<WorkspaceShellViewProps> = ({
     );
   }
 
+  const specDriven = isSpecDrivenProject(project);
+
   // Lazy-loaded stage views wrapped cleanly in Suspense
-  if (project && (viewId === 'requirements' || viewId === 'data-model' || viewId === 'architecture' || viewId === 'spec-lifecycle' || viewId === 'abap-generator' || viewId === 'ui-generator' || viewId === 'preview-validation' || viewId === 'review-export' || viewId === 'deployment')) {
+  if (project && (viewId === 'requirements' || viewId === 'data-model' || viewId === 'architecture' || viewId === 'spec-lifecycle' || viewId === 'application-spec' || viewId === 'abap-generator' || viewId === 'ui-generator' || viewId === 'preview-validation' || viewId === 'review-export' || viewId === 'deployment')) {
     return (
       <div className="workspace-canvas">
         <Suspense fallback={<StageFallback />}>
@@ -213,7 +230,13 @@ export const WorkspaceShellView: React.FC<WorkspaceShellViewProps> = ({
               initialCard={viewId === 'spec-lifecycle' ? 'gates' : null}
             />
           )}
-          {(viewId === 'abap-generator' || viewId === 'ui-generator') && (
+          {viewId === 'application-spec' && (
+            <SpecificationDesignView projectId={project.projectId} />
+          )}
+          {viewId === 'ui-generator' && specDriven && (
+            <ApplicationBuildPanel projectId={project.projectId} />
+          )}
+          {(viewId === 'abap-generator' || (viewId === 'ui-generator' && !specDriven)) && (
             <BuildWorkspaceView
               project={project}
               onProjectUpdated={onProjectUpdated || (() => {})}
@@ -221,14 +244,20 @@ export const WorkspaceShellView: React.FC<WorkspaceShellViewProps> = ({
               initialBox={viewId === 'ui-generator' ? 'fiori' : 'abap'}
             />
           )}
-          {viewId === 'preview-validation' && (
+          {viewId === 'preview-validation' && specDriven && (
+            <ApplicationRuntimePanel projectId={project.projectId} />
+          )}
+          {viewId === 'review-export' && specDriven && (
+            <ApplicationExportPanel projectId={project.projectId} />
+          )}
+          {viewId === 'preview-validation' && !specDriven && (
             <PreviewValidationView
               project={project}
               onProjectUpdated={onProjectUpdated}
               onNavigateView={onNavigateView}
             />
           )}
-          {viewId === 'review-export' && (
+          {viewId === 'review-export' && !specDriven && (
             <ReviewExportView
               project={project}
               onProjectUpdated={onProjectUpdated}

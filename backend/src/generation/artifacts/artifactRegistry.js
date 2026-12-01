@@ -64,6 +64,7 @@ export class ArtifactRegistry {
       generatedArtifactIds: [],
       preservedManualEditsCount: 0,
       overwrittenCount: 0,
+      fileChanges: [],
       errors: [],
       warnings: [],
       templateVersion: '1.0.0-S4HANA2023'
@@ -85,13 +86,16 @@ export class ArtifactRegistry {
           existing.sourceRequirementIds = newArt.sourceRequirementIds;
           existing.sourceEntityIds = newArt.sourceEntityIds;
           runRecord.preservedManualEditsCount++;
+          runRecord.fileChanges.push({ filePath: existing.filePath, change: 'PRESERVED_MANUAL_EDIT', templateChanged: existing.content !== newArt.content });
           runRecord.warnings.push(`Manual edits preserved for "${existing.objectName}" (${existing.filePath}). Template updated in background.`);
           runRecord.generatedArtifactIds.push(existing.artifactId);
           continue;
         }
 
         // Overwrite or update
+        runRecord.fileChanges.push({ filePath: existing.filePath, change: existing.content === newArt.content ? 'UNCHANGED' : 'UPDATED' });
         existing.content = newArt.content;
+        if (existing.status === 'RETIRED') { delete existing.status; delete existing.retiredAt; delete existing.retiredReason; }
         existing.checksum = newArt.checksum;
         existing.originalChecksum = newArt.checksum;
         existing.templateContent = newArt.content;
@@ -107,6 +111,7 @@ export class ArtifactRegistry {
         runRecord.generatedArtifactIds.push(existing.artifactId);
       } else {
         // Completely new artifact
+        runRecord.fileChanges.push({ filePath: newArt.filePath, change: 'ADDED' });
         newArt.templateContent = newArt.content;
         registry.artifacts[newArt.artifactId] = newArt;
         runRecord.generatedArtifactIds.push(newArt.artifactId);

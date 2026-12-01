@@ -234,13 +234,16 @@ describe('Sprints 9–10 — generated CAP backend', () => {
       try {
         mock = await startProject(remoteDir);
         const ms = await (await fetch(`${mock.baseUrl}/fiorix/status`)).json();
-        assert.deepEqual(ms.remoteServices, [{ name: 'API_BUSINESS_PARTNER', status: 'NOT_USED_IN_MOCK_MODE' }]);
+        assert.equal(ms.remoteServices[0].name, 'API_BUSINESS_PARTNER');
+        assert.equal(ms.remoteServices[0].status, 'DISCONNECTED', 'mock mode never calls SAP');
+        assert.equal(ms.connection.state, 'DISCONNECTED');
         await mock.stop();
         mock = null;
         connected = await startProject(remoteDir, { env: { FIORIX_APP_MODE: 'connected' } });
         const cs = await (await fetch(`${connected.baseUrl}/fiorix/status`)).json();
         assert.equal(cs.mode, 'connected');
-        assert.equal(cs.remoteServices[0].status, 'UNAVAILABLE', 'no BTP destination service here — reported, not faked');
+        assert.equal(cs.remoteServices[0].status, 'CONNECTION_FAILED', 'no BTP destination service here — reported, not faked');
+        assert.equal(cs.connection.state, 'CONNECTION_FAILED');
         assert.ok(cs.remoteServices[0].reason);
       } finally {
         if (mock) await mock.stop();

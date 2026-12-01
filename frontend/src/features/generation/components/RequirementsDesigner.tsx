@@ -37,6 +37,7 @@ import {
 import { defaultFrontendGenerationProjectService } from '../services/generationProjectService';
 import { CATEGORY_LABELS, PRIORITY_BADGES, STATUS_CONFIG, EVIDENCE_BADGES } from './requirementConstants';
 import { EvidenceWorkspacePanel } from './EvidenceWorkspacePanel';
+import { FindingsReviewPanel } from './ApplicationLifecyclePanels';
 
 interface RequirementsDesignerProps {
   project: GenerationProject;
@@ -573,7 +574,10 @@ export const RequirementsDesigner: React.FC<RequirementsDesignerProps> = ({
 
       {/* Sprint 5: customer evidence and requirement coverage workspace */}
       {activeReqCard === null && (
-        <EvidenceWorkspacePanel projectId={project.projectId} onChanged={() => void loadRequirements()} />
+        <>
+          <EvidenceWorkspacePanel projectId={project.projectId} onChanged={() => void loadRequirements()} />
+          <FindingsReviewPanel projectId={project.projectId} onChanged={() => void loadRequirements()} />
+        </>
       )}
 
       {/* Case 3 Custom Z- / Y- Intent & AI Blueprint Strip (ONLY shown for Z- / Y- T-Codes) */}

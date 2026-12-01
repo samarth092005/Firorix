@@ -9,6 +9,12 @@
  *   connected  same local database, plus the SAP remote services configured for
  *              the "connected" profile. Remote failures are reported, never
  *              replaced by mock data.
+ *
+ * Endpoints besides the OData service
+ *   /                      redirects to the SAPUI5 application (when app/ contains one)
+ *   /app/<name>/           the SAPUI5 application (built output in app/<name>/dist, else webapp/)
+ *   /health                liveness
+ *   /fiorix/status         mode, database, specification, generation integrity, SAP connection state
  */
 'use strict';
 
@@ -29,6 +35,11 @@ if (!process.env.CDS_ENV && process.env.NODE_ENV !== 'production') {
 const cds = require('@sap/cds');
 const express = require('express');
 const META = require('./package.json').fiorix || {};
+const PROBE_TIMEOUT_MS = Number(process.env.FIORIX_PROBE_TIMEOUT_MS || 5000);
+
+function sha256(buf) {
+  return crypto.createHash('sha256').update(buf).digest('hex');
+}
 
 function sourceHash() {
   const h = crypto.createHash('sha256');
@@ -38,29 +49,146 @@ function sourceHash() {
   return h.digest('hex');
 }
 
-async function remoteStatus() {
-  const out = [];
-  for (const name of META.remoteServices || []) {
-    if (MODE !== 'connected') {
-      out.push({ name, status: 'NOT_USED_IN_MOCK_MODE' });
+/**
+ * Re-computes the source fingerprint from fiorix-generation.json (written by
+ * FioriX for every generation release) and reports files that differ.
+ */
+function generationIntegrity() {
+  if (!fs.existsSync('fiorix-generation.json')) return { status: 'NO_GENERATION_MANIFEST' };
+  let manifest;
+  try {
+    manifest = JSON.parse(fs.readFileSync('fiorix-generation.json', 'utf8'));
+  } catch (err) {
+    return { status: 'MANIFEST_UNREADABLE', reason: String(err.message || err) };
+  }
+  const modified = [];
+  const missing = [];
+  const lines = [];
+  for (const f of manifest.files || []) {
+    if (!fs.existsSync(f.path)) {
+      missing.push(f.path);
       continue;
     }
-    try {
-      const srv = await cds.connect.to(name);
-      await srv.send({ method: 'GET', path: '/$metadata' });
-      out.push({ name, status: 'CONNECTED' });
-    } catch (err) {
-      out.push({ name, status: 'UNAVAILABLE', reason: String(err.message || err).slice(0, 200) });
-    }
+    const actual = sha256(fs.readFileSync(f.path));
+    if (actual !== f.sha256) modified.push(f.path);
+    lines.push(`${f.path}\n${actual}`);
   }
-  return out;
+  const fingerprint = sha256(Buffer.from(lines.sort().join('\n'), 'utf8'));
+  return {
+    status: modified.length || missing.length ? 'MODIFIED_SINCE_GENERATION' : 'MATCHES_GENERATION',
+    generationId: manifest.generationId,
+    recordedFingerprint: manifest.sourceFingerprint,
+    sourceFingerprint: fingerprint,
+    specification: manifest.specification || null,
+    modifiedFiles: modified,
+    missingFiles: missing
+  };
+}
+
+function withTimeout(promise, ms) {
+  let t;
+  return Promise.race([
+    promise.finally(() => clearTimeout(t)),
+    new Promise((_, reject) => {
+      t = setTimeout(() => reject(Object.assign(new Error(`no response within ${ms} ms`), { code: 'ETIMEDOUT' })), ms);
+    })
+  ]);
+}
+
+function httpStatusOf(err) {
+  return err.statusCode || err.status || (err.reason && err.reason.response && err.reason.response.status) ||
+    (err.response && err.response.status) || null;
+}
+
+/** Connection state of one configured SAP remote service. Never substitutes mock data. */
+async function probeRemote(name) {
+  if (MODE !== 'connected') {
+    return { name, state: 'DISCONNECTED', reason: 'Application runs in mock mode; SAP services are not called.' };
+  }
+  const conf = cds.env.requires[name];
+  const creds = conf && conf.credentials;
+  if (!conf || !creds || (!creds.url && !creds.destination)) {
+    return { name, state: 'NOT_CONFIGURED', reason: 'No URL or BTP destination is configured for this service in the connected profile.' };
+  }
+  try {
+    const srv = await withTimeout(cds.connect.to(name), PROBE_TIMEOUT_MS);
+    await withTimeout(srv.send({ method: 'GET', path: '/$metadata' }), PROBE_TIMEOUT_MS);
+    let verified = false;
+    let detail = 'Service metadata reachable.';
+    try {
+      const doc = await withTimeout(srv.send({ method: 'GET', path: '/' }), PROBE_TIMEOUT_MS);
+      const first = doc && Array.isArray(doc.value) ? doc.value.find((v) => !v.kind || v.kind === 'EntitySet') : null;
+      if (first) {
+        await withTimeout(srv.send({ method: 'GET', path: `/${first.url || first.name}?$top=1` }), PROBE_TIMEOUT_MS);
+        verified = true;
+        detail = `Metadata and a read of ${first.name} succeeded.`;
+      }
+    } catch (err) {
+      const st = httpStatusOf(err);
+      if (st === 401 || st === 403) return { name, state: 'AUTHORIZATION_BLOCKED', httpStatus: st, reason: 'Metadata is reachable but reading data is not authorized for the technical user.' };
+      detail = `Metadata reachable; data read failed: ${String(err.message || err).slice(0, 160)}`;
+    }
+    return { name, state: verified ? 'VERIFIED' : 'CONNECTED', reason: detail };
+  } catch (err) {
+    const st = httpStatusOf(err);
+    if (st === 401 || st === 403) return { name, state: 'AUTHORIZATION_BLOCKED', httpStatus: st, reason: String(err.message || err).slice(0, 200) };
+    return { name, state: 'CONNECTION_FAILED', httpStatus: st || undefined, reason: String(err.message || err).slice(0, 200) };
+  }
+}
+
+function overallConnection(services) {
+  if (!services.length) return 'NOT_CONFIGURED';
+  const states = services.map((s) => s.state);
+  if (states.every((s) => s === 'NOT_CONFIGURED')) return 'NOT_CONFIGURED';
+  if (states.every((s) => s === 'DISCONNECTED' || s === 'NOT_CONFIGURED')) return 'DISCONNECTED';
+  const ok = states.filter((s) => s === 'CONNECTED' || s === 'VERIFIED');
+  if (ok.length === states.length) return states.every((s) => s === 'VERIFIED') ? 'VERIFIED' : 'CONNECTED';
+  if (ok.length > 0) return 'PARTIALLY_AVAILABLE';
+  if (states.includes('AUTHORIZATION_BLOCKED')) return 'AUTHORIZATION_BLOCKED';
+  return 'CONNECTION_FAILED';
+}
+
+/**
+ * Development-only mocked users so the UI can switch persona in mock/demo mode.
+ * Read from this project's package.json (CAP adds its own sample users such as
+ * alice/bob to the runtime configuration and rewrites role lists at runtime).
+ */
+function demoUsers() {
+  const auth = cds.env.requires.auth || {};
+  if (auth.kind !== 'mocked' || process.env.NODE_ENV === 'production') return [];
+  const pkgAuth = (((require('./package.json').cds || {}).requires || {}).auth || {});
+  const users = (pkgAuth['[development]'] || pkgAuth).users || {};
+  return Object.entries(users)
+    .filter(([id]) => id !== '*')
+    .map(([id, u]) => ({
+      id,
+      roles: Array.isArray(u.roles) ? u.roles : [],
+      authorization: `Basic ${Buffer.from(`${id}:${u.password || ''}`).toString('base64')}`
+    }));
+}
+
+function uiApps() {
+  if (!fs.existsSync('app')) return [];
+  return fs.readdirSync('app', { withFileTypes: true })
+    .filter((d) => d.isDirectory())
+    .map((d) => {
+      const dist = path.join(__dirname, 'app', d.name, 'dist');
+      const webapp = path.join(__dirname, 'app', d.name, 'webapp');
+      const root = fs.existsSync(path.join(dist, 'index.html')) ? dist : fs.existsSync(path.join(webapp, 'index.html')) ? webapp : null;
+      return root ? { name: d.name, root, built: root === dist } : null;
+    })
+    .filter(Boolean);
 }
 
 async function start(options = {}) {
   const dbUrl = cds.env.requires.db && cds.env.requires.db.credentials && cds.env.requires.db.credentials.url;
   const dbFile = dbUrl && dbUrl !== ':memory:' ? path.resolve(dbUrl) : null;
-  if (options.resetDemoData && dbFile && fs.existsSync(dbFile)) fs.rmSync(dbFile);
+  const sidecars = dbFile ? [dbFile, `${dbFile}-wal`, `${dbFile}-shm`, `${dbFile}-journal`] : [];
+  if (options.resetDemoData) for (const f of sidecars) fs.rmSync(f, { force: true });
   const fresh = !dbFile || !fs.existsSync(dbFile);
+  // A database file that was removed by hand can leave its WAL/SHM files behind; they must not be replayed onto a new database.
+  if (fresh) for (const f of sidecars.slice(1)) fs.rmSync(f, { force: true });
+  if (dbFile) fs.mkdirSync(path.dirname(dbFile), { recursive: true });
 
   const csn = await cds.load('*');
   cds.model = cds.linked(cds.compile.for.nodejs(csn));
@@ -69,9 +197,12 @@ async function start(options = {}) {
 
   const app = express();
   cds.app = app;
-  app.use('/app', express.static(path.join(__dirname, 'app')));
+  const apps = uiApps();
+  for (const a of apps) app.use(`/app/${a.name}`, express.static(a.root, { index: 'index.html' }));
+  app.get('/', (_req, res) => (apps.length ? res.redirect(`app/${apps[0].name}/index.html`) : res.redirect(META.servicePath.replace(/^\//, ''))));
   app.get('/health', (_req, res) => res.json({ status: 'UP', service: META.serviceName, mode: MODE }));
   app.get('/fiorix/status', async (_req, res) => {
+    const services = await Promise.all((META.remoteServices || []).map((n) => probeRemote(n)));
     res.json({
       mode: MODE,
       modeLabel: MODE === 'mock' ? 'MOCK DATA — local demo database, no SAP connection' : 'CONNECTED — configured SAP services',
@@ -79,23 +210,33 @@ async function start(options = {}) {
       service: { name: META.serviceName, path: META.servicePath },
       specification: META.sourceSpec || null,
       sourceHash: sourceHash(),
-      remoteServices: await remoteStatus()
+      generation: generationIntegrity(),
+      ui: apps.map((a) => ({ name: a.name, path: `/app/${a.name}/`, built: a.built })),
+      connection: { state: overallConnection(services), services },
+      remoteServices: services.map((s) => ({ name: s.name, status: s.state, reason: s.reason })),
+      demoUsers: MODE === 'mock' ? demoUsers() : []
     });
   });
   await cds.serve('all').from(csn).in(app);
 
   const port = options.port !== undefined ? options.port : Number(process.env.PORT || 4004);
-  const server = await new Promise((resolve) => {
-    const s = app.listen(port, () => resolve(s));
+  const host = process.env.HOST || undefined;
+  const server = await new Promise((resolve, reject) => {
+    const s = app.listen(port, host, () => resolve(s));
+    s.on('error', reject);
   });
   const actual = server.address().port;
   console.log(`[FioriX] ${META.serviceName} (${MODE} mode) on http://localhost:${actual}${META.servicePath}`);
+  if (apps.length) console.log(`[FioriX] SAPUI5 application: http://localhost:${actual}/app/${apps[0].name}/index.html${apps[0].built ? '' : ' (not built — run npm run build)'}`);
+  const shutdown = () => server.close(() => process.exit(0));
+  process.once('SIGTERM', shutdown);
+  process.once('SIGINT', shutdown);
   return { server, port: actual, mode: MODE, fresh };
 }
 
 if (require.main === module) {
   start({ resetDemoData: process.argv.includes('--reset-demo-data') }).catch((err) => {
-    console.error('[FioriX] Failed to start:', err);
+    console.error('[FioriX] Failed to start:', err && err.code === 'EADDRINUSE' ? `port ${err.port} is already in use (set PORT to another port)` : err);
     process.exit(1);
   });
 }

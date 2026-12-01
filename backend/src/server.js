@@ -257,7 +257,8 @@ export function createServer(options = {}) {
       handoffStore: generationHandoffStore,
       discoveryService,
       defaultTenantId,
-      requestCounter
+      requestCounter,
+      appRuntimeManager: options.appRuntimeManager || null
     };
 
     if (await dispatchApiRoutes(req, res, url, context)) return;
@@ -272,6 +273,9 @@ export function createServer(options = {}) {
 });
 
   server.on('close', async () => {
+    if (options.appRuntimeManager && typeof options.appRuntimeManager.shutdownAll === 'function') {
+      await options.appRuntimeManager.shutdownAll().catch(() => {});
+    }
     if (mcpService && typeof mcpService.shutdown === 'function') {
       try {
         await mcpService.shutdown();

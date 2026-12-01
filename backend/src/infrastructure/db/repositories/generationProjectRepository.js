@@ -107,7 +107,8 @@ export class GenerationProjectRepository {
         { type: 'CAP_BACKEND_VALIDATION_REPORT', content: project.capBackendValidationReport },
         { type: 'FIORI_VALIDATION_REPORT', content: project.fioriValidationReport },
         { type: 'QUALITY_REPORT', content: project.qualityReport },
-        { type: 'ASSESSMENT_CONTEXT', content: project.assessmentContext }
+        { type: 'ASSESSMENT_CONTEXT', content: project.assessmentContext },
+        { type: 'APPLICATION_RELEASES', content: project.applicationReleases }
       ];
 
       for (const s of specs) {
@@ -336,6 +337,7 @@ export class GenerationProjectRepository {
       fioriValidationReport: specsByType['FIORI_VALIDATION_REPORT'] || null,
       qualityReport: specsByType['QUALITY_REPORT'] || null,
       assessmentContext: specsByType['ASSESSMENT_CONTEXT'] || null,
+      applicationReleases: specsByType['APPLICATION_RELEASES'] || null,
       artifactRegistry,
       activityHistory: eventsRes.rows.map(e => ({
         eventId: e.event_id,
@@ -538,7 +540,8 @@ export class GenerationProjectRepository {
         ['CAP_BACKEND_VALIDATION_REPORT', updates.capBackendValidationReport],
         ['FIORI_VALIDATION_REPORT', updates.fioriValidationReport],
         ['QUALITY_REPORT', updates.qualityReport],
-        ['ASSESSMENT_CONTEXT', updates.assessmentContext]
+        ['ASSESSMENT_CONTEXT', updates.assessmentContext],
+        ['APPLICATION_RELEASES', updates.applicationReleases]
       ];
       for (const [specType, specVal] of extraSpecs) {
         if (specVal !== undefined) {

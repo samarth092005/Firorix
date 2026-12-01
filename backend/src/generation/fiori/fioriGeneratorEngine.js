@@ -16,6 +16,10 @@ import { defaultArchitectureDecisionEngine } from '../architecture/architectureD
 import { defaultCapFioriContractExtractor } from './capFioriContractExtractor.js';
 import { defaultCapFioriAppGenerator } from './capFioriAppGenerator.js';
 import { defaultCapFioriValidator } from './capFioriValidator.js';
+import { generateDesignDrivenUi5App, toArtifacts } from './designDrivenUi5Generator.js';
+import { validateDesignDrivenUi5 } from './designDrivenUi5Validator.js';
+import { resolveLockfile } from '../runtime/dependencyToolchain.js';
+import { ApplicationReleaseService } from '../runtime/applicationReleaseService.js';
 
 export class FioriGeneratorEngine {
   constructor(projectStore = defaultGenerationProjectStore, archEngine = defaultArchitectureDecisionEngine, options = {}) {
@@ -156,6 +160,10 @@ export class FioriGeneratorEngine {
       throw err;
     }
 
+    if (project.applicationSpec && project.domainModelSpec?.applicationSemantics) {
+      return this._generateDesignDrivenUi(project, options, userContext);
+    }
+
     const contract = this.capContractExtractor.extract(project);
     const fioriArtifacts = this.capAppGenerator.generate(contract);
 
@@ -249,6 +257,122 @@ export class FioriGeneratorEngine {
       artifacts: savedFiori,
       validation: validationResult,
       runRecord
+    };
+  }
+
+
+  /**
+   * Sprint 11: SAPUI5 application from the approved specification + application
+   * design (spec-driven CAP projects). Validates statically, resolves the npm
+   * lockfile for backend + frontend workspaces, commits through the artifact
+   * registry (customer edits preserved) and records a generation release.
+   */
+  async _generateDesignDrivenUi(project, options = {}, userContext = null) {
+    const projectId = project.projectId;
+    const contract = this.capContractExtractor.extractFromDesign(project);
+    const { files, report } = generateDesignDrivenUi5App(contract);
+    const validation = validateDesignDrivenUi5({ files, contract, report });
+    const registry = ArtifactRegistry.getRegistry(project);
+    if (!validation.isValid) {
+      registry.generationRuns.push({
+        runId: `RUN-UI5-FAIL-${Date.now()}`, projectId, phase: 'SPRINT_11_UI5', startedAt: new Date().toISOString(), completedAt: new Date().toISOString(),
+        result: 'FAILED', errors: validation.findings.filter((f) => f.severity === 'ERROR'), warnings: validation.findings.filter((f) => f.severity !== 'ERROR')
+      });
+      await this.projectStore.updateProject(projectId, { artifactRegistry: registry, fioriValidationReport: validation, isEngineOperation: true }, userContext);
+      const err = new Error(`SAPUI5 application validation failed with ${validation.errorsCount} error(s).`);
+      err.code = 'FIORI_VALIDATION_FAILED';
+      err.issues = validation.findings;
+      throw err;
+    }
+
+    // npm lockfile for root (CAP) + app workspace, so preview and ZIP install identical versions
+    const rootPkg = Object.values(registry.artifacts).find((a) => a.filePath === 'package.json');
+    const uiPkg = files.find(([p]) => p === `app/${contract.appSlug}/package.json`);
+    let lockfile = { status: 'SKIPPED' };
+    if (options.resolveLockfile !== false && rootPkg) {
+      lockfile = await resolveLockfile([{ path: 'package.json', content: rootPkg.content }, { path: uiPkg[0], content: uiPkg[1] }]);
+      if (lockfile.status === 'RESOLVED') {
+        files.push(['package-lock.json', lockfile.content, 'CAP_LOCKFILE', 'JSON']);
+      } else {
+        validation.findings.push({ code: 'LOCKFILE_UNRESOLVED', severity: 'WARNING', message: `The npm lockfile could not be resolved (registry unreachable?): ${String(lockfile.error || '').slice(0, 300)}` });
+        validation.warningsCount += 1;
+      }
+    }
+
+    const artifacts = toArtifacts(files, {
+      projectId,
+      upstreamHashes: contract.upstreamHashes,
+      sourceRequirementIds: [...new Set((contract.spec.entities || []).flatMap((e) => e.sourceRequirementIds || []))],
+      sourceEntityIds: contract.entitySets.map((e) => e.entityName)
+    });
+    for (const a of artifacts) if (a.filePath === 'package-lock.json') a.dependencies = ['package.json', `app/${contract.appSlug}/package.json`];
+
+    // Files of an earlier UI generation that this generation no longer produces are retired
+    // (kept in the registry for history, excluded from preview/export). Customer-modified
+    // files are never retired silently.
+    const produced = new Set(artifacts.map((a) => a.filePath));
+    const retired = [];
+    const keptModified = [];
+    for (const a of Object.values(registry.artifacts)) {
+      if (!String(a.filePath || '').startsWith('app/') || produced.has(a.filePath) || a.status === 'RETIRED') continue;
+      if (a.manualEditStatus === 'MODIFIED') { keptModified.push(a.filePath); continue; }
+      a.status = 'RETIRED';
+      a.retiredAt = new Date().toISOString();
+      a.retiredReason = 'Not produced by the design-driven SAPUI5 generation.';
+      retired.push(a.filePath);
+    }
+
+    const runRecord = ArtifactRegistry.commitArtifacts(project, artifacts, { forceOverwrite: options.forceOverwrite === true, phase: 'SPRINT_11_UI5' });
+    runRecord.appSlug = contract.appSlug;
+    runRecord.technology = report.technology;
+    runRecord.retiredFiles = retired;
+    runRecord.keptCustomerModifiedFiles = keptModified;
+    runRecord.lockfile = { status: lockfile.status, cacheKey: lockfile.cacheKey || null };
+    runRecord.validationStatus = validation.status;
+    runRecord.sourceSpec = { specId: contract.spec.specId, version: contract.spec.version, contentHash: contract.spec.contentHash };
+    for (const id of runRecord.generatedArtifactIds) if (registry.artifacts[id]) registry.artifacts[id].validationStatus = validation.status;
+    const fioriConfig = {
+      ...(project.fioriConfig || {}),
+      appId: contract.appId,
+      appSlug: contract.appSlug,
+      technology: report.technology,
+      framework: report.framework,
+      floorplans: (contract.design.floorplans || []).map((f) => ({ entity: f.entity, floorplan: f.floorplan })),
+      serviceName: contract.serviceName,
+      servicePath: contract.servicePath,
+      isReadOnly: false,
+      generationReport: report,
+      lockfile: runRecord.lockfile,
+      sourceSpec: runRecord.sourceSpec,
+      designVersion: contract.design.version,
+      generatedAt: runRecord.completedAt
+    };
+    await this.projectStore.updateProject(projectId, { artifactRegistry: registry, fioriValidationReport: validation, fioriConfig, isEngineOperation: true }, userContext);
+    const releases = new ApplicationReleaseService({ projectStore: this.projectStore });
+    const { release } = await releases.resolveRelease(projectId, userContext, { reason: 'UI_GENERATED' });
+    const updated = await this.projectStore.getProject(projectId, userContext);
+    const savedUi = Object.values(updated.artifactRegistry?.artifacts || {}).filter((a) => String(a.filePath || '').startsWith(`app/${contract.appSlug}/`) && a.status !== 'RETIRED');
+    return {
+      success: true,
+      projectId,
+      contract: {
+        appId: contract.appId,
+        appSlug: contract.appSlug,
+        technology: report.technology,
+        framework: report.framework,
+        floorplans: fioriConfig.floorplans,
+        serviceName: contract.serviceName,
+        servicePath: contract.servicePath,
+        isReadOnly: false,
+        canCreate: Object.values(contract.spec.authorizations || []).some((g) => g.grants.includes('CREATE')),
+        actions: report.actions,
+        sourceSpec: runRecord.sourceSpec
+      },
+      artifacts: savedUi,
+      report,
+      validation,
+      runRecord,
+      release: { generationId: release.generationId, sourceFingerprint: release.sourceFingerprint, fileCount: release.fileCount, changes: release.changes }
     };
   }
 

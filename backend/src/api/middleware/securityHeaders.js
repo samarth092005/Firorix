@@ -5,7 +5,7 @@
 export function setSecurityHeaders(req, res) {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   const isPreviewRequest = Boolean(
-    req.url && (req.url.includes('/preview/content') || req.url.includes('/webapp/'))
+    req.url && (req.url.includes('/preview/content') || req.url.includes('/application-runtime/content') || req.url.includes('/webapp/'))
   );
   res.setHeader('X-Frame-Options', isPreviewRequest ? 'SAMEORIGIN' : 'DENY');
   res.setHeader('X-XSS-Protection', '1; mode=block');

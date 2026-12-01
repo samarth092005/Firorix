@@ -14,6 +14,7 @@ import { createRequire } from 'node:module';
 import { DomainIntelligenceEngine } from '../domain/domainIntelligenceEngine.js';
 import { computeSha256 } from '../abap/abapArtifactContract.js';
 import { defaultCapServiceDefinitionGenerator } from '../cap/capServiceDefinitionGenerator.js';
+import { APP_SPEC_STATUSES, specContent, stableHash } from '../specification/applicationSpecContract.js';
 
 const require = createRequire(import.meta.url);
 const cds = require('@sap/cds');
@@ -36,6 +37,79 @@ function mapCsnTypeToEdm(cdsType = '') {
     Timestamp: 'Edm.DateTimeOffset'
   };
   return map[t] || 'Edm.String';
+}
+
+
+/**
+ * Authoritative OData entity sets of `serviceName` from compiled CSN, enriched
+ * with labels / roles from the domain model. Shared by the legacy contract and
+ * the design-driven contract.
+ */
+export function entitySetsFromCsn(csn, serviceName, domainModelSpec, serviceReadOnly = false) {
+  const capProfile = { isReadOnly: serviceReadOnly };
+  const domainEntitiesByName = new Map(
+    domainModelSpec.entities.map((e) => [e.name, e])
+  );
+
+  const entitySets = [];
+  for (const [fullName, def] of Object.entries(csn.definitions || {})) {
+    if (def.kind !== 'entity' || !fullName.startsWith(`${serviceName}.`)) continue;
+    const entityName = fullName.slice(serviceName.length + 1);
+    const domEnt = domainEntitiesByName.get(entityName) || {};
+    const domAttrsByName = new Map((domEnt.attributes || []).map((a) => [a.name, a]));
+
+    const properties = [];
+    const navigations = [];
+    const keys = [];
+
+    for (const [elName, elDef] of Object.entries(def.elements || {})) {
+      if (['createdAt', 'createdBy', 'modifiedAt', 'modifiedBy'].includes(elName)) continue;
+      if (elDef.type === 'cds.Association' || elDef.type === 'cds.Composition') {
+        const targetShort = String(elDef.target || '').split('.').pop();
+        navigations.push({
+          name: elName,
+          kind: elDef.type === 'cds.Composition' ? 'Composition' : 'Association',
+          targetEntity: targetShort,
+          isMany: Boolean(elDef.cardinality && (elDef.cardinality.max === '*' || Number(elDef.cardinality.max) > 1))
+        });
+        continue;
+      }
+      const domAttr = domAttrsByName.get(elName) || {};
+      const isKey = Boolean(elDef.key);
+      if (isKey) keys.push(elName);
+
+      properties.push({
+        name: elName,
+        label: domAttr.label || elName.replace(/([a-z])([A-Z])/g, '$1 $2'),
+        cdsType: String(elDef.type || 'cds.String').replace(/^cds\./, ''),
+        edmType: mapCsnTypeToEdm(elDef.type),
+        length: elDef.length || domAttr.length || null,
+        isKey,
+        mandatory: Boolean(domAttr.mandatory || elDef['@mandatory'] || elDef.notNull),
+        semanticRole: domAttr.semanticRole || (isKey ? 'KEY' : elName.toLowerCase().includes('status') ? 'STATUS' : null)
+      });
+    }
+
+    const actions = Object.entries(def.actions || {}).map(([actName, actDef]) => ({
+      name: actName,
+      params: Object.keys(actDef.params || {})
+    }));
+
+    entitySets.push({
+      entityName,
+      fullName,
+      role: domEnt.role || (entitySets.length === 0 ? 'PRIMARY' : 'CHILD'),
+      provenance: domEnt.provenance || 'UNKNOWN',
+      sourceRequirementIds: Array.isArray(domEnt.sourceRequirementIds) ? domEnt.sourceRequirementIds : [],
+      isReadOnly: Boolean(def['@readonly'] || capProfile.isReadOnly || domEnt.role === 'REFERENCE'),
+      keys,
+      properties,
+      navigations,
+      actions
+    });
+  }
+
+  return entitySets;
 }
 
 export class CapFioriContractExtractor {
@@ -145,67 +219,7 @@ export class CapFioriContractExtractor {
     const tcodeSlug = tcode.replace(/[^A-Za-z0-9_]/g, '').toLowerCase() || 'app';
     const appSlug = tcodeSlug.replace(/_/g, '-');
 
-    const domainEntitiesByName = new Map(
-      domainModelSpec.entities.map((e) => [e.name, e])
-    );
-
-    const entitySets = [];
-    for (const [fullName, def] of Object.entries(csn.definitions || {})) {
-      if (def.kind !== 'entity' || !fullName.startsWith(`${serviceName}.`)) continue;
-      const entityName = fullName.slice(serviceName.length + 1);
-      const domEnt = domainEntitiesByName.get(entityName) || {};
-      const domAttrsByName = new Map((domEnt.attributes || []).map((a) => [a.name, a]));
-
-      const properties = [];
-      const navigations = [];
-      const keys = [];
-
-      for (const [elName, elDef] of Object.entries(def.elements || {})) {
-        if (['createdAt', 'createdBy', 'modifiedAt', 'modifiedBy'].includes(elName)) continue;
-        if (elDef.type === 'cds.Association' || elDef.type === 'cds.Composition') {
-          const targetShort = String(elDef.target || '').split('.').pop();
-          navigations.push({
-            name: elName,
-            kind: elDef.type === 'cds.Composition' ? 'Composition' : 'Association',
-            targetEntity: targetShort,
-            isMany: Boolean(elDef.cardinality && (elDef.cardinality.max === '*' || Number(elDef.cardinality.max) > 1))
-          });
-          continue;
-        }
-        const domAttr = domAttrsByName.get(elName) || {};
-        const isKey = Boolean(elDef.key);
-        if (isKey) keys.push(elName);
-
-        properties.push({
-          name: elName,
-          label: domAttr.label || elName.replace(/([a-z])([A-Z])/g, '$1 $2'),
-          cdsType: String(elDef.type || 'cds.String').replace(/^cds\./, ''),
-          edmType: mapCsnTypeToEdm(elDef.type),
-          length: elDef.length || domAttr.length || null,
-          isKey,
-          mandatory: Boolean(domAttr.mandatory || elDef['@mandatory'] || elDef.notNull),
-          semanticRole: domAttr.semanticRole || (isKey ? 'KEY' : elName.toLowerCase().includes('status') ? 'STATUS' : null)
-        });
-      }
-
-      const actions = Object.entries(def.actions || {}).map(([actName, actDef]) => ({
-        name: actName,
-        params: Object.keys(actDef.params || {})
-      }));
-
-      entitySets.push({
-        entityName,
-        fullName,
-        role: domEnt.role || (entitySets.length === 0 ? 'PRIMARY' : 'CHILD'),
-        provenance: domEnt.provenance || 'UNKNOWN',
-        sourceRequirementIds: Array.isArray(domEnt.sourceRequirementIds) ? domEnt.sourceRequirementIds : [],
-        isReadOnly: Boolean(def['@readonly'] || capProfile.isReadOnly || domEnt.role === 'REFERENCE'),
-        keys,
-        properties,
-        navigations,
-        actions
-      });
-    }
+    const entitySets = entitySetsFromCsn(csn, serviceName, domainModelSpec, capProfile.isReadOnly);
 
     const primaryEntity = entitySets.find((e) => e.role === 'PRIMARY') || entitySets[0];
     const isNeedsClarification = domainModelSpec.status === 'NEEDS_CLARIFICATION';
@@ -249,6 +263,69 @@ export class CapFioriContractExtractor {
       entitySets,
       sourceRequirementIds: capProfile.sourceRequirementIds,
       upstreamHashes
+    };
+  }
+
+  /**
+   * Sprint 11: contract for the design-driven SAPUI5 generator.
+   * Gates: an APPROVED application specification whose stored hash verifies,
+   * an application design derived from exactly that version, a CAP backend
+   * generated from that version and validated, and a compilable service.
+   */
+  extractFromDesign(project) {
+    const fail = (code, message, details) => { const err = new Error(message); err.code = code; if (details) err.details = details; throw err; };
+    if (!project) fail('NOT_FOUND', 'Generation project is required.');
+    const versions = (project.applicationSpec?.versions || []).filter((v) => v.status === APP_SPEC_STATUSES.APPROVED);
+    const approved = versions[versions.length - 1];
+    if (!approved) fail('SPEC_NOT_APPROVED', 'Cannot generate the SAPUI5 application: no approved application specification exists.');
+    if (stableHash(specContent(approved.spec)) !== approved.contentHash) fail('SPEC_INTEGRITY_ERROR', `Approved specification v${approved.version} does not match its recorded hash.`);
+    const designRecord = project.applicationDesign?.current;
+    if (!designRecord?.design) fail('DESIGN_NOT_READY', 'Cannot generate the SAPUI5 application: generate the application design first.');
+    if (designRecord.sourceSpec?.contentHash !== approved.contentHash) {
+      fail('STALE_DESIGN', `The application design was derived from specification v${designRecord.sourceSpec?.version}; the approved version is v${approved.version}. Regenerate the design first.`);
+    }
+    const domainModelSpec = project.domainModelSpec;
+    if (!domainModelSpec?.applicationSemantics) fail('MISSING_DOMAIN_MODEL', 'The semantic data model for the approved specification is missing. Regenerate the design.');
+    const artifacts = Object.values(project.artifactRegistry?.artifacts || {});
+    const byPath = (p) => artifacts.find((a) => a.filePath === p);
+    const schemaArt = byPath('db/schema.cds');
+    const srvCdsArt = byPath('srv/service.cds');
+    const pkgArt = byPath('package.json');
+    if (!schemaArt?.content) fail('MISSING_CDS_SCHEMA', 'Cannot generate the SAPUI5 application: db/schema.cds is missing. Generate CAP CDS first.');
+    if (!srvCdsArt?.content || !pkgArt?.content) fail('MISSING_CAP_BACKEND', 'Cannot generate the SAPUI5 application: the CAP backend has not been generated.');
+    const capPkg = JSON.parse(pkgArt.content);
+    if (capPkg.fiorix?.sourceSpec?.contentHash !== approved.contentHash) {
+      fail('STALE_CAP_BACKEND', `The CAP backend was generated from specification ${capPkg.fiorix?.sourceSpec ? `v${capPkg.fiorix.sourceSpec.version}` : '(unknown)'}; the approved version is v${approved.version}. Regenerate the CAP backend first.`);
+    }
+    if (project.capBackendValidationReport?.isValid !== true) fail('INVALID_CAP_BACKEND', 'Cannot generate the SAPUI5 application: the CAP backend has not passed validation.');
+
+    const csn = cds.compile({ 'db/schema.cds': schemaArt.content, 'srv/service.cds': srvCdsArt.content, '@sap/cds/common.cds': commonCdsContent });
+    const serviceName = capPkg.fiorix.serviceName;
+    const servicePath = capPkg.fiorix.servicePath;
+    const entitySets = entitySetsFromCsn(csn, serviceName, domainModelSpec, false);
+    const spec = { ...approved.spec, version: approved.version, contentHash: approved.contentHash };
+    const tcode = String(spec.identity?.transactionCode || project.sourceTransactionCode || 'APP').toUpperCase();
+    const tcodeSlug = tcode.replace(/[^A-Za-z0-9]/g, '').toLowerCase() || 'app';
+    return {
+      projectId: project.projectId,
+      tcode,
+      appSlug: tcode.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '').toLowerCase() || 'app',
+      appId: `fiorix.${tcodeSlug}`,
+      title: spec.identity?.title || serviceName,
+      serviceName,
+      servicePath,
+      spec,
+      design: { ...designRecord.design, version: designRecord.version, contentHash: designRecord.contentHash },
+      entitySets,
+      upstreamHashes: {
+        applicationSpecId: spec.specId,
+        applicationSpecVersion: approved.version,
+        applicationSpecHash: approved.contentHash,
+        applicationDesignVersion: designRecord.version,
+        applicationDesignHash: designRecord.contentHash,
+        cdsSchemaHash: schemaArt.checksum || computeSha256(schemaArt.content),
+        serviceCdsHash: srvCdsArt.checksum || computeSha256(srvCdsArt.content)
+      }
     };
   }
 }

@@ -371,6 +371,7 @@ export class GenerationProjectStore {
       if (patch.fioriConfig !== undefined) existing.fioriConfig = patch.fioriConfig;
       if (patch.reviewRecord !== undefined) existing.reviewRecord = patch.reviewRecord;
       if (patch.exportHistory !== undefined) existing.exportHistory = patch.exportHistory;
+      if (patch.applicationReleases !== undefined) existing.applicationReleases = patch.applicationReleases;
 
       existing.specificationVersion = (existing.specificationVersion || 1) + 1;
       existing.updatedAt = now;

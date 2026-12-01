@@ -111,3 +111,20 @@ export async function buildApprovedVendorInvoiceSpec(svc, { approve = true } = {
   const approved = await applicationSpecService.approve(projectId, { approvedOnBehalfOf: 'Demo Customer AG — AP process owner', comment: 'Approved for generation' }, APPROVER);
   return { projectId, evidence, draft, approved };
 }
+
+/**
+ * Sprint 11–14: runs the complete pipeline for ZFI_VENDINV up to the generated
+ * SAPUI5 application (spec → design → CDS → CAP → UI + lockfile + release).
+ */
+export async function buildVendorInvoiceApplication(svc, { projectId: existing } = {}) {
+  const { createApplicationDesignService } = await import('../../src/generation/design/applicationDesignService.js');
+  const { DataModelService } = await import('../../src/generation/datamodel/dataModelService.js');
+  const { CapBackendOrchestrator } = await import('../../src/generation/cap/capBackendOrchestrator.js');
+  const { FioriGeneratorEngine } = await import('../../src/generation/fiori/fioriGeneratorEngine.js');
+  const projectId = existing || (await buildApprovedVendorInvoiceSpec(svc)).projectId;
+  const design = await createApplicationDesignService(svc).generate(projectId, ANALYST);
+  await new DataModelService({ projectStore: svc.projectStore }).generateCapCds(projectId, {}, ANALYST);
+  const cap = await new CapBackendOrchestrator({ projectStore: svc.projectStore }).generateCapBackend(projectId, {}, ANALYST);
+  const ui = await new FioriGeneratorEngine(svc.projectStore).generateCapFioriApplication(projectId, {}, ANALYST);
+  return { projectId, design, cap, ui };
+}

@@ -93,6 +93,18 @@ const VIEW_GUIDANCE: Record<StudioInternalView, ViewGuidance> = {
     nextView: 'abap-generator',
     nextLabel: 'Proceed to ABAP & Fiori Build'
   },
+  'application-spec': {
+    stageLabel: 'Stage 3 · Specification & Design',
+    title: 'Specification & Design Review',
+    goal: 'Approve the canonical application specification on behalf of the customer, then generate and review the application design.',
+    steps: [
+      'Generate a specification draft from the confirmed requirements and resolve blocking issues.',
+      'Submit it; a second person approves it on behalf of the customer.',
+      'Generate the application design and review pages, actions and deferrals.'
+    ],
+    nextView: 'ui-generator',
+    nextLabel: 'Next: Generate the application'
+  },
   'abap-generator': {
     stageLabel: 'Stage 3 · Step 1',
     title: 'ABAP Cloud Code Generator',

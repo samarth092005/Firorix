@@ -72,7 +72,7 @@ export function createAuthMiddleware(options = {}) {
 
     // 1. Authorization Bearer Token (or HttpOnly session cookie for same-origin GET / preview iframe requests)
     const bearerToken = (authHeader && authHeader.startsWith('Bearer ')) ? authHeader.slice(7).trim() : null;
-    const isPreviewContentRequest = Boolean(url?.pathname?.includes('/preview/content'));
+    const isPreviewContentRequest = Boolean(url?.pathname?.includes('/preview/content') || /\/application-runtime\/content(\/|$)/.test(url?.pathname || ''));
     const isSafeMethod = req.method === 'GET' || req.method === 'HEAD';
     const cookieToken = (!bearerToken && (isSafeMethod || isPreviewContentRequest))
       ? (parseCookieHeader(req.headers.cookie)[SESSION_COOKIE_NAME] || null)

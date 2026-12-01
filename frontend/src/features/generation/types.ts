@@ -31,6 +31,7 @@ export type StudioInternalView =
   | 'data-model'
   | 'architecture'
   | 'spec-lifecycle'
+  | 'application-spec'
   | 'abap-generator'
   | 'ui-generator'
   | 'preview-validation'
@@ -581,6 +582,9 @@ export interface GenerationProject {
   architectureSpec?: ArchitectureSpec;
   artifactRegistry?: ArtifactRegistryState;
   fioriConfig?: Record<string, any>;
+  applicationSpec?: { current?: unknown; versions?: unknown[] } | null;
+  applicationDesign?: { current?: unknown; versions?: unknown[] } | null;
+  applicationReleases?: { releases?: unknown[] } | null;
   validationReport?: any;
   reviewRecord?: any;
   activityHistory: ActivityEvent[];
