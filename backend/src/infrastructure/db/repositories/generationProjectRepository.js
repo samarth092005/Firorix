@@ -101,7 +101,13 @@ export class GenerationProjectRepository {
         { type: 'APPLICATION_DESIGN', content: project.applicationDesign },
         { type: 'DATA_MODEL', content: project.dataModelSpec },
         { type: 'ARCHITECTURE', content: project.architectureSpec },
-        { type: 'GENERAL', content: project.specification }
+        { type: 'GENERAL', content: project.specification },
+        { type: 'DOMAIN_MODEL', content: project.domainModelSpec },
+        { type: 'CDS_VALIDATION_REPORT', content: project.cdsValidationReport },
+        { type: 'CAP_BACKEND_VALIDATION_REPORT', content: project.capBackendValidationReport },
+        { type: 'FIORI_VALIDATION_REPORT', content: project.fioriValidationReport },
+        { type: 'QUALITY_REPORT', content: project.qualityReport },
+        { type: 'ASSESSMENT_CONTEXT', content: project.assessmentContext }
       ];
 
       for (const s of specs) {
@@ -324,6 +330,12 @@ export class GenerationProjectRepository {
       fioriConfig: specsByType['FIORI_CONFIG'] || null,
       reviewRecord: specsByType['REVIEW_RECORD'] || null,
       exportHistory: Array.isArray(specsByType['EXPORT_HISTORY']) ? specsByType['EXPORT_HISTORY'] : [],
+      domainModelSpec: specsByType['DOMAIN_MODEL'] || null,
+      cdsValidationReport: specsByType['CDS_VALIDATION_REPORT'] || null,
+      capBackendValidationReport: specsByType['CAP_BACKEND_VALIDATION_REPORT'] || null,
+      fioriValidationReport: specsByType['FIORI_VALIDATION_REPORT'] || null,
+      qualityReport: specsByType['QUALITY_REPORT'] || null,
+      assessmentContext: specsByType['ASSESSMENT_CONTEXT'] || null,
       artifactRegistry,
       activityHistory: eventsRes.rows.map(e => ({
         eventId: e.event_id,
@@ -520,7 +532,13 @@ export class GenerationProjectRepository {
         ['VALIDATION_REPORT', updates.validationReport],
         ['FIORI_CONFIG', updates.fioriConfig],
         ['REVIEW_RECORD', updates.reviewRecord],
-        ['EXPORT_HISTORY', updates.exportHistory]
+        ['EXPORT_HISTORY', updates.exportHistory],
+        ['DOMAIN_MODEL', updates.domainModelSpec],
+        ['CDS_VALIDATION_REPORT', updates.cdsValidationReport],
+        ['CAP_BACKEND_VALIDATION_REPORT', updates.capBackendValidationReport],
+        ['FIORI_VALIDATION_REPORT', updates.fioriValidationReport],
+        ['QUALITY_REPORT', updates.qualityReport],
+        ['ASSESSMENT_CONTEXT', updates.assessmentContext]
       ];
       for (const [specType, specVal] of extraSpecs) {
         if (specVal !== undefined) {

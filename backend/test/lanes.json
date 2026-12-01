@@ -11,7 +11,8 @@
     "s5MatchingFitGapEngine.test.js",
     "s6ModernizationWorkspace.test.js",
     "s7GenerationSpecificationEngine.test.js",
-    "sprint5EvidencePostgres.test.js"
+    "sprint5EvidencePostgres.test.js",
+    "sprint7And8PostgresPipeline.test.js"
   ],
   "live-sap": []
 }

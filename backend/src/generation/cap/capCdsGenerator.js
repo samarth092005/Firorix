@@ -23,6 +23,7 @@ const TYPE_MAP = Object.freeze({
   DateTime: () => 'DateTime',
   Boolean: () => 'Boolean',
   UUID: () => 'UUID',
+  LargeString: () => 'LargeString',
   // Map legacy ABAP-style type hints cleanly to CAP CDS types
   'abap.char': (attr) => `String(${Math.max(1, Math.min(5000, Number(attr.length) || 40))})`,
   'abap.numc': (attr) => `String(${Math.max(1, Math.min(255, Number(attr.length) || 10))})`,
@@ -103,7 +104,13 @@ export class CapCdsGenerator {
 
         const targetEntity = entityByName.get(targetName);
         const targetAttrs = Array.isArray(targetEntity?.attributes) ? targetEntity.attributes : [];
-        const targetHasBackField = targetAttrs.some((a) => sanitizeCdsIdentifier(a.name) === backField);
+        // Reuse a field of the child only when it carries the parent key *in addition to*
+        // its own identity (SAP header/item pattern, e.g. EBELN + EBELP). If the matching
+        // field is the child's only key, joining on it would make each child share the
+        // parent's key — use a parent back-link association instead.
+        const targetKeys = targetAttrs.filter((a) => a.isKey).map((a) => sanitizeCdsIdentifier(a.name));
+        const targetHasBackField = targetAttrs.some((a) => sanitizeCdsIdentifier(a.name) === backField) &&
+          !(targetKeys.length === 1 && targetKeys[0] === backField);
 
         if (targetHasBackField) {
           relOnCondition.set(`${entName}::${relName}`, ` on ${relName}.${backField} = $self.${backField}`);
@@ -189,7 +196,17 @@ export class CapCdsGenerator {
           if (attr.mandatory) {
             lines.push(`  @mandatory`);
           }
-          lines.push(`  ${keyPrefix}${attrName} : ${cdsType}${defaultSuffix}${notNullSuffix};`);
+          // Read-only for clients (changed only by actions / the system), e.g. status fields.
+          if (attr.readOnly && !attr.isKey) {
+            lines.push(`  @readonly`);
+          }
+          // Fixed value lists from a confirmed status model or value list.
+          const enumValues = Array.isArray(attr.enumValues) ? attr.enumValues.filter((v) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(String(v))) : [];
+          const enumSuffix = enumValues.length ? ` enum { ${enumValues.map((v) => `${v};`).join(' ')} }` : '';
+          if (enumValues.length) {
+            lines.push(`  @assert.range`);
+          }
+          lines.push(`  ${keyPrefix}${attrName} : ${cdsType}${enumSuffix}${defaultSuffix}${notNullSuffix};`);
         }
       }
 

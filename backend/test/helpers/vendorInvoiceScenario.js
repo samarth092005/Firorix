@@ -26,8 +26,8 @@ export const FIXTURES = path.resolve(path.dirname(fileURLToPath(import.meta.url)
 export const ANALYST = { id: 'USR-ANALYST', name: 'Asha Analyst', tenantId: 'DEFAULT-TENANT-S21' };
 export const APPROVER = { id: 'USR-BIZOWNER', name: 'Bernd Business Owner', tenantId: 'DEFAULT-TENANT-S21' };
 
-export function createScenarioServices(rootDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fiorix-vendinv-'))) {
-  const projectStore = new GenerationProjectStore(path.join(rootDir, 'projects'));
+export function createScenarioServices(rootDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fiorix-vendinv-')), options = {}) {
+  const projectStore = options.projectStore || new GenerationProjectStore(path.join(rootDir, 'projects'));
   const evidenceService = new EvidenceService({ projectStore, storageOptions: { storageRoot: path.join(rootDir, 'artifacts') } });
   const requirementsService = new RequirementsService({ projectStore, assessmentStore: new AssessmentStore({ storagePath: path.join(rootDir, 'assessments.json') }) });
   const intelligence = new EvidenceIntelligenceService({ evidenceService, env: {} });
@@ -41,7 +41,7 @@ const ACCEPT_TYPES = new Set(['FIELD_DEFINITION', 'ROLE', 'STATUS_VALUE', 'SCREE
 /** Runs the scenario up to an approved canonical specification. */
 export async function buildApprovedVendorInvoiceSpec(svc, { approve = true } = {}) {
   const { evidenceService, requirementsService, intelligence, applicationSpecService, projectService } = svc;
-  const created = await projectService.createProject({ projectName: 'Vendor Invoice Approval', sourceTransactionCode: 'ZFI_VENDINV', description: 'Modernise ZFI_VENDINV' }, ANALYST);
+  const created = await projectService.createProject({ projectName: 'Vendor Invoice Approval', sourceTransactionCode: 'ZFI_VENDINV', description: 'Modernise ZFI_VENDINV', ...(svc.projectId ? { projectId: svc.projectId } : {}) }, ANALYST);
   const projectId = (created.project || created).projectId;
 
   const evidence = {};
