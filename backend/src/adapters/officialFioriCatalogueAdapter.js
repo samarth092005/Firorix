@@ -33,15 +33,34 @@ import {
   synthesizeCustomApp
 } from '../services/standardTransactionKnowledge.js';
 
+import { resolveRuntimeDataFile, resolveSeedDataFile } from '../infrastructure/config/dataPaths.js';
+
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
+/**
+ * Tracked, read-only catalogue seed: a snapshot of records retrieved from the
+ * official SAP Fiori Apps Reference Library (per-record `provenance`).
+ * It is never rewritten at runtime.
+ */
+export function resolveCatalogueSeedPath() {
+  return resolveSeedDataFile('fiori_app_catalog_cache.json');
+}
+
+export function resolveCatalogueSeedStatusPath() {
+  return resolveSeedDataFile('fiori_app_catalog_status.json');
+}
+
+/**
+ * Writable runtime catalogue overlay (live refreshes, ingested exports).
+ * Lives in FIORIFY_DATA_DIR, never in the tracked seed file.
+ */
 export function resolveCanonicalCatalogueCachePath() {
-  return path.resolve(__dirname, '../../data/fiori_app_catalog_cache.json');
+  return resolveRuntimeDataFile('fiori_app_catalog_cache.json', { seedFromTracked: false });
 }
 
 export function resolveCanonicalCatalogueStatusPath() {
-  return path.resolve(__dirname, '../../data/fiori_app_catalog_status.json');
+  return resolveRuntimeDataFile('fiori_app_catalog_status.json', { seedFromTracked: false });
 }
 
 export const CATALOGUE_AVAILABILITY_STATES = Object.freeze({
@@ -207,6 +226,16 @@ export class OfficialFioriCatalogueAdapter {
     this.baseUrl = options.baseUrl || OFFICIAL_FIORI_LIBRARY_BASE_URL;
     this.timeoutMs = Number(options.timeoutMs) || 12000;
     this.cacheFilePath = options.cacheFilePath || resolveCanonicalCatalogueCachePath();
+    // The tracked seed is layered underneath the runtime cache only for the
+    // default configuration. Callers that supply their own cacheFilePath
+    // (isolated tests, tooling) get exactly that file unless they opt in.
+    this.seedFilePath = options.seedFilePath !== undefined
+      ? options.seedFilePath
+      : (options.cacheFilePath ? null : resolveCatalogueSeedPath());
+    this.statusFilePath = options.statusFilePath || (options.cacheFilePath ? null : resolveCanonicalCatalogueStatusPath());
+    this.seedStatusFilePath = options.seedStatusFilePath !== undefined
+      ? options.seedStatusFilePath
+      : (options.cacheFilePath ? null : resolveCatalogueSeedStatusPath());
     this.memoryCache = new Map();
     this.cacheTtlMs = Number(options.cacheTtlMs) || 60 * 60 * 1000; // 1 hour
 
@@ -219,16 +248,38 @@ export class OfficialFioriCatalogueAdapter {
    */
   loadDiskCache() {
     try {
-      if (fs.existsSync(this.cacheFilePath)) {
-        const raw = fs.readFileSync(this.cacheFilePath, 'utf8');
-        const items = JSON.parse(raw);
-        if (Array.isArray(items)) {
-          for (const item of items) {
-            if (item && item.appId) {
-              this.memoryCache.set(item.appId, {
-                ...item,
-                provenance: item.provenance || 'OFFICIAL_CATALOGUE_CACHED'
-              });
+      // Seed first, then the runtime overlay (newer records win).
+      const layers = [this.seedFilePath, this.cacheFilePath].filter(
+        (p, i, arr) => p && arr.indexOf(p) === i
+      );
+      this._seedFingerprints = new Map();
+      for (const layerPath of layers) {
+        const isSeedLayer = layerPath === this.seedFilePath;
+        if (!fs.existsSync(layerPath)) continue;
+        let items;
+        try {
+          items = JSON.parse(fs.readFileSync(layerPath, 'utf8'));
+        } catch {
+          continue;
+        }
+        if (!Array.isArray(items)) continue;
+        for (const item of items) {
+          if (item && item.appId) {
+            if (item.isSynthesizedWebGui || item.provenance === 'SYNTHESIZED_PLACEHOLDER') {
+              continue; // placeholders are never catalogue evidence
+            }
+            // A record read from disk is a cached copy, never live evidence.
+            const retrievedAs = item.retrievedAs || item.provenance || null;
+            const record = {
+              ...item,
+              retrievedAs,
+              provenance: retrievedAs === 'OFFICIAL_CATALOGUE_LIVE' || !item.provenance
+                ? 'OFFICIAL_CATALOGUE_CACHED'
+                : item.provenance
+            };
+            this.memoryCache.set(item.appId, record);
+            if (isSeedLayer) {
+              this._seedFingerprints.set(item.appId, JSON.stringify(item));
             }
           }
         }
@@ -292,7 +343,23 @@ export class OfficialFioriCatalogueAdapter {
    */
   persistDiskCache() {
     try {
-      const items = Array.from(this.memoryCache.values());
+      if (this.seedFilePath && path.resolve(this.seedFilePath) === path.resolve(this.cacheFilePath)) {
+        return; // never rewrite the tracked seed
+      }
+      const seed = this._seedFingerprints || new Map();
+      const items = Array.from(this.memoryCache.values()).filter((app) => {
+        if (!app || !app.appId) return false;
+        // Placeholders and curated in-code references are not catalogue data.
+        if (app.isSynthesizedWebGui || app.provenance === 'SYNTHESIZED_PLACEHOLDER') return false;
+        if (app.provenance === 'CURATED_REFERENCE') return false;
+        // Unchanged seed records stay in the seed only.
+        // A seed record is persisted only after it has been re-fetched.
+        if (seed.has(app.appId)) {
+          const seedRec = JSON.parse(seed.get(app.appId));
+          return Boolean(app.retrievalTimestamp) && app.retrievalTimestamp !== seedRec.retrievalTimestamp;
+        }
+        return true;
+      });
       const dir = path.dirname(this.cacheFilePath);
       if (!fs.existsSync(dir)) {
         fs.mkdirSync(dir, { recursive: true });
@@ -446,7 +513,7 @@ export class OfficialFioriCatalogueAdapter {
         statusCode: 'SUCCESS',
         fromCache: true,
         app: synth,
-        provenance: 'OFFICIAL_CATALOGUE_CACHED',
+        provenance: 'SYNTHESIZED_PLACEHOLDER',
         timestamp: new Date().toISOString()
       };
     }
@@ -763,13 +830,19 @@ export class OfficialFioriCatalogueAdapter {
    */
   getCompletenessMetadata() {
     let statusData = null;
-    try {
-      const statusPath = resolveCanonicalCatalogueStatusPath();
-      if (fs.existsSync(statusPath)) {
-        statusData = JSON.parse(fs.readFileSync(statusPath, 'utf8'));
+    const statusCandidates = [
+      this.statusFilePath === undefined ? resolveCanonicalCatalogueStatusPath() : this.statusFilePath,
+      this.seedStatusFilePath === undefined ? resolveCatalogueSeedStatusPath() : this.seedStatusFilePath
+    ].filter(Boolean);
+    for (const statusPath of statusCandidates) {
+      try {
+        if (fs.existsSync(statusPath)) {
+          statusData = JSON.parse(fs.readFileSync(statusPath, 'utf8'));
+          break;
+        }
+      } catch {
+        statusData = null;
       }
-    } catch {
-      statusData = null;
     }
 
     const totalRecords = this.memoryCache.size;
@@ -792,7 +865,10 @@ export class OfficialFioriCatalogueAdapter {
       completenessState = CATALOGUE_COMPLETENESS_STATES.FAILED_SYNC;
     } else if (isStale && totalRecords > 0) {
       completenessState = CATALOGUE_COMPLETENESS_STATES.STALE;
-    } else if (statusData?.isCompleteGlobalLibrary === true || (isExportImported && totalRecords >= 250)) {
+    } else if (statusData?.isCompleteGlobalLibrary === true) {
+      // COMPLETE requires an explicit assertion from a full-library
+      // synchronisation. A successful partial import (hundreds of apps out of
+      // a library of ~16,000) is NOT complete and must never unlock BUILD_NEW.
       completenessState = CATALOGUE_COMPLETENESS_STATES.COMPLETE;
     } else if (totalRecords > 0) {
       completenessState = CATALOGUE_COMPLETENESS_STATES.INCOMPLETE;
@@ -809,8 +885,8 @@ export class OfficialFioriCatalogueAdapter {
       source: statusData?.provenance || (isExportImported ? 'OFFICIAL_FAL_EXPORT' : 'OFFICIAL_CATALOGUE_CACHED'),
       catalogueVersion: statusData?.sourceVersion || 'S4HANA_2023_FPS02_OFFICIAL',
       totalRecords,
-      totalExpectedRecords: statusData?.totalRecords || 16000,
-      expectedTotalAppsCount: statusData?.totalRecords || 16000,
+      totalExpectedRecords: statusData?.expectedGlobalLibraryRecords || 16000,
+      expectedTotalAppsCount: statusData?.expectedGlobalLibraryRecords || 16000,
       recordsRetrieved: statusData?.lastImportSummary?.totalRecords || totalRecords,
       retrievedAppsCount: totalRecords,
       recordsImported: statusData?.lastImportSummary?.importedCount || totalRecords,

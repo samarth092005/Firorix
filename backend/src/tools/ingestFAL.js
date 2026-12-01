@@ -1,7 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { resolveCanonicalCatalogueCachePath, resolveCanonicalCatalogueStatusPath } from '../adapters/officialFioriCatalogueAdapter.js';
+import {
+  resolveCanonicalCatalogueCachePath,
+  resolveCanonicalCatalogueStatusPath,
+  resolveCatalogueSeedPath,
+  resolveCatalogueSeedStatusPath
+} from '../adapters/officialFioriCatalogueAdapter.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -429,6 +434,13 @@ export class FALIngestionService {
   constructor(options = {}) {
     this.cacheFilePath = options.cacheFilePath || resolveCatalogueCachePath();
     this.statusFilePath = options.statusFilePath || resolveCatalogueStatusPath();
+    // Default configuration layers the tracked read-only seed underneath the
+    // runtime catalogue; isolated callers (explicit cacheFilePath) do not.
+    const isolated = Boolean(options.cacheFilePath);
+    this.seedFilePath = options.seedFilePath !== undefined ? options.seedFilePath : (isolated ? null : resolveCatalogueSeedPath());
+    this.seedStatusFilePath = options.seedStatusFilePath !== undefined
+      ? options.seedStatusFilePath
+      : (isolated ? null : resolveCatalogueSeedStatusPath());
     this.adapter = options.adapter || null;
     this._writeLock = Promise.resolve();
   }
@@ -455,36 +467,42 @@ export class FALIngestionService {
    * Loads current catalogue records from disk.
    */
   _loadCurrentCatalogue() {
-    try {
-      if (fs.existsSync(this.cacheFilePath)) {
-        const raw = fs.readFileSync(this.cacheFilePath, 'utf8');
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) {
-          return new Map(parsed.map((item) => [item.appId, item]));
+    const merged = new Map();
+    const layers = [this.seedFilePath, this.cacheFilePath].filter((p, i, arr) => p && arr.indexOf(p) === i);
+    for (const layerPath of layers) {
+      try {
+        if (fs.existsSync(layerPath)) {
+          const parsed = JSON.parse(fs.readFileSync(layerPath, 'utf8'));
+          if (Array.isArray(parsed)) {
+            for (const item of parsed) {
+              if (item && item.appId) merged.set(item.appId, item);
+            }
+          }
+        }
+      } catch (err) {
+        // If file is corrupted, propagate error
+        if (err instanceof SyntaxError) {
+          const corruptedErr = new Error(`Catalogue cache file at "${layerPath}" is corrupted: ${err.message}`);
+          corruptedErr.code = 'CORRUPTED_CATALOGUE';
+          throw corruptedErr;
         }
       }
-    } catch (err) {
-      // If file is corrupted, propagate error
-      if (err instanceof SyntaxError) {
-        const corruptedErr = new Error(`Catalogue cache file at "${this.cacheFilePath}" is corrupted: ${err.message}`);
-        corruptedErr.code = 'CORRUPTED_CATALOGUE';
-        throw corruptedErr;
-      }
     }
-    return new Map();
+    return merged;
   }
 
   /**
    * Loads current status metadata from disk.
    */
   _loadCurrentStatus() {
-    try {
-      if (fs.existsSync(this.statusFilePath)) {
-        const raw = fs.readFileSync(this.statusFilePath, 'utf8');
-        return JSON.parse(raw);
+    for (const statusPath of [this.statusFilePath, this.seedStatusFilePath].filter(Boolean)) {
+      try {
+        if (fs.existsSync(statusPath)) {
+          return JSON.parse(fs.readFileSync(statusPath, 'utf8'));
+        }
+      } catch {
+        // Try next layer if not found or corrupted
       }
-    } catch {
-      // Return null if not found or corrupted
     }
     return null;
   }

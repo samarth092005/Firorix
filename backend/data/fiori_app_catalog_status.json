@@ -1,10 +1,9 @@
 {
-  "totalRecords": 272,
-  "uniqueApplicationIds": 272,
+  "totalRecords": 409,
+  "uniqueApplicationIds": 409,
   "duplicateRecordsCount": 0,
   "sourceDistribution": {
-    "OFFICIAL_FAL_EXPORT": 25,
-    "OFFICIAL_CATALOGUE_LIVE": 247
+    "OFFICIAL_CATALOGUE_LIVE_AT_RETRIEVAL": 409
   },
   "recordsByProductSuite": {
     "SAP_S4HANA_ON_PREMISE": 35,
@@ -49,76 +48,30 @@
     "missingBusinessRole": 0,
     "missingDescription": 0
   },
-  "lastSuccessfulImport": "2026-11-10T12:42:00.898Z",
-  "sourceVersion": "S4HANA_2023_FPS02_OFFICIAL",
-  "targetRelease": "SAP S/4HANA 2023 On-Premise",
-  "liveSourceStatus": "OFFICIAL_EXPORT_IMPORTED",
-  "importStatus": "SUCCESS",
-  "lastImportSummary": {
-    "success": true,
-    "dryRun": false,
-    "totalRecords": 25,
-    "importedCount": 5,
-    "updatedCount": 20,
-    "skippedCount": 0,
-    "rejectedCount": 0,
-    "conflicts": [
-      {
-        "appId": "F1612",
-        "conflictType": "EXISTING_RECORD_UPDATED",
-        "message": "Existing record for F1612 updated with new attributes from import.",
-        "oldValues": {
-          "uiTechnology": "SAP Fiori (SAPUI5)",
-          "appType": "Transactional"
-        },
-        "newValues": {
-          "uiTechnology": "SAP Fiori elements",
-          "appType": "Transactional"
-        }
-      },
-      {
-        "appId": "F1345",
-        "conflictType": "EXISTING_RECORD_UPDATED",
-        "message": "Existing record for F1345 updated with new attributes from import.",
-        "oldValues": {
-          "uiTechnology": "SAP Fiori (SAPUI5)",
-          "appType": "Transactional"
-        },
-        "newValues": {
-          "uiTechnology": "SAP Fiori elements",
-          "appType": "Transactional"
-        }
-      },
-      {
-        "appId": "F0718",
-        "conflictType": "EXISTING_RECORD_UPDATED",
-        "message": "Existing record for F0718 updated with new attributes from import.",
-        "oldValues": {
-          "uiTechnology": "SAP Fiori (SAPUI5)",
-          "appType": "Transactional"
-        },
-        "newValues": {
-          "uiTechnology": "SAP Fiori elements",
-          "appType": "Transactional"
-        }
-      },
-      {
-        "appId": "F0731",
-        "conflictType": "EXISTING_RECORD_UPDATED",
-        "message": "Existing record for F0731 updated with new attributes from import.",
-        "oldValues": {
-          "uiTechnology": "Web Dynpro",
-          "appType": "Web Dynpro"
-        },
-        "newValues": {
-          "uiTechnology": "SAP Fiori elements",
-          "appType": "Transactional"
-        }
-      }
-    ],
-    "errors": [],
-    "provenance": "OFFICIAL_FAL_EXPORT",
-    "sourceVersion": "S4HANA_2023_FPS02_OFFICIAL",
-    "timestamp": "2026-11-10T12:42:00.898Z"
-  }
+  "lastSuccessfulImport": "2026-11-17T17:39:08.058Z",
+  "sourceVersion": "MIXED_RELEASE_SNAPSHOT",
+  "targetRelease": null,
+  "liveSourceStatus": "CACHED_OFFICIAL",
+  "importStatus": "SEED_SNAPSHOT",
+  "isCompleteGlobalLibrary": false,
+  "seedSnapshotNote": "Tracked read-only seed restored from commit 48ef8ba (2026-11-25) and pruned to 409 records. Records were fetched from the public SAP Fiori Apps Reference Library by officialFioriCatalogueAdapter, which stamped them OFFICIAL_CATALOGUE_LIVE at retrieval time; at runtime they are served as OFFICIAL_CATALOGUE_CACHED. Provenance is self-declared by FioriX and has not been bulk re-verified against SAP (spot check: F0718/FB50 confirmed via public SAP knowledge base on 2026-12-01). Removed from the 437-record commit: 7 FioriX-synthesized SAP GUI placeholders (including test input ABCXYZ99) and 21 copies of the in-code curated reference list, neither of which came from SAP. This is a PARTIAL snapshot (mostly S/4HANA Cloud Private Edition 2025 records), NOT the complete SAP Fiori Apps Reference Library; completeness must remain INCOMPLETE and it can never justify BUILD_NEW.",
+  "recordsByProductVersion": {
+    "SAP S/4HANA Cloud Private Edition 2025": 369,
+    "SAP S/4HANA Cloud Public Edition 2608": 21,
+    "SAP S/4HANA 2022": 6,
+    "SAP S/4HANA 1909": 2,
+    "SAP S/4HANA 1610": 2,
+    "SAP S/4HANA 1709": 2,
+    "SAP S/4HANA 2020": 2,
+    "SAP enhancement package 7 for SAP ERP 6.0| SAP enhancement package 8 for SAP ERP 6.0": 2,
+    "SAP enhancement package 8 for SAP ERP 6.0| SAP Fiori principal apps 1.0 for SAP ERP": 1,
+    "SAP S/4HANA, on-premise edition 1511": 1,
+    "SAP S/4HANA 2021": 1
+  },
+  "provenanceVerification": "SELF_DECLARED_AT_RETRIEVAL",
+  "recordsMissingRetrievalTimestamp": [
+    "F1814",
+    "F2217",
+    "FB03"
+  ]
 }

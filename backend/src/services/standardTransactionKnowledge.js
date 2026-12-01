@@ -398,7 +398,7 @@ export function synthesizeWebGuiApp(rawTcode) {
     sapui5Component: undefined,
     leadingTransactionCodes: [clean],
     documentationUrl: `https://fioriappslibrary.hana.ondemand.com/sap/fix/externalViewer/#/detail/Apps('${clean}')/`,
-    provenance: 'OFFICIAL_CATALOGUE_CACHED',
+    provenance: 'SYNTHESIZED_PLACEHOLDER',
     isSynthesizedWebGui: true
   };
 }

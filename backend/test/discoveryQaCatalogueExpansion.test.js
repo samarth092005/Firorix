@@ -168,11 +168,18 @@ describe('DISC-QA + CAT-03: Quality Assurance, FAL Expansion & 10 Matching Scena
       });
 
       assert.strictEqual(match.rankedCandidates.length, 0);
+      // The local catalogue is a partial snapshot of the official library, so a
+      // zero-candidate result must stay non-conclusive (NO_MATCH_PENDING /
+      // SEARCH_INCOMPLETE) and must never become a BUILD_NEW decision.
       assert.ok(
         match.matchClassification === MATCH_CLASSIFICATIONS.NO_MATCH ||
+        match.matchClassification === MATCH_CLASSIFICATIONS.NO_MATCH_PENDING ||
         match.recommendationReadiness === RECOMMENDATION_READINESS.NO_SUITABLE_STANDARD_CANDIDATE ||
         match.recommendationReadiness === RECOMMENDATION_READINESS.INSUFFICIENT_EVIDENCE
       );
+      if (match.matchClassification !== MATCH_CLASSIFICATIONS.NO_MATCH) {
+        assert.notStrictEqual(match.decision, 'BUILD_NEW');
+      }
     });
 
     // 5. Business requirement functional mismatch (caps to WEAK_CANDIDATE)

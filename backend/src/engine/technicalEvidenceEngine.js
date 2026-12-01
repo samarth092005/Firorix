@@ -29,6 +29,9 @@ export const PROVENANCE_CATEGORIES = {
 export const CANONICAL_PROVENANCE = Object.freeze({
   LIVE_VERIFIED: 'LIVE_VERIFIED',
   SOURCE_VERIFIED: 'SOURCE_VERIFIED',
+  // Hand-maintained FioriX reference knowledge (in-code JSON). Useful, but
+  // not retrieved from SAP or an authoritative external source.
+  CURATED: 'CURATED',
   USER_PROVIDED: 'USER_PROVIDED',
   INFERRED: 'INFERRED',
   FIXTURE: 'FIXTURE',
@@ -40,8 +43,14 @@ export function normalizeProvenance(raw = '') {
   if (val === 'LIVE_VERIFIED' || val === 'LIVE_SAP' || val === 'LIVE_SAP_VERIFIED' || val === 'VERIFIED_SAP' || val === 'OFFICIAL_CATALOGUE_LIVE') {
     return CANONICAL_PROVENANCE.LIVE_VERIFIED;
   }
-  if (val === 'SOURCE_VERIFIED' || val === 'OFFICIAL_FAL_EXPORT' || val === 'OFFICIAL_CATALOGUE_CACHED' || val === 'CACHED_CATALOGUE' || val === 'STANDARD_TRANSACTION_CATALOG') {
+  if (val === 'SOURCE_VERIFIED' || val === 'OFFICIAL_FAL_EXPORT' || val === 'OFFICIAL_CATALOGUE_CACHED' || val === 'CACHED_CATALOGUE') {
     return CANONICAL_PROVENANCE.SOURCE_VERIFIED;
+  }
+  if (val === 'CURATED_REFERENCE' || val === 'STANDARD_TRANSACTION_CATALOG' || val === 'CURATED') {
+    return CANONICAL_PROVENANCE.CURATED;
+  }
+  if (val === 'SYNTHESIZED_PLACEHOLDER') {
+    return CANONICAL_PROVENANCE.INFERRED;
   }
   if (val === 'USER_PROVIDED' || val === 'CUSTOMER_PROVIDED') {
     return CANONICAL_PROVENANCE.USER_PROVIDED;
