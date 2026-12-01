@@ -1,0 +1,6 @@
+InvoiceNumber,VendorId,VendorName,InvoiceDate,Amount,Currency,CostCenter,Status
+INV-2026-0001,V1000,Nordwind Office Supplies GmbH,2026-10-02,1250.00,EUR,,DRAFT
+INV-2026-0002,V1001,Alpine Logistics AG,2026-10-05,18400.00,EUR,CC4100,SUBMITTED
+INV-2026-0003,V1002,Bayside Facility Services Ltd,2026-10-07,980.50,EUR,,APPROVED
+INV-2026-0004,V1003,Kestrel IT Consulting,2026-10-11,12500.00,EUR,CC2200,SUBMITTED
+INV-2026-0005,V1000,Nordwind Office Supplies GmbH,2026-10-14,310.20,EUR,,REJECTED

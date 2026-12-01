@@ -12,11 +12,22 @@
  *   PATCH /api/v1/generation/projects/:projectId/evidence/:evidenceId
  *         JSON { category?, description?, reviewStatus?, reason? }
  *   GET   /api/v1/generation/projects/:projectId/workspace/coverage
+ *
+ * Evidence intelligence (Sprint 6)
+ *   GET   …/evidence-intelligence                 findings, conflicts, screen map, correlations
+ *   GET   …/evidence/consent                      external-processing consent record
+ *   POST  …/evidence/consent                      { decision: GRANT|REVOKE, providers, scopes, statement, grantedOnBehalfOf }
+ *   POST  …/evidence/process-all                  process every active evidence item
+ *   POST  …/evidence/:evidenceId/process          process one item
+ *   PATCH …/evidence/:evidenceId/findings/:fid    { decision: ACCEPT|REJECT|CORRECT|RESET, correctedValue?, reason? }
+ *   POST  …/evidence/:evidenceId/findings/:fid/promote   create a DRAFT requirement from a finding
  */
 
 import { PERMISSIONS } from '../../services/authService.js';
 import { readJsonBody } from '../../api/index.js';
 import { defaultEvidenceService } from '../evidence/evidenceService.js';
+import { EvidenceIntelligenceService } from '../evidence/evidenceIntelligenceService.js';
+import { defaultRequirementsService } from '../requirements/requirementsService.js';
 
 const STATUS_BY_CODE = Object.freeze({
   NOT_FOUND: 404,
@@ -30,7 +41,8 @@ const STATUS_BY_CODE = Object.freeze({
   EVIDENCE_WITHDRAWN: 409,
   PROJECT_ARCHIVED: 409,
   EVIDENCE_INTEGRITY_ERROR: 500,
-  EVIDENCE_CONTENT_MISSING: 500
+  EVIDENCE_CONTENT_MISSING: 500,
+  PROVIDER_FAILED: 502
 });
 
 function sendJson(res, statusCode, data) {
@@ -106,15 +118,68 @@ export async function handleEvidenceRoutes(req, res, url, context = {}) {
   const currentUser = context.currentUser || null;
   const requirePermission = context.requirePermission || (() => true);
 
+  const P = '^\\/api\\/v1\\/generation\\/projects\\/([^/]+)';
+  const intelMatch = pathname.match(new RegExp(`${P}\\/evidence-intelligence$`));
+  const consentMatch = pathname.match(new RegExp(`${P}\\/evidence\\/consent$`));
+  const processAllMatch = pathname.match(new RegExp(`${P}\\/evidence\\/process-all$`));
+  const processMatch = pathname.match(new RegExp(`${P}\\/evidence\\/([^/]+)\\/process$`));
+  const findingMatch = pathname.match(new RegExp(`${P}\\/evidence\\/([^/]+)\\/findings\\/([^/]+)$`));
+  const promoteMatch = pathname.match(new RegExp(`${P}\\/evidence\\/([^/]+)\\/findings\\/([^/]+)\\/promote$`));
+  const intelligenceRoute = intelMatch || consentMatch || processAllMatch || processMatch || findingMatch || promoteMatch;
+
   const listMatch = pathname.match(/^\/api\/v1\/generation\/projects\/([^/]+)\/evidence$/);
   const itemMatch = pathname.match(/^\/api\/v1\/generation\/projects\/([^/]+)\/evidence\/([^/]+)$/);
   const contentMatch = pathname.match(/^\/api\/v1\/generation\/projects\/([^/]+)\/evidence\/([^/]+)\/content$/);
   const coverageMatch = pathname.match(/^\/api\/v1\/generation\/projects\/([^/]+)\/workspace\/coverage$/);
 
-  if (!listMatch && !itemMatch && !contentMatch && !coverageMatch) return false;
+  if (!intelligenceRoute && !listMatch && !itemMatch && !contentMatch && !coverageMatch) return false;
   if (!requirePermission(PERMISSIONS.GENERATION_MANAGE)) return true;
 
   try {
+    if (intelligenceRoute) {
+      const intelligence = context.evidenceIntelligenceService || new EvidenceIntelligenceService({ evidenceService });
+      const requirementsService = context.requirementsService || defaultRequirementsService;
+      const pid = decodeURIComponent(intelligenceRoute[1]);
+      if (intelMatch && req.method === 'GET') {
+        sendJson(res, 200, await intelligence.getIntelligence(pid, currentUser));
+        return true;
+      }
+      if (consentMatch && req.method === 'GET') {
+        sendJson(res, 200, { success: true, consent: await intelligence.getConsent(pid, currentUser), providers: intelligence.providerStatus() });
+        return true;
+      }
+      if (consentMatch && req.method === 'POST') {
+        const body = await readJsonBody(req);
+        sendJson(res, 200, { success: true, consent: await intelligence.setConsent(pid, body, currentUser) });
+        return true;
+      }
+      if (processAllMatch && req.method === 'POST') {
+        sendJson(res, 200, await intelligence.processAll(pid, currentUser));
+        return true;
+      }
+      if (processMatch && req.method === 'POST') {
+        const evidence = await intelligence.processEvidence(pid, decodeURIComponent(processMatch[2]), currentUser);
+        sendJson(res, 200, { success: true, evidence });
+        return true;
+      }
+      if (promoteMatch && req.method === 'POST') {
+        const body = await readJsonBody(req);
+        const requirement = await intelligence.promoteFindingToRequirement(
+          pid, decodeURIComponent(promoteMatch[2]), decodeURIComponent(promoteMatch[3]), requirementsService, currentUser, body || {}
+        );
+        sendJson(res, 201, { success: true, requirement });
+        return true;
+      }
+      if (findingMatch && req.method === 'PATCH') {
+        const body = await readJsonBody(req);
+        const finding = await intelligence.reviewFinding(pid, decodeURIComponent(findingMatch[2]), decodeURIComponent(findingMatch[3]), body, currentUser);
+        sendJson(res, 200, { success: true, finding });
+        return true;
+      }
+      sendJson(res, 405, { success: false, statusCode: 'METHOD_NOT_ALLOWED', errorMessage: `${req.method} is not supported on ${pathname}.` });
+      return true;
+    }
+
     if (listMatch && req.method === 'POST') {
       const projectId = decodeURIComponent(listMatch[1]);
       const buffer = await readRawBody(req, evidenceService.limits.maxFileBytes);
