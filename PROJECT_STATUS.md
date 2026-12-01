@@ -26,7 +26,7 @@ Foundry), `LIVE_SAP` (checked against an authorised SAP system).
 | `f22c55c` | Catalogue: read-only seed (409 SAP-retrieved records) + runtime overlay, honest provenance, COMPLETE requires a full-library assertion | LOCAL, GITHUB |
 | `a60fdf1` | Test infrastructure: `FIORIFY_DATA_DIR` isolation, lanes runner, npm scripts, root lockfile | LOCAL, GITHUB |
 | `f4cd4c9` | GOV-003: administrators can no longer implicitly self-approve | LOCAL, GITHUB |
-| *(this commit)* | Status records; root runtime dependencies for Cloud Foundry (`@sap/cds`, `sql.js`); demo-password redaction in an old report | LOCAL |
+| `b08c7b9` | Status records; root runtime dependencies for Cloud Foundry (`@sap/cds`, `sql.js`); demo-password redaction in an old report | LOCAL, GITHUB |
 
 ## Sprint R — Baseline remediation: **PASS**
 
