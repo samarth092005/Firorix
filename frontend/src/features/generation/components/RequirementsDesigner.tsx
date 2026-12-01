@@ -35,7 +35,7 @@ import {
   RequirementsUiPreferences
 } from '../types';
 import { defaultFrontendGenerationProjectService } from '../services/generationProjectService';
-import { CATEGORY_LABELS, PRIORITY_BADGES, STATUS_CONFIG } from './requirementConstants';
+import { CATEGORY_LABELS, PRIORITY_BADGES, STATUS_CONFIG, EVIDENCE_BADGES } from './requirementConstants';
 
 interface RequirementsDesignerProps {
   project: GenerationProject;
@@ -800,11 +800,28 @@ export const RequirementsDesigner: React.FC<RequirementsDesignerProps> = ({
               <div style={{ width: '40px', height: '40px', borderRadius: '10px', backgroundColor: '#EFF6FF', color: '#0066FF', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                 <FileText size={20} />
               </div>
-              {(functionalApproved || summary?.allConfirmedOrResolved) && (
+              {(project.requirementsSpec as any)?.approval?.approved || summary?.isSpecApproved ? (
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '12px', fontWeight: 600, color: '#16A34A', backgroundColor: '#F0FDF4', padding: '3px 9px', borderRadius: '999px', border: '1px solid #BBF7D0' }}>
-                  <CheckCircle2 size={13} /> Approved
+                  <CheckCircle2 size={13} /> Approved (Server)
                 </span>
-              )}
+              ) : summary?.isGateSatisfied ? (
+                <button
+                  type="button"
+                  onClick={async (e) => {
+                    e.stopPropagation();
+                    try {
+                      const res = await defaultFrontendGenerationProjectService.approveRequirementsSpec(project.projectId);
+                      onProjectUpdated({ ...project, requirementsSpec: res.requirementsSpec });
+                      setActionSuccess('Requirements Specification approved and persisted on server.');
+                    } catch (err: any) {
+                      setError(err?.message || 'Failed to approve requirements specification.');
+                    }
+                  }}
+                  style={{ fontSize: '11px', fontWeight: 700, padding: '4px 10px', borderRadius: '999px', border: '1px solid #16A34A', backgroundColor: '#16A34A', color: '#FFFFFF', cursor: 'pointer' }}
+                >
+                  Approve Specification
+                </button>
+              ) : null}
             </div>
             <div>
               <h3 style={{ margin: '0 0 6px', fontSize: '16px', fontWeight: 700, color: '#0F172A' }}>
@@ -1180,6 +1197,20 @@ export const RequirementsDesigner: React.FC<RequirementsDesignerProps> = ({
                       >
                         {CATEGORY_LABELS[req.category] || req.category}
                       </span>
+                      {req.evidenceClassification && EVIDENCE_BADGES[req.evidenceClassification] && (
+                        <span
+                          style={{
+                            fontSize: '10px',
+                            padding: '2px 6px',
+                            borderRadius: '4px',
+                            fontWeight: 600,
+                            background: EVIDENCE_BADGES[req.evidenceClassification].bg,
+                            color: EVIDENCE_BADGES[req.evidenceClassification].text
+                          }}
+                        >
+                          {EVIDENCE_BADGES[req.evidenceClassification].label}
+                        </span>
+                      )}
                       {req.relatedGapReference && (
                         <span
                           style={{
@@ -1406,6 +1437,38 @@ export const RequirementsDesigner: React.FC<RequirementsDesignerProps> = ({
                   {selectedRequirement.deferralOrRejectionReason}
                 </div>
               )}
+
+              {/* Evidence, Provenance, Assumptions & Open Questions (Sprint 2) */}
+              <div style={{ padding: '12px', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '6px', fontSize: '12px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'center' }}>
+                  <span>
+                    <strong>Evidence:</strong>{' '}
+                    {selectedRequirement.evidenceClassification || 'INFERRED'}
+                  </span>
+                  <span>
+                    <strong>Confidence:</strong>{' '}
+                    {selectedRequirement.confidence || 'MEDIUM'}
+                  </span>
+                  {selectedRequirement.humanEdited && (
+                    <span style={{ color: '#6b21a8', fontWeight: 600 }}>Human-Edited (Protected)</span>
+                  )}
+                </div>
+                {selectedRequirement.assumptions && selectedRequirement.assumptions.length > 0 && (
+                  <div style={{ color: '#92400e' }}>
+                    <strong>Assumptions:</strong> {selectedRequirement.assumptions.join(' | ')}
+                  </div>
+                )}
+                {selectedRequirement.openQuestions && selectedRequirement.openQuestions.length > 0 && (
+                  <div style={{ color: '#1d4ed8' }}>
+                    <strong>Open Questions:</strong> {selectedRequirement.openQuestions.join(' | ')}
+                  </div>
+                )}
+                {selectedRequirement.relatedEvidenceReferences && selectedRequirement.relatedEvidenceReferences.length > 0 && (
+                  <div style={{ color: '#475569' }}>
+                    <strong>Sources:</strong> {selectedRequirement.relatedEvidenceReferences.join(', ')}
+                  </div>
+                )}
+              </div>
 
               {/* Save Button */}
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>

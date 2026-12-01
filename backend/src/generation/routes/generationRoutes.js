@@ -134,6 +134,35 @@ export async function handleGenerationRoutes(req, res, url, context = {}) {
     return true;
   }
 
+  // 3A. POST /api/v1/generation/projects/:projectId/requirements/analyze (Sprint 2 Requirements Intelligence)
+  const analyzeReqMatch = pathname.match(/^\/api\/v1\/generation\/projects\/([^/]+)\/requirements\/analyze$/);
+  if (req.method === 'POST' && analyzeReqMatch) {
+    if (!requirePermission(PERMISSIONS.GENERATION_MANAGE)) return true;
+    const projectId = decodeURIComponent(analyzeReqMatch[1]);
+    try {
+      const payload = await readJsonBody(req);
+      const result = await requirementsService.generateFromIntelligence(projectId, payload, currentUser);
+      sendJson(res, 200, result);
+    } catch (err) {
+      sendError(res, err);
+    }
+    return true;
+  }
+
+  // 3B. POST /api/v1/generation/projects/:projectId/requirements/approve-spec (Server-side Spec Approval)
+  const approveSpecMatch = pathname.match(/^\/api\/v1\/generation\/projects\/([^/]+)\/requirements\/approve-spec$/);
+  if (req.method === 'POST' && approveSpecMatch) {
+    if (!requirePermission(PERMISSIONS.GENERATION_MANAGE)) return true;
+    const projectId = decodeURIComponent(approveSpecMatch[1]);
+    try {
+      const result = await requirementsService.approveRequirementsSpec(projectId, currentUser);
+      sendJson(res, 200, result);
+    } catch (err) {
+      sendError(res, err);
+    }
+    return true;
+  }
+
   // 3. POST /api/v1/generation/projects/:projectId/requirements/import (or /import-assessment)
   const importMatch = pathname.match(/^\/api\/v1\/generation\/projects\/([^/]+)\/requirements\/(import|import-assessment)$/);
   if (req.method === 'POST' && importMatch) {

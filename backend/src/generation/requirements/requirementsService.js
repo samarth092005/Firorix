@@ -1,8 +1,9 @@
 /**
- * Fiorify — Generation Studio Requirements Service (GEN-03)
+ * Fiorify — Generation Studio Requirements Service (GEN-03 + Sprint 2)
  *
- * Implements requirement management, Discovery assessment import,
- * validation gate checks, and state transitions for Generation Projects.
+ * Implements requirement management, Discovery/Intelligence import,
+ * safe non-destructive regeneration, duplicate/contradiction detection,
+ * server-side spec approval, and validation gate checks.
  */
 
 import {
@@ -10,9 +11,13 @@ import {
   REQUIREMENT_PRIORITIES,
   REQUIREMENT_STATUSES,
   REQUIREMENT_SOURCE_TYPES,
+  EVIDENCE_CLASSIFICATIONS,
+  isConfirmedOrApproved,
   createRequirementRecord,
   validateRequirementConfirmation
 } from './requirementsContract.js';
+import { defaultRequirementsIntelligenceEngine } from './requirementsIntelligenceEngine.js';
+import { defaultTransactionIntelligenceEngine } from '../../services/transactionIntelligenceEngine.js';
 import { defaultGenerationProjectStore } from '../projects/generationProjectStore.js';
 import { defaultAssessmentStore } from '../../services/assessmentStore.js';
 import { LIFECYCLE_STATUSES } from '../contracts/generationProjectContract.js';
@@ -21,11 +26,10 @@ export class RequirementsService {
   constructor(options = {}) {
     this.projectStore = options.projectStore || defaultGenerationProjectStore;
     this.assessmentStore = options.assessmentStore || defaultAssessmentStore;
+    this.intelligenceEngine = options.intelligenceEngine || defaultRequirementsIntelligenceEngine;
+    this.txIntelligenceEngine = options.txIntelligenceEngine || defaultTransactionIntelligenceEngine;
   }
 
-  /**
-   * Retrieves all requirements for a project.
-   */
   async listRequirements(projectId, userContext = null) {
     const project = await this.projectStore.getProject(projectId, userContext);
     if (!project) {
@@ -35,20 +39,24 @@ export class RequirementsService {
     }
 
     const items = project.requirementsSpec?.items || [];
-    const summary = this.computeRequirementsSummary(items);
+    const conflicts = project.requirementsSpec?.conflicts || [];
+    const summary = this.computeRequirementsSummary(items, conflicts);
 
     return {
       success: true,
       projectId,
-      totalCount: items.length,
+      totalCount: items.filter((r) => !r.isSuperseded).length,
       summary,
-      requirements: items
+      requirements: items,
+      businessProcessUnderstanding: project.requirementsSpec?.businessProcessUnderstanding || null,
+      dataRequirements: project.requirementsSpec?.dataRequirements || null,
+      clarificationQuestions: project.requirementsSpec?.clarificationQuestions || [],
+      conflicts,
+      duplicates: project.requirementsSpec?.duplicates || [],
+      approval: project.requirementsSpec?.approval || null
     };
   }
 
-  /**
-   * Retrieves a single requirement by ID.
-   */
   async getRequirement(projectId, requirementId, userContext = null) {
     const project = await this.projectStore.getProject(projectId, userContext);
     if (!project) {
@@ -68,9 +76,6 @@ export class RequirementsService {
     return req;
   }
 
-  /**
-   * Creates and adds a new manual requirement to the project.
-   */
   async createRequirement(projectId, payload = {}, userContext = null) {
     const project = await this.projectStore.getProject(projectId, userContext);
     if (!project) {
@@ -79,24 +84,37 @@ export class RequirementsService {
       throw err;
     }
 
-    const newReq = createRequirementRecord({
-      ...payload,
-      projectId
-    }, userContext);
+    const newReq = createRequirementRecord(
+      {
+        evidenceClassification: EVIDENCE_CLASSIFICATIONS.CUSTOMER_PROVIDED,
+        sourceType: REQUIREMENT_SOURCE_TYPES.MANUAL_INPUT,
+        sourceTransaction: project.sourceTransactionCode || null,
+        ...payload,
+        projectId,
+        humanEdited: payload.humanEdited !== undefined ? Boolean(payload.humanEdited) : true
+      },
+      userContext
+    );
 
     const currentSpec = project.requirementsSpec || { specVersion: 1, items: [], status: 'EMPTY' };
     const items = [...(currentSpec.items || []), newReq];
+    const sourceIntel = project.assessmentContext?.sourceIntelligence || null;
+    const { duplicates, conflicts } = this.intelligenceEngine.detectDuplicatesAndContradictions(items, sourceIntel);
+    const summary = this.computeRequirementsSummary(items, conflicts);
 
     const nextSpec = {
       ...currentSpec,
       specVersion: (currentSpec.specVersion || 1) + 1,
       items,
+      duplicates,
+      conflicts,
+      summary,
+      approval: null, // Any new requirement invalidates prior frozen spec approval
       status: items.length > 0 ? 'DRAFT_IN_PROGRESS' : 'EMPTY'
     };
 
-    // If project was DRAFT, advance to REQUIREMENTS_IN_PROGRESS
     const patch = { requirementsSpec: nextSpec };
-    if (project.lifecycleStatus === LIFECYCLE_STATUSES.DRAFT) {
+    if (project.lifecycleStatus === LIFECYCLE_STATUSES.DRAFT || project.lifecycleStatus === LIFECYCLE_STATUSES.REQUIREMENTS_CONFIRMED) {
       patch.lifecycleStatus = LIFECYCLE_STATUSES.REQUIREMENTS_IN_PROGRESS;
       patch.currentPhase = 'PHASE_2_REQUIREMENTS';
     }
@@ -105,9 +123,6 @@ export class RequirementsService {
     return newReq;
   }
 
-  /**
-   * Updates an existing requirement.
-   */
   async updateRequirement(projectId, requirementId, patch = {}, userContext = null) {
     const project = await this.projectStore.getProject(projectId, userContext);
     if (!project) {
@@ -128,31 +143,59 @@ export class RequirementsService {
 
     const existing = items[index];
     const now = new Date().toISOString();
+    const actorName = userContext?.name || userContext?.username || 'Lead SAP Architect';
+
+    const historyEntry = {
+      version: existing.version || 1,
+      title: existing.title,
+      description: existing.description,
+      status: existing.status,
+      updatedAt: existing.updatedAt || now,
+      updatedBy: actorName
+    };
+
+    const nextStatus = patch.status
+      ? (REQUIREMENT_STATUSES[patch.status] || existing.status)
+      : (isConfirmedOrApproved(existing.status) ? REQUIREMENT_STATUSES.HUMAN_EDITED : REQUIREMENT_STATUSES.HUMAN_EDITED);
 
     const updated = {
       ...existing,
       ...patch,
-      requirementId: existing.requirementId, // Immutable
-      projectId: existing.projectId,         // Immutable
+      requirementId: existing.requirementId,
+      projectId: existing.projectId,
+      humanEdited: true,
+      status: nextStatus,
+      confirmationStatus: nextStatus === REQUIREMENT_STATUSES.CONFIRMED
+        ? 'CONFIRMED'
+        : nextStatus === REQUIREMENT_STATUSES.APPROVED
+          ? 'APPROVED'
+          : 'UNCONFIRMED',
       updatedAt: now,
-      version: (existing.version || 1) + 1
+      version: (existing.version || 1) + 1,
+      versionHistory: [...(existing.versionHistory || []), historyEntry]
     };
 
     items[index] = updated;
 
+    const sourceIntel = project.assessmentContext?.sourceIntelligence || null;
+    const { duplicates, conflicts } = this.intelligenceEngine.detectDuplicatesAndContradictions(items, sourceIntel);
+    const summary = this.computeRequirementsSummary(items, conflicts);
+
     const nextSpec = {
       ...currentSpec,
       specVersion: (currentSpec.specVersion || 1) + 1,
-      items
+      items,
+      duplicates,
+      conflicts,
+      summary,
+      approval: null,
+      status: summary.isGateSatisfied ? 'CONFIRMED' : 'DRAFT_IN_PROGRESS'
     };
 
     await this.projectStore.updateProject(projectId, { requirementsSpec: nextSpec }, userContext);
     return updated;
   }
 
-  /**
-   * Deletes a requirement safely.
-   */
   async deleteRequirement(projectId, requirementId, userContext = null) {
     const project = await this.projectStore.getProject(projectId, userContext);
     if (!project) {
@@ -162,7 +205,7 @@ export class RequirementsService {
     }
 
     const currentSpec = project.requirementsSpec || { specVersion: 1, items: [] };
-    const items = currentSpec.items || [];
+    const items = [...(currentSpec.items || [])];
     const index = items.findIndex((r) => r.requirementId === requirementId);
 
     if (index === -1) {
@@ -171,13 +214,20 @@ export class RequirementsService {
       throw err;
     }
 
-    const removed = items.splice(index, 1)[0];
+    items.splice(index, 1);
+
+    const sourceIntel = project.assessmentContext?.sourceIntelligence || null;
+    const { duplicates, conflicts } = this.intelligenceEngine.detectDuplicatesAndContradictions(items, sourceIntel);
+    const summary = this.computeRequirementsSummary(items, conflicts);
 
     const nextSpec = {
       ...currentSpec,
       specVersion: (currentSpec.specVersion || 1) + 1,
       items,
-      status: items.length > 0 ? currentSpec.status : 'EMPTY'
+      duplicates,
+      conflicts,
+      summary,
+      status: items.length > 0 ? (summary.isGateSatisfied ? 'CONFIRMED' : 'DRAFT_IN_PROGRESS') : 'EMPTY'
     };
 
     await this.projectStore.updateProject(projectId, { requirementsSpec: nextSpec }, userContext);
@@ -189,10 +239,146 @@ export class RequirementsService {
   }
 
   /**
-   * Imports functional requirements and confirmed gaps from a Discovery assessment.
-   * Server-authoritative: loads directly from AssessmentStore without trusting client.
-   * Deterministic deduplication: avoids duplicate requirements on repeated imports.
+   * Non-destructive merge for AI/intelligence regeneration:
+   * - Preserves stable requirementIds
+   * - Preserves all humanEdited, CONFIRMED, APPROVED, DEFERRED, REJECTED items
+   * - Marks superseded unedited AI/DRAFT items with isSuperseded=true instead of silently deleting
    */
+  safeMergeRegeneratedRequirements(existingItems = [], incomingItems = [], sourceIntelligence = null) {
+    const now = new Date().toISOString();
+    const preserved = [];
+    const uneditedDrafts = [];
+
+    for (const item of existingItems) {
+      if (item.isSuperseded) {
+        preserved.push(item);
+        continue;
+      }
+      const isProtected =
+        Boolean(item.humanEdited) ||
+        item.sourceType === REQUIREMENT_SOURCE_TYPES.MANUAL_INPUT ||
+        item.sourceType === REQUIREMENT_SOURCE_TYPES.FIT_GAP_FINDING ||
+        item.status === REQUIREMENT_STATUSES.HUMAN_EDITED ||
+        item.status === REQUIREMENT_STATUSES.CONFIRMED ||
+        item.status === REQUIREMENT_STATUSES.APPROVED ||
+        item.status === REQUIREMENT_STATUSES.DEFERRED ||
+        item.status === REQUIREMENT_STATUSES.REJECTED;
+
+      if (isProtected) {
+        preserved.push(item);
+      } else {
+        uneditedDrafts.push(item);
+      }
+    }
+
+    const protectedTitles = new Set(preserved.map((r) => String(r.title || '').toLowerCase().trim()));
+    const protectedIds = new Set(preserved.map((r) => r.requirementId));
+    const mergedIncoming = [];
+
+    for (const inc of incomingItems) {
+      const normTitle = String(inc.title || '').toLowerCase().trim();
+      if (protectedIds.has(inc.requirementId) || protectedTitles.has(normTitle)) {
+        continue;
+      }
+      mergedIncoming.push(inc);
+      protectedIds.add(inc.requirementId);
+      protectedTitles.add(normTitle);
+    }
+
+    // Mark replaced unedited AI drafts as superseded rather than silently deleting
+    const supersededDrafts = uneditedDrafts.map((d) => ({
+      ...d,
+      isSuperseded: true,
+      supersededBy: mergedIncoming[0]?.requirementId || 'AI_REGENERATION',
+      supersededAt: now
+    }));
+
+    const finalItems = [...preserved, ...mergedIncoming, ...supersededDrafts];
+    const { duplicates, conflicts } = this.intelligenceEngine.detectDuplicatesAndContradictions(finalItems, sourceIntelligence);
+
+    return { items: finalItems, duplicates, conflicts };
+  }
+
+  /**
+   * Generates or refreshes Requirements Intelligence on an existing project safely.
+   */
+  async generateFromIntelligence(projectId, options = {}, userContext = null) {
+    const project = await this.projectStore.getProject(projectId, userContext);
+    if (!project) {
+      const err = new Error(`Project "${projectId}" was not found.`);
+      err.code = 'NOT_FOUND';
+      throw err;
+    }
+
+    const existingIntel = project.assessmentContext?.sourceIntelligence || null;
+    const sourceIntelligence = options.sourceIntelligence || this.txIntelligenceEngine.buildIntelligenceSpec({
+      tcode: project.sourceTransactionCode || 'ZCUSTOM',
+      discoveryResult: {
+        tcode: project.sourceTransactionCode,
+        exists: existingIntel ? existingIntel.isVerifiedSource : null,
+        programName: project.assessmentContext?.programName,
+        packageName: project.assessmentContext?.packageName,
+        description: project.description
+      },
+      customIntake: options.customIntake || null
+    });
+
+    const intelBundle = this.intelligenceEngine.generate({
+      projectId,
+      sourceIntelligence,
+      customerContext: {
+        tcode: project.sourceTransactionCode,
+        description: options.description || project.description,
+        businessProcess: options.businessProcess || project.assessmentContext?.businessDomain,
+        primaryScenario: options.primaryScenario || options.businessContextText,
+        ddicTables: options.ddicTables,
+        abapSource: options.abapSource,
+        documentationText: options.documentationText
+      },
+      userContext
+    });
+
+    const currentSpec = project.requirementsSpec || { specVersion: 1, items: [] };
+    const { items, duplicates, conflicts } = this.safeMergeRegeneratedRequirements(
+      currentSpec.items || [],
+      intelBundle.requirements,
+      sourceIntelligence
+    );
+    const summary = this.computeRequirementsSummary(items, conflicts);
+
+    const nextSpec = {
+      ...currentSpec,
+      specVersion: (currentSpec.specVersion || 1) + 1,
+      items,
+      businessProcessUnderstanding: intelBundle.businessProcessUnderstanding,
+      dataRequirements: intelBundle.dataRequirements,
+      clarificationQuestions: intelBundle.clarificationQuestions,
+      duplicates,
+      conflicts,
+      summary,
+      status: summary.isGateSatisfied ? 'CONFIRMED' : 'DRAFT_IN_PROGRESS'
+    };
+
+    const updated = await this.projectStore.updateProject(
+      projectId,
+      {
+        requirementsSpec: nextSpec,
+        assessmentContext: {
+          ...(project.assessmentContext || {}),
+          sourceIntelligence
+        }
+      },
+      userContext
+    );
+
+    return {
+      success: true,
+      projectId,
+      requirementsSpec: updated.requirementsSpec,
+      summary
+    };
+  }
+
   async importFromAssessment(projectId, targetAssessmentId = null, userContext = null) {
     const project = await this.projectStore.getProject(projectId, userContext);
     if (!project) {
@@ -218,13 +404,10 @@ export class RequirementsService {
     const currentSpec = project.requirementsSpec || { specVersion: 1, items: [], status: 'EMPTY' };
     const existingItems = currentSpec.items || [];
 
-    // Existing signatures for deduplication
     const existingGapRefs = new Set(existingItems.map((r) => r.relatedGapReference).filter(Boolean));
     const existingTitles = new Set(existingItems.map((r) => r.title.toLowerCase().trim()));
-
     const importedRequirements = [];
 
-    // 1. Extract identified functional gaps from assessment
     const gaps = Array.isArray(assessment.identifiedGaps) && assessment.identifiedGaps.length > 0
       ? assessment.identifiedGaps
       : (assessment.recommendation?.outstandingChecks || []);
@@ -237,12 +420,10 @@ export class RequirementsService {
       const gapRef = typeof rawGap === 'object' && rawGap.gapId ? rawGap.gapId : `GAP-${gapIdx}`;
       gapIdx++;
 
-      // Deduplicate check
       if (existingGapRefs.has(gapRef) || existingTitles.has(gapText.toLowerCase())) {
         continue;
       }
 
-      // Infer appropriate category based on keywords
       let category = REQUIREMENT_CATEGORIES.BUSINESS_RULE;
       const lower = gapText.toLowerCase();
       if (lower.includes('create') || lower.includes('entry') || lower.includes('post') || lower.includes('new')) {
@@ -259,66 +440,54 @@ export class RequirementsService {
         category = REQUIREMENT_CATEGORIES.UI_INTERACTION;
       }
 
-      // If functional text is brief or unverified, require clarification
       const isBrief = gapText.length < 25;
       const status = isBrief ? REQUIREMENT_STATUSES.NEEDS_CLARIFICATION : REQUIREMENT_STATUSES.DRAFT;
 
-      const req = createRequirementRecord({
-        projectId,
-        title: gapText.length > 60 ? `${gapText.slice(0, 57)}...` : gapText,
-        description: gapText,
-        requirementType: category === REQUIREMENT_CATEGORIES.AUTHORIZATION ? 'SECURITY' : 'FUNCTIONAL',
-        category,
-        priority: REQUIREMENT_PRIORITIES.MUST_HAVE,
-        status,
-        acceptanceCriteria: [
-          `RAP business object enforces "${gapText}".`,
-          `Custom Fiori elements UI exposes relevant fields and actions for this requirement.`
-        ],
-        sourceType: REQUIREMENT_SOURCE_TYPES.FIT_GAP_FINDING,
-        sourceAssessmentReference: assessment.id,
-        relatedGapReference: gapRef,
-        relatedEvidenceReferences: [
-          assessment.tcode ? `SAP T-Code: ${assessment.tcode}` : null,
-          assessment.targetRelease ? `Target: ${assessment.targetRelease}` : null
-        ].filter(Boolean),
-        cleanCoreImpact: 'TIER_2_CLOUD_DEVELOPMENT',
-        developerNotes: `Imported from Discovery Assessment ${assessment.id}. Identified as critical functional gap.`
-      }, userContext);
+      const req = createRequirementRecord(
+        {
+          projectId,
+          title: gapText.length > 60 ? `${gapText.slice(0, 57)}...` : gapText,
+          description: gapText,
+          requirementType: category === REQUIREMENT_CATEGORIES.AUTHORIZATION ? 'SECURITY' : 'FUNCTIONAL',
+          category,
+          priority: REQUIREMENT_PRIORITIES.MUST_HAVE,
+          status,
+          evidenceClassification: EVIDENCE_CLASSIFICATIONS.INFERRED,
+          sourceTransaction: assessment.tcode || project.sourceTransactionCode || null,
+          acceptanceCriteria: [
+            `Application enforces "${gapText}".`,
+            'Fiori UI exposes relevant fields and actions for this requirement.'
+          ],
+          sourceType: REQUIREMENT_SOURCE_TYPES.FIT_GAP_FINDING,
+          sourceAssessmentReference: assessment.id,
+          relatedGapReference: gapRef,
+          relatedEvidenceReferences: [
+            assessment.tcode ? `SAP T-Code: ${assessment.tcode}` : null,
+            assessment.targetRelease ? `Target: ${assessment.targetRelease}` : null
+          ].filter(Boolean),
+          cleanCoreImpact: 'TIER_2_CLOUD_DEVELOPMENT',
+          developerNotes: `Imported from Discovery Assessment ${assessment.id}. Identified as critical functional gap.`
+        },
+        userContext
+      );
 
       importedRequirements.push(req);
       existingGapRefs.add(gapRef);
       existingTitles.add(req.title.toLowerCase());
     }
 
-    // 2. If no gaps existed, create a primary baseline requirement from the assessment itself
-    if (importedRequirements.length === 0 && existingItems.length === 0) {
-      const primaryReq = createRequirementRecord({
-        projectId,
-        title: `Custom RAP Modernization for ${assessment.tcode || 'Transaction'}`,
-        description: assessment.description || `Build custom Clean Core Tier 2 RAP application to replace classic transaction ${assessment.tcode}.`,
-        requirementType: 'FUNCTIONAL',
-        category: REQUIREMENT_CATEGORIES.BUSINESS_RULE,
-        priority: REQUIREMENT_PRIORITIES.MUST_HAVE,
-        status: REQUIREMENT_STATUSES.DRAFT,
-        acceptanceCriteria: [
-          'Root RAP business entity provides full header management.',
-          'Transactional behavior matches standard business object lifecycle.'
-        ],
-        sourceType: REQUIREMENT_SOURCE_TYPES.DISCOVERY_ASSESSMENT,
-        sourceAssessmentReference: assessment.id,
-        relatedGapReference: 'PRIMARY_GAP',
-        cleanCoreImpact: 'TIER_2_CLOUD_DEVELOPMENT'
-      }, userContext);
-
-      importedRequirements.push(primaryReq);
-    }
-
     const updatedItems = [...existingItems, ...importedRequirements];
+    const sourceIntel = project.assessmentContext?.sourceIntelligence || null;
+    const { duplicates, conflicts } = this.intelligenceEngine.detectDuplicatesAndContradictions(updatedItems, sourceIntel);
+    const summary = this.computeRequirementsSummary(updatedItems, conflicts);
+
     const nextSpec = {
       ...currentSpec,
       specVersion: (currentSpec.specVersion || 1) + 1,
       items: updatedItems,
+      duplicates,
+      conflicts,
+      summary,
       status: updatedItems.length > 0 ? 'DRAFT_IN_PROGRESS' : 'EMPTY'
     };
 
@@ -341,8 +510,8 @@ export class RequirementsService {
   }
 
   /**
-   * Executes the confirmation gate on a requirement.
-   * Actions: CONFIRM, DEFER, REJECT, REQUEST_CLARIFICATION
+   * Executes lifecycle transitions on a requirement:
+   * Actions: SUBMIT_FOR_REVIEW, CONFIRM, APPROVE, DEFER, REJECT, REQUEST_CLARIFICATION
    */
   async confirmRequirement(projectId, requirementId, action = 'CONFIRM', reason = '', userContext = null) {
     const project = await this.projectStore.getProject(projectId, userContext);
@@ -362,17 +531,16 @@ export class RequirementsService {
       throw err;
     }
 
-    const req = items[index];
+    const req = { ...items[index] };
     const now = new Date().toISOString();
     const actorName = userContext?.name || userContext?.username || 'Lead SAP Architect';
-
     const normalizedAction = String(action).toUpperCase().trim();
 
-    if (normalizedAction === 'CONFIRM') {
-      const gateValidation = validateRequirementConfirmation(req, {
-        comment: reason,
-        reason
-      });
+    if (normalizedAction === 'SUBMIT_FOR_REVIEW') {
+      req.status = REQUIREMENT_STATUSES.IN_REVIEW;
+      req.confirmationStatus = 'IN_REVIEW';
+    } else if (normalizedAction === 'CONFIRM' || normalizedAction === 'APPROVE') {
+      const gateValidation = validateRequirementConfirmation(req, { comment: reason, reason });
       if (!gateValidation.isEligible) {
         const err = new Error(`Requirement confirmation blocked: ${gateValidation.issues.join('; ')}`);
         err.code = 'VALIDATION_ERROR';
@@ -380,10 +548,19 @@ export class RequirementsService {
         throw err;
       }
 
-      req.status = REQUIREMENT_STATUSES.CONFIRMED;
-      req.confirmationStatus = 'CONFIRMED';
-      req.confirmedBy = actorName;
-      req.confirmedAt = now;
+      if (normalizedAction === 'APPROVE') {
+        req.status = REQUIREMENT_STATUSES.APPROVED;
+        req.confirmationStatus = 'APPROVED';
+        req.confirmedBy = req.confirmedBy || actorName;
+        req.confirmedAt = req.confirmedAt || now;
+        req.approvedBy = actorName;
+        req.approvedAt = now;
+      } else {
+        req.status = REQUIREMENT_STATUSES.CONFIRMED;
+        req.confirmationStatus = 'CONFIRMED';
+        req.confirmedBy = actorName;
+        req.confirmedAt = now;
+      }
       req.deferralOrRejectionReason = null;
     } else if (normalizedAction === 'DEFER') {
       if (!reason || !reason.trim()) {
@@ -407,10 +584,12 @@ export class RequirementsService {
       req.status = REQUIREMENT_STATUSES.NEEDS_CLARIFICATION;
       req.confirmationStatus = 'UNCONFIRMED';
       if (reason && reason.trim()) {
-        req.developerNotes = req.developerNotes ? `${req.developerNotes}\n[Clarification Needed]: ${reason.trim()}` : `[Clarification Needed]: ${reason.trim()}`;
+        req.developerNotes = req.developerNotes
+          ? `${req.developerNotes}\n[Clarification Needed]: ${reason.trim()}`
+          : `[Clarification Needed]: ${reason.trim()}`;
       }
     } else {
-      const err = new Error(`Invalid confirmation action "${action}". Allowed: CONFIRM, DEFER, REJECT, REQUEST_CLARIFICATION.`);
+      const err = new Error(`Invalid confirmation action "${action}". Allowed: SUBMIT_FOR_REVIEW, CONFIRM, APPROVE, DEFER, REJECT, REQUEST_CLARIFICATION.`);
       err.code = 'VALIDATION_ERROR';
       throw err;
     }
@@ -419,19 +598,21 @@ export class RequirementsService {
     req.version = (req.version || 1) + 1;
     items[index] = req;
 
-    const summary = this.computeRequirementsSummary(items);
+    const sourceIntel = project.assessmentContext?.sourceIntelligence || null;
+    const { duplicates, conflicts } = this.intelligenceEngine.detectDuplicatesAndContradictions(items, sourceIntel);
+    const summary = this.computeRequirementsSummary(items, conflicts);
 
     const nextSpec = {
       ...currentSpec,
       specVersion: (currentSpec.specVersion || 1) + 1,
       items,
+      duplicates,
+      conflicts,
       summary,
-      status: summary.isGateSatisfied ? 'CONFIRMED' : 'DRAFT_IN_PROGRESS'
+      status: summary.isSpecApproved ? 'APPROVED' : (summary.isGateSatisfied ? 'CONFIRMED' : 'DRAFT_IN_PROGRESS')
     };
 
     const patch = { requirementsSpec: nextSpec };
-
-    // Advance project lifecycle if gate is satisfied and currently in DRAFT or REQUIREMENTS_IN_PROGRESS
     if (summary.isGateSatisfied && (project.lifecycleStatus === LIFECYCLE_STATUSES.REQUIREMENTS_IN_PROGRESS || project.lifecycleStatus === LIFECYCLE_STATUSES.DRAFT)) {
       patch.lifecycleStatus = LIFECYCLE_STATUSES.REQUIREMENTS_CONFIRMED;
     }
@@ -446,20 +627,111 @@ export class RequirementsService {
   }
 
   /**
-   * Computes structured summary statistics across requirements.
+   * Server-side specification-level approval:
+   * Transitions CONFIRMED requirements to APPROVED and persists spec approval metadata.
    */
-  computeRequirementsSummary(items = []) {
-    const totalCount = items.length;
+  async approveRequirementsSpec(projectId, userContext = null) {
+    const project = await this.projectStore.getProject(projectId, userContext);
+    if (!project) {
+      const err = new Error(`Project "${projectId}" was not found.`);
+      err.code = 'NOT_FOUND';
+      throw err;
+    }
+
+    const currentSpec = project.requirementsSpec || { specVersion: 1, items: [] };
+    const items = [...(currentSpec.items || [])];
+    const sourceIntel = project.assessmentContext?.sourceIntelligence || null;
+    const { duplicates, conflicts } = this.intelligenceEngine.detectDuplicatesAndContradictions(items, sourceIntel);
+    const summary = this.computeRequirementsSummary(items, conflicts);
+
+    if (!summary.isGateSatisfied) {
+      const err = new Error(
+        `Cannot approve Requirements Specification: confirmed=${summary.confirmedCount + summary.approvedCount}, ` +
+        `mustHaveOutstanding=${summary.mustHaveOutstandingCount}, needsClarification=${summary.needsClarificationCount}, ` +
+        `criticalConflicts=${summary.unresolvedCriticalConflicts}.`
+      );
+      err.code = 'VALIDATION_ERROR';
+      throw err;
+    }
+
+    const now = new Date().toISOString();
+    const actorName = userContext?.name || userContext?.username || 'Lead SAP Architect';
+
+    const approvedItems = items.map((r) => {
+      if (!r.isSuperseded && r.status === REQUIREMENT_STATUSES.CONFIRMED) {
+        return {
+          ...r,
+          status: REQUIREMENT_STATUSES.APPROVED,
+          confirmationStatus: 'APPROVED',
+          approvedBy: actorName,
+          approvedAt: now,
+          updatedAt: now
+        };
+      }
+      return r;
+    });
+
+    const nextSpecVersion = (currentSpec.specVersion || 1) + 1;
+    const nextSummary = this.computeRequirementsSummary(approvedItems, conflicts);
+    const approval = {
+      approved: true,
+      approvedBy: actorName,
+      approvedAt: now,
+      specVersion: nextSpecVersion
+    };
+
+    const nextSpec = {
+      ...currentSpec,
+      specVersion: nextSpecVersion,
+      items: approvedItems,
+      duplicates,
+      conflicts,
+      summary: nextSummary,
+      approval,
+      status: 'APPROVED'
+    };
+
+    const patch = {
+      requirementsSpec: nextSpec,
+      lifecycleStatus:
+        project.lifecycleStatus === LIFECYCLE_STATUSES.DRAFT ||
+        project.lifecycleStatus === LIFECYCLE_STATUSES.REQUIREMENTS_IN_PROGRESS
+          ? LIFECYCLE_STATUSES.REQUIREMENTS_CONFIRMED
+          : project.lifecycleStatus
+    };
+
+    const updated = await this.projectStore.updateProject(projectId, patch, userContext);
+
+    return {
+      success: true,
+      approval,
+      summary: nextSummary,
+      requirementsSpec: updated.requirementsSpec
+    };
+  }
+
+  computeRequirementsSummary(items = [], conflicts = []) {
+    const activeItems = (items || []).filter((r) => !r.isSuperseded);
+    const totalCount = activeItems.length;
     let confirmedCount = 0;
+    let approvedCount = 0;
+    let humanEditedCount = 0;
+    let inReviewCount = 0;
     let needsClarificationCount = 0;
     let deferredCount = 0;
     let rejectedCount = 0;
     let draftCount = 0;
     let mustHaveOutstandingCount = 0;
 
-    for (const r of items) {
-      if (r.status === REQUIREMENT_STATUSES.CONFIRMED) {
+    for (const r of activeItems) {
+      if (r.status === REQUIREMENT_STATUSES.APPROVED) {
+        approvedCount++;
+      } else if (r.status === REQUIREMENT_STATUSES.CONFIRMED) {
         confirmedCount++;
+      } else if (r.status === REQUIREMENT_STATUSES.IN_REVIEW) {
+        inReviewCount++;
+      } else if (r.status === REQUIREMENT_STATUSES.HUMAN_EDITED) {
+        humanEditedCount++;
       } else if (r.status === REQUIREMENT_STATUSES.NEEDS_CLARIFICATION) {
         needsClarificationCount++;
       } else if (r.status === REQUIREMENT_STATUSES.DEFERRED) {
@@ -470,28 +742,45 @@ export class RequirementsService {
         draftCount++;
       }
 
-      // Check must-have outstanding
       if (r.priority === REQUIREMENT_PRIORITIES.MUST_HAVE) {
-        if (r.status === REQUIREMENT_STATUSES.DRAFT || r.status === REQUIREMENT_STATUSES.NEEDS_CLARIFICATION) {
+        if (
+          r.status === REQUIREMENT_STATUSES.DRAFT ||
+          r.status === REQUIREMENT_STATUSES.HUMAN_EDITED ||
+          r.status === REQUIREMENT_STATUSES.IN_REVIEW ||
+          r.status === REQUIREMENT_STATUSES.NEEDS_CLARIFICATION
+        ) {
           mustHaveOutstandingCount++;
         }
       }
     }
 
-    const pendingCount = draftCount + needsClarificationCount;
-    const isGateSatisfied = totalCount > 0 && mustHaveOutstandingCount === 0 && needsClarificationCount === 0;
+    const unresolvedCriticalConflicts = (conflicts || []).filter((c) => c.severity === 'CRITICAL').length;
+    const pendingCount = draftCount + humanEditedCount + inReviewCount + needsClarificationCount;
+    const confirmedOrApprovedCount = confirmedCount + approvedCount;
+    const isGateSatisfied =
+      totalCount > 0 &&
+      confirmedOrApprovedCount > 0 &&
+      mustHaveOutstandingCount === 0 &&
+      needsClarificationCount === 0 &&
+      unresolvedCriticalConflicts === 0;
+    const isSpecApproved = isGateSatisfied && approvedCount > 0 && confirmedCount === 0 && pendingCount === 0;
     const allConfirmedOrResolved = totalCount > 0 && pendingCount === 0;
 
     return {
       totalCount,
       confirmedCount,
+      approvedCount,
+      humanEditedCount,
+      inReviewCount,
       needsClarificationCount,
       deferredCount,
       rejectedCount,
       draftCount,
       pendingCount,
       mustHaveOutstandingCount,
+      unresolvedCriticalConflicts,
       isGateSatisfied,
+      isSpecApproved,
       allConfirmedOrResolved
     };
   }

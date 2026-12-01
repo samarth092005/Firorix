@@ -450,6 +450,41 @@ export class FrontendGenerationProjectService {
   }
 
   /**
+   * Runs Sprint 2 Requirements Intelligence analysis for a project.
+   */
+  async analyzeRequirementsIntelligence(
+    projectId: string,
+    payload: { description?: string; ddicTables?: string[]; abapSource?: string; documentationText?: string } = {}
+  ): Promise<{ success: boolean; requirementsSpec: any; summary: RequirementsSummary }> {
+    const res = await authFetch(`${API_PROJECTS}/${encodeURIComponent(projectId)}/requirements/analyze`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.errorMessage || `Failed to analyze requirements intelligence (HTTP ${res.status})`);
+    }
+    return data;
+  }
+
+  /**
+   * Server-side specification-level approval for Requirements.
+   */
+  async approveRequirementsSpec(projectId: string): Promise<{ success: boolean; approval: any; summary: RequirementsSummary; requirementsSpec: any }> {
+    const res = await authFetch(`${API_PROJECTS}/${encodeURIComponent(projectId)}/requirements/approve-spec`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({})
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.errorMessage || `Failed to approve requirements specification (HTTP ${res.status})`);
+    }
+    return data;
+  }
+
+  /**
    * Imports functional requirements and confirmed gaps from the Discovery assessment.
    */
   async importRequirementsFromAssessment(projectId: string, assessmentId?: string): Promise<{ importedCount: number; requirements: GenerationRequirement[] }> {

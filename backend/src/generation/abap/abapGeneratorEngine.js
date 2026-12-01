@@ -42,6 +42,21 @@ export class AbapGeneratorEngine {
       throw err;
     }
 
+    // Server-side Requirements Confirmation & Conflict Gate (Sprint 2)
+    const activeReqs = (project.requirementsSpec?.items || []).filter((r) => !r.isSuperseded);
+    const confirmedOrApproved = activeReqs.filter((r) => r.status === 'CONFIRMED' || r.status === 'APPROVED');
+    const criticalConflicts = (project.requirementsSpec?.conflicts || []).filter((c) => c.severity === 'CRITICAL');
+    if (activeReqs.length > 0 && confirmedOrApproved.length === 0) {
+      const err = new Error('Cannot generate backend artifacts: at least one requirement must be CONFIRMED or APPROVED.');
+      err.code = 'BAD_REQUEST';
+      throw err;
+    }
+    if (criticalConflicts.length > 0) {
+      const err = new Error(`Cannot generate backend artifacts: ${criticalConflicts.length} unresolved critical requirement contradiction(s) detected.`);
+      err.code = 'BAD_REQUEST';
+      throw err;
+    }
+
     // Verify architecture spec exists or evaluate on-the-fly
     let architecture = project.architectureSpec;
     if (!architecture || architecture.status === 'EMPTY' || !architecture.selectedProfile) {

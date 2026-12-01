@@ -90,16 +90,56 @@ export class GenerationReadinessEngine {
       });
     }
 
-    // Gate 3: Requirements Defined
-    const reqs = project.requirementsSpec?.requirements || project.requirementsSpec?.items || [];
+    // Gate 3: Requirements Defined, Confirmed & Conflict-Free
+    const rawReqs = project.requirementsSpec?.requirements || project.requirementsSpec?.items || [];
+    const reqs = rawReqs.filter((r) => !r.isSuperseded);
+    const confirmedOrApprovedReqs = reqs.filter((r) => r.status === 'CONFIRMED' || r.status === 'APPROVED');
+    const outstandingMustHave = reqs.filter(
+      (r) =>
+        r.priority === 'MUST_HAVE' &&
+        ['DRAFT', 'HUMAN_EDITED', 'IN_REVIEW', 'NEEDS_CLARIFICATION'].includes(r.status)
+    );
+    const criticalNeedsClarification = reqs.filter(
+      (r) => r.status === 'NEEDS_CLARIFICATION' && r.priority === 'MUST_HAVE'
+    );
+    const optionalClarifications = reqs.filter(
+      (r) => r.status === 'NEEDS_CLARIFICATION' && r.priority !== 'MUST_HAVE'
+    );
+    const criticalConflicts = (project.requirementsSpec?.conflicts || []).filter((c) => c.severity === 'CRITICAL');
+
     const hasRequirements = reqs.length > 0;
+    const gate3Passed =
+      hasRequirements &&
+      confirmedOrApprovedReqs.length > 0 &&
+      outstandingMustHave.length === 0 &&
+      criticalNeedsClarification.length === 0 &&
+      criticalConflicts.length === 0;
+
+    let gate3Details = `${confirmedOrApprovedReqs.length}/${reqs.length} confirmed/approved requirement(s).`;
+    if (!hasRequirements) {
+      gate3Details = 'No requirements have been specified.';
+      blockingReasons.push('No requirements have been specified in the Requirements Studio.');
+    } else if (confirmedOrApprovedReqs.length === 0) {
+      gate3Details = 'Zero requirements are CONFIRMED or APPROVED.';
+      blockingReasons.push('At least one requirement must be CONFIRMED or APPROVED before downstream generation.');
+    } else if (outstandingMustHave.length > 0) {
+      gate3Details = `${outstandingMustHave.length} MUST_HAVE requirement(s) remain unconfirmed (${outstandingMustHave.map((r) => r.requirementId).join(', ')}).`;
+      blockingReasons.push(`All MUST_HAVE requirements must be confirmed or resolved (${outstandingMustHave.length} outstanding).`);
+    } else if (criticalConflicts.length > 0) {
+      gate3Details = `${criticalConflicts.length} unresolved critical requirement contradiction(s) detected.`;
+      blockingReasons.push(`Resolve ${criticalConflicts.length} critical requirement contradiction(s) before proceeding.`);
+    }
+
+    if (optionalClarifications.length > 0) {
+      warnings.push(`${optionalClarifications.length} optional (non-MUST_HAVE) requirement(s) still marked NEEDS_CLARIFICATION.`);
+    }
+
     checks.push({
       id: 'GATE_03_REQUIREMENTS_DEFINED',
-      name: 'Requirements Defined',
-      passed: hasRequirements,
-      details: `${reqs.length} requirement(s) documented across functional and technical categories.`
+      name: 'Requirements Defined & Confirmed',
+      passed: gate3Passed,
+      details: gate3Details
     });
-    if (!hasRequirements) blockingReasons.push('No requirements have been specified in the Requirements Studio.');
 
     // Gate 4: Acceptance Criteria Present
     const reqsWithCriteria = reqs.filter(r => (r.acceptanceCriteria && r.acceptanceCriteria.length > 0) || (r.criteria && r.criteria.length > 0));

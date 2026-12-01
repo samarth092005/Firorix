@@ -22,6 +22,9 @@ import { defaultGenerationHandoffStore } from '../../services/generationHandoffS
 import { semanticArchetypeEngine } from '../datamodel/semanticArchetypeEngine.js';
 import { defaultAiArchitectService } from '../../services/ai/aiArchitectService.js';
 import { STANDARD_TRANSACTION_CATALOG, synthesizeTransactionTitle } from '../../services/standardTransactionKnowledge.js';
+import { defaultTransactionIntelligenceEngine } from '../../services/transactionIntelligenceEngine.js';
+import { defaultRequirementsIntelligenceEngine } from '../requirements/requirementsIntelligenceEngine.js';
+import { defaultRequirementsService } from '../requirements/requirementsService.js';
 import { defaultCryptographicSignatureService } from '../../infrastructure/security/cryptographicSignatureService.js';
 import { authService, USER_ROLES } from '../../services/authService.js';
 
@@ -435,6 +438,48 @@ export class GenerationProjectService {
         ]
       : initialRequirements;
 
+    const sourceIntelligence =
+      assessment.discoveryMetadata?.intelligence ||
+      defaultTransactionIntelligenceEngine.buildIntelligenceSpec({
+        tcode: sourceTCode,
+        discoveryResult: {
+          tcode: sourceTCode,
+          exists: Boolean(technicalEvidenceSummary.programName || STANDARD_TRANSACTION_CATALOG[sourceTCode]),
+          programName: technicalEvidenceSummary.programName,
+          packageName: technicalEvidenceSummary.packageName,
+          description: cleanDesc
+        },
+        candidates: evaluatedCandidates,
+        customIntake: effectiveBusinessContextText || effectiveScreenshotBase64
+          ? {
+              description: effectiveBusinessContextText || cleanDesc,
+              hasScreenshot: Boolean(effectiveScreenshotBase64)
+            }
+          : null
+      });
+
+    const intelBundle = defaultRequirementsIntelligenceEngine.generate({
+      projectId,
+      sourceIntelligence,
+      customerContext: {
+        tcode: sourceTCode,
+        description: cleanDesc,
+        businessProcess: businessDomain,
+        primaryScenario: effectiveBusinessContextText
+      },
+      userContext
+    });
+
+    const mergedReqItems = defaultRequirementsService.safeMergeRegeneratedRequirements(
+      effectiveRequirements,
+      intelBundle.requirements,
+      sourceIntelligence
+    );
+    const reqSummary = defaultRequirementsService.computeRequirementsSummary(
+      mergedReqItems.items,
+      mergedReqItems.conflicts
+    );
+
     const effectiveUiPreferences = aiBlueprint
       ? {
           floorplan: aiBlueprint.recommendedFloorplan,
@@ -509,7 +554,13 @@ export class GenerationProjectService {
       targetDeploymentModel: payload.targetDeploymentModel || TARGET_DEPLOYMENT_MODELS.ON_PREMISE,
       requirementsSpec: payload.requirementsSpec || (payload.useArchetype !== false ? {
         specVersion: 1,
-        items: effectiveRequirements,
+        items: mergedReqItems.items,
+        businessProcessUnderstanding: intelBundle.businessProcessUnderstanding,
+        dataRequirements: intelBundle.dataRequirements,
+        clarificationQuestions: intelBundle.clarificationQuestions,
+        duplicates: mergedReqItems.duplicates,
+        conflicts: mergedReqItems.conflicts,
+        summary: reqSummary,
         uiPreferences: effectiveUiPreferences,
         aiPowered: Boolean(aiBlueprint),
         status: 'IN_PROGRESS'
@@ -536,6 +587,7 @@ export class GenerationProjectService {
         evaluatedCandidates,
         fitGapFindings: assessment.dimensionResults || null,
         technicalEvidenceSummary,
+        sourceIntelligence,
         securityAuthorizations: assessment.verifiedCapabilities ? { requiredCapabilities: assessment.verifiedCapabilities } : null,
         approvalProvenance
       }
@@ -806,8 +858,15 @@ export class GenerationProjectService {
     }
 
     const effectiveFloorplan = preferredFloorplan || aiBlueprint.recommendedFloorplan;
-    const preservedReqs = (project.requirementsSpec?.items || []).filter(
-      (r) => r.sourceType === 'FIT_GAP_FINDING' || String(r.requirementId || '').includes('-AUTH') || String(r.requirementId || '').includes('-EXPORT')
+    const sourceIntel = project.assessmentContext?.sourceIntelligence || null;
+    const safeMerged = defaultRequirementsService.safeMergeRegeneratedRequirements(
+      project.requirementsSpec?.items || [],
+      aiBlueprint.requirements || [],
+      sourceIntel
+    );
+    const mergedSummary = defaultRequirementsService.computeRequirementsSummary(
+      safeMerged.items,
+      safeMerged.conflicts
     );
 
     const entities = [aiBlueprint.rootEntity];
@@ -829,7 +888,11 @@ export class GenerationProjectService {
         projectName: aiBlueprint.pageTitle ? `${tcode} — ${aiBlueprint.pageTitle}` : project.projectName,
         requirementsSpec: {
           ...(project.requirementsSpec || {}),
-          items: [...aiBlueprint.requirements, ...preservedReqs],
+          specVersion: (project.requirementsSpec?.specVersion || 1) + 1,
+          items: safeMerged.items,
+          duplicates: safeMerged.duplicates,
+          conflicts: safeMerged.conflicts,
+          summary: mergedSummary,
           uiPreferences: {
             ...(project.requirementsSpec?.uiPreferences || {}),
             floorplan: effectiveFloorplan,

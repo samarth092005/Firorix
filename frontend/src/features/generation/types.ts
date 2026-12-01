@@ -119,20 +119,29 @@ export type RequirementCategory =
   | 'AUTHORIZATION'
   | 'REPORTING'
   | 'INTEGRATION'
+  | 'ERROR_HANDLING'
   | 'OTHER';
 
 export type RequirementPriority = 'MUST_HAVE' | 'SHOULD_HAVE' | 'NICE_TO_HAVE';
 
 export type RequirementStatus =
   | 'DRAFT'
+  | 'HUMAN_EDITED'
+  | 'IN_REVIEW'
   | 'NEEDS_CLARIFICATION'
   | 'CONFIRMED'
+  | 'APPROVED'
   | 'DEFERRED'
   | 'REJECTED';
+
+export type EvidenceClassification = 'VERIFIED' | 'INFERRED' | 'CUSTOMER_PROVIDED' | 'UNKNOWN';
+export type ConfidenceLevel = 'HIGH' | 'MEDIUM' | 'LOW' | 'NONE';
 
 export type RequirementSourceType =
   | 'DISCOVERY_ASSESSMENT'
   | 'FIT_GAP_FINDING'
+  | 'TRANSACTION_INTELLIGENCE'
+  | 'AI_ARCHITECT'
   | 'MANUAL_INPUT'
   | 'DEVELOPER_REVIEW';
 
@@ -148,30 +157,49 @@ export interface GenerationRequirement {
   status: RequirementStatus;
   acceptanceCriteria: string[];
   sourceType: RequirementSourceType;
+  sourceTransaction?: string | null;
   sourceAssessmentReference?: string | null;
   relatedGapReference?: string | null;
   relatedEvidenceReferences?: string[];
+  evidenceClassification?: EvidenceClassification;
+  confidence?: ConfidenceLevel;
+  assumptions?: string[];
+  openQuestions?: string[];
+  relatedCapabilities?: string[];
+  dependencies?: string[];
   relatedEntities?: string[];
   cleanCoreImpact?: string;
   ruleSpec?: Record<string, any> | null;
   developerNotes?: string | null;
+  humanEdited?: boolean;
+  isSuperseded?: boolean;
+  supersededBy?: string | null;
+  supersededAt?: string | null;
   confirmedBy?: string | null;
   confirmedAt?: string | null;
+  approvedBy?: string | null;
+  approvedAt?: string | null;
   deferralOrRejectionReason?: string | null;
   createdAt: string;
   updatedAt: string;
+  version?: number;
 }
 
 export interface RequirementsSummary {
   totalCount: number;
   confirmedCount: number;
+  approvedCount?: number;
+  humanEditedCount?: number;
+  inReviewCount?: number;
   needsClarificationCount: number;
   deferredCount: number;
   rejectedCount: number;
   draftCount: number;
   pendingCount: number;
   mustHaveOutstandingCount: number;
+  unresolvedCriticalConflicts?: number;
   isGateSatisfied: boolean;
+  isSpecApproved?: boolean;
   allConfirmedOrResolved: boolean;
 }
 
