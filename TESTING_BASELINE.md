@@ -33,7 +33,10 @@ Tests can no longer modify tracked files under `backend/data/`.
 | `7e3600d`, `npm run test:backend` | `node --test backend/test/` | **Runs nothing on Node 22** (bare directory not expanded) |
 | `f4cd4c9` + doc redaction, SQLite lane | `npm run test:backend` | 836 tests, **815 pass, 21 fail** (10 files; node's count includes one suite-level entry) |
 | `f4cd4c9`, PostgreSQL lane | `npm run test:backend:postgres` | 89 tests, **81 pass, 8 fail** (4 files) |
-| Frontend | `vitest run` | 218 / 218 |
+| Frontend (at `7e3600d`) | `vitest run` | 218 / 218 |
+| Sprint 5, SQLite lane | `npm run test:backend` | 858 tests, **841 pass, 17 fail** (9 files, all pre-existing) |
+| Sprint 5, PostgreSQL lane | `npm run test:backend:postgres` | 90 tests, **82 pass, 8 fail** (4 files, all pre-existing) |
+| Sprint 5, frontend | `vitest run` | 222 / 222 |
 
 **130 vs 17.** The 130 figure cannot be reproduced from a recorded command.
 Several combinations of the discovery and governance suites add up to exactly
@@ -57,7 +60,7 @@ unverified. The authoritative numbers are the lane results above.
 
 | File | Failing tests | Classification | Planned in |
 |---|---|---|---|
-| `generationStudioMilestone2To4` | 4 | **Test drift.** Data-model tests predate the requirements-approval gate (`cb1d9a8`). The assessment import assertion also fails. | Sprint 5 (requirements) / Sprint 8 (data model) |
+| ~~`generationStudioMilestone2To4`~~ | ~~4~~ | **Fixed in Sprint 5**: tests now approve requirements through governed actions; import test reflects idempotent re-import. | — |
 | `gen05Gen06FullVerificationAudit`, `gen08ReviewAndExport`, `s13ArtifactEngineering` | 3 | Legacy RAP/ABAP generator output assertions | Sprint 9 (decide: repair or retire RAP path) |
 | `gen09ToolchainReadiness` | 1 | Environment-dependent workstation scan | Sprint 13 (move to an environment lane) |
 | `db010RestartAndMultiInstance` | 1 | Expects 7 HANA migrations; migration parity drift | Sprint 10 (persistence) |

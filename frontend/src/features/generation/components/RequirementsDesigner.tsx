@@ -36,6 +36,7 @@ import {
 } from '../types';
 import { defaultFrontendGenerationProjectService } from '../services/generationProjectService';
 import { CATEGORY_LABELS, PRIORITY_BADGES, STATUS_CONFIG, EVIDENCE_BADGES } from './requirementConstants';
+import { EvidenceWorkspacePanel } from './EvidenceWorkspacePanel';
 
 interface RequirementsDesignerProps {
   project: GenerationProject;
@@ -568,6 +569,11 @@ export const RequirementsDesigner: React.FC<RequirementsDesignerProps> = ({
           <CheckCircle2 size={15} color="#4ADE80" />
           <span>{actionSuccess}</span>
         </div>
+      )}
+
+      {/* Sprint 5: customer evidence and requirement coverage workspace */}
+      {activeReqCard === null && (
+        <EvidenceWorkspacePanel projectId={project.projectId} onChanged={() => void loadRequirements()} />
       )}
 
       {/* Case 3 Custom Z- / Y- Intent & AI Blueprint Strip (ONLY shown for Z- / Y- T-Codes) */}
@@ -1507,7 +1513,7 @@ export const RequirementsDesigner: React.FC<RequirementsDesignerProps> = ({
                 )}
                 {selectedRequirement.relatedEvidenceReferences && selectedRequirement.relatedEvidenceReferences.length > 0 && (
                   <div style={{ color: '#475569' }}>
-                    <strong>Sources:</strong> {selectedRequirement.relatedEvidenceReferences.join(', ')}
+                    <strong>Sources:</strong> {selectedRequirement.relatedEvidenceReferences.map((ref) => (typeof ref === 'string' ? ref : `${ref.evidenceId}${ref.location ? ` (${ref.location})` : ''}`)).join(', ')}
                   </div>
                 )}
               </div>

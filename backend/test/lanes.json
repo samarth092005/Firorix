@@ -10,7 +10,8 @@
     "s4TransactionDiscovery.test.js",
     "s5MatchingFitGapEngine.test.js",
     "s6ModernizationWorkspace.test.js",
-    "s7GenerationSpecificationEngine.test.js"
+    "s7GenerationSpecificationEngine.test.js",
+    "sprint5EvidencePostgres.test.js"
   ],
   "live-sap": []
 }

@@ -5,6 +5,24 @@ import { defaultGenerationReadinessEngine } from '../projects/generationReadines
 import { defaultSpecificationVersioningService } from '../projects/specificationVersioningService.js';
 import { readJsonBody } from '../../api/index.js';
 
+// Project fields owned by dedicated, governed endpoints.
+export const GOVERNED_PROJECT_FIELDS = Object.freeze([
+  'requirementsSpec',
+  'dataModelSpec',
+  'domainModelSpec',
+  'architectureSpec',
+  'artifactRegistry',
+  'validationReport',
+  'cdsValidationReport',
+  'capBackendValidationReport',
+  'fioriValidationReport',
+  'qualityReport',
+  'reviewRecord',
+  'exportHistory',
+  'assessmentContext',
+  'evidenceRegister'
+]);
+
 /**
  * Handles Generation Studio Project Lifecycle Routes (GEN-01, GEN-02)
  *
@@ -469,6 +487,42 @@ export async function handleGenerationProjectRoutes(req, res, url, context = {})
       try {
         const patch = await readJson();
         const cleanPatch = sanitizeProtectedFields(patch, { strict: false, allowedFields: ['lifecycleStatus'] });
+
+        // Governed specifications have dedicated, validated and audited
+        // endpoints (requirements, data model, architecture, evidence, ...).
+        // The generic project PATCH must not be a way around their approval
+        // gates, so it may not write them.
+        const blockedGoverned = GOVERNED_PROJECT_FIELDS.filter(
+          (field) => field !== 'requirementsSpec' && cleanPatch[field] !== undefined
+        );
+        if (blockedGoverned.length > 0) {
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({
+            success: false,
+            statusCode: 'GOVERNED_FIELD',
+            errorMessage: `Field(s) ${blockedGoverned.join(', ')} can only be changed through their dedicated Generation Studio endpoints.`
+          }));
+          return true;
+        }
+        // The only requirementsSpec content the generic PATCH may change is the
+        // UI preference block; every other part is taken from the server copy.
+        if (cleanPatch.requirementsSpec !== undefined) {
+          const current = await generationProjectService.getProject(projectId, currentUser);
+          if (!current) {
+            const notFound = new Error(`Project "${projectId}" was not found.`);
+            notFound.code = 'NOT_FOUND';
+            throw notFound;
+          }
+          const requestedPrefs = cleanPatch.requirementsSpec && typeof cleanPatch.requirementsSpec === 'object'
+            ? cleanPatch.requirementsSpec.uiPreferences
+            : undefined;
+          if (requestedPrefs === undefined) {
+            delete cleanPatch.requirementsSpec;
+          } else {
+            cleanPatch.requirementsSpec = { ...(current.requirementsSpec || {}), uiPreferences: requestedPrefs };
+          }
+        }
+
         const updated = await generationProjectService.updateProject(projectId, cleanPatch, currentUser);
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ success: true, project: updated }, null, 2));

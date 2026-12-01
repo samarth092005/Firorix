@@ -28,6 +28,7 @@ import { defaultSystemRegistry } from './adapters/systemRegistry.js';
 import { EnterpriseService } from './services/enterpriseService.js';
 import { GenerationHandoffStore, defaultGenerationHandoffStore } from './services/generationHandoffStore.js';
 import { defaultGenerationProjectStore } from './generation/projects/generationProjectStore.js';
+import { EvidenceService, defaultEvidenceService } from './generation/evidence/evidenceService.js';
 import { GenerationProjectService } from './generation/projects/generationProjectService.js';
 import { RequirementsService } from './generation/requirements/requirementsService.js';
 import { DataModelService } from './generation/datamodel/dataModelService.js';
@@ -135,6 +136,11 @@ export function createServer(options = {}) {
   const dataModelService = options.dataModelService || new DataModelService({
     projectStore: generationProjectStore
   });
+  const evidenceService = options.evidenceService || (
+    generationProjectStore === defaultGenerationProjectStore
+      ? defaultEvidenceService
+      : new EvidenceService({ projectStore: generationProjectStore })
+  );
   const cdsReuseRegistry = options.cdsReuseRegistry || defaultCdsReuseRegistry;
   const discoveryService = options.discoveryService || defaultTransactionDiscoveryService;
   if (officialCatalogueAdapter && falIngestionService) {
@@ -245,6 +251,7 @@ export function createServer(options = {}) {
       generationProjectStore,
       requirementsService,
       dataModelService,
+      evidenceService,
       cdsReuseRegistry,
       cdsRegistry: cdsReuseRegistry,
       handoffStore: generationHandoffStore,

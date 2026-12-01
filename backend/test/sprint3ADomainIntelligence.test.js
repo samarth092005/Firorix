@@ -175,15 +175,16 @@ test('Sprint 3A — Domain Intelligence & Approval Gate', async (t) => {
     const list = await reqService.listRequirements('GEN-S3A-ZINC');
     const clarifyReq = list.requirements[0];
     await reqService.confirmRequirement('GEN-S3A-ZINC', clarifyReq.requirementId, 'CONFIRM', 'Acknowledged missing metadata');
-    await reqService.createRequirement('GEN-S3A-ZINC', {
+    // Confirmation goes through the governed confirm action, not create.
+    const ruleReq = await reqService.createRequirement('GEN-S3A-ZINC', {
       title: 'Validate NonExistentField',
       description: 'Ensure NonExistentField is mandatory on save.',
       category: 'VALIDATION',
       priority: 'MUST_HAVE',
-      status: 'CONFIRMED',
       acceptanceCriteria: ['Blocks save when empty.'],
       ruleSpec: { ruleType: 'FIELD_VALIDATION', targetField: 'NonExistentField', operator: 'MANDATORY' }
     });
+    await reqService.confirmRequirement('GEN-S3A-ZINC', ruleReq.requirementId, 'CONFIRM', 'Confirmed for domain test');
     await reqService.approveRequirementsSpec('GEN-S3A-ZINC');
 
     const res = await dataModelService.deriveDomainModel('GEN-S3A-ZINC');

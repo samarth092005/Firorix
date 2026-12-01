@@ -7,8 +7,8 @@
 | Repository | `samarth092005/Firorix` |
 | Integration branch | `test-04` (created from `test-03` @ `7e3600d` on 2026-12-01) |
 | Protected | `test-03` (`7e3600d`), `test-02`, `main` — not modified |
-| Current sprint | Sprint 5 — Custom Evidence Intake & Requirements Workspace (next) |
-| Last completed | Baseline remediation (R) |
+| Current sprint | Sprint 6 — Evidence Intelligence (next) |
+| Last completed | Sprint 5 — Custom Evidence Intake & Requirements Workspace (PASS) |
 
 Companion records: `MASTER_PRODUCT_ROADMAP.md`, `IMPLEMENTATION_INVENTORY.md`,
 `ARCHITECTURE.md`, `TESTING_BASELINE.md`.
@@ -44,15 +44,28 @@ Foundry), `LIVE_SAP` (checked against an authorised SAP system).
   - Catalogue provenance overclaimed: synthesized and curated records were
     labelled as official SAP data, and cached records as live. Fixed.
 
+## Sprint 5 — Custom Evidence Intake & Requirements Workspace: **PASS**
+
+Report: `docs/reports/SPRINT_05_CUSTOM_EVIDENCE_WORKSPACE_REPORT.md`.
+Evidence upload API with content-based type checks, write-once
+checksum-verified originals, review lifecycle with audit trail, validated
+requirement↔evidence links, 12-area coverage, project/tenant isolation,
+UI panel. Closed two governance gaps (generic PATCH could forge approvals).
+SQLite lane 841/858, PostgreSQL lane 82/90, frontend 222/222 — no new
+failures. Verification: LOCAL.
+
 ## Decisions taken (flag for the user)
 
 1. **GOV-003 tightened**: admins must use the audited override to approve
    their own assessments. Security-relevant, matches the documented policy.
-2. **BUILD_NEW for standard T-codes is unreachable** until a complete
+2. **Governed fields locked (Sprint 5)**: the generic project PATCH may
+   only change descriptive fields and `requirementsSpec.uiPreferences`;
+   requirement CONFIRMED/APPROVED only via the confirm/approve actions.
+3. **BUILD_NEW for standard T-codes is unreachable** until a complete
    catalogue source exists. This was already true before (30 records), but
    it is now explicit. The Sprint 4 autonomous analysis is reachable only
    with an injected complete catalogue.
-3. Two demo passwords were named in
+4. Two demo passwords were named in
    `docs/reports/MILESTONE_3_ACCEPTANCE_CLOSURE_REPORT.md`. Redacted; still
    in git history. Rotate them if they were ever used on a real environment.
 
@@ -84,8 +97,9 @@ were likely modified by earlier local test runs and will conflict.
 
 ## Exact next action
 
-Sprint 5, Phase A: inspect `generation/requirements/*`,
-`generationProjectRoutes.js`, `artifactStorage.js`, `RequirementsDesigner.tsx`.
-Then implement migration 008 `project_evidence_artifacts`, the evidence
-service and upload API, typed requirement↔evidence links, and fix the
-`generationStudioMilestone2To4` requirements-import drift.
+Sprint 6 — Evidence Intelligence. **Blocked on a consent decision** before any
+customer evidence is sent to an external AI provider (Gemini is wired today).
+Work that does not need the decision: native DOCX/XLSX/CSV/searchable-PDF
+extraction into schema-validated findings with source locations
+(`processingStatus` → EXTRACTED), image-only PDF detection, extraction
+routing, and a consent gate (default off) in front of any external vision/OCR.

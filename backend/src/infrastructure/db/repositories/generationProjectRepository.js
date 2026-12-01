@@ -96,6 +96,7 @@ export class GenerationProjectRepository {
       // Save specifications if provided in project definition
       const specs = [
         { type: 'REQUIREMENTS', content: project.requirementsSpec },
+        { type: 'EVIDENCE_REGISTER', content: project.evidenceRegister },
         { type: 'DATA_MODEL', content: project.dataModelSpec },
         { type: 'ARCHITECTURE', content: project.architectureSpec },
         { type: 'GENERAL', content: project.specification }
@@ -312,6 +313,7 @@ export class GenerationProjectRepository {
       specificationVersion: row.specification_version,
       specification: specsByType['GENERAL'] || specsByType['ARCHITECTURE'] || { revision: 'v1' },
       requirementsSpec: specsByType['REQUIREMENTS'] || null,
+      evidenceRegister: specsByType['EVIDENCE_REGISTER'] || null,
       dataModelSpec: specsByType['DATA_MODEL'] || null,
       architectureSpec: specsByType['ARCHITECTURE'] || null,
       validationReport: specsByType['VALIDATION_REPORT'] || null,
@@ -427,6 +429,18 @@ export class GenerationProjectRepository {
             spec_content = EXCLUDED.spec_content,
             updated_at = CURRENT_TIMESTAMP;
         `, [projectId, reqVer, JSON.stringify(updates.requirementsSpec)]);
+      }
+
+      if (updates.evidenceRegister) {
+        const evVer = parseInt(String(updates.evidenceRegister.revision || 1).replace(/\D/g, ''), 10) || 1;
+        await client.query(`
+          INSERT INTO generation_specifications (project_id, spec_type, spec_version, spec_content)
+          VALUES ($1, 'EVIDENCE_REGISTER', $2, $3)
+          ON CONFLICT (project_id, spec_type) DO UPDATE SET
+            spec_version = EXCLUDED.spec_version,
+            spec_content = EXCLUDED.spec_content,
+            updated_at = CURRENT_TIMESTAMP;
+        `, [projectId, evVer, JSON.stringify(updates.evidenceRegister)]);
       }
 
       if (updates.dataModelSpec) {

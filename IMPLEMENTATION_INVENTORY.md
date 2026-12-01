@@ -9,7 +9,7 @@ repository is LIVE_VERIFIED as of `f4cd4c9`.** Earlier reports in `docs/`
 describe staging deployments and S21 probes. They have not been re-verified
 in this development cycle and are not relied on here.
 
-Last full review: 2026-12-01, branch `test-04`.
+Last full review: 2026-12-01, branch `test-04` (updated after Sprint 5).
 
 ## Transaction intelligence
 
@@ -29,10 +29,10 @@ Last full review: 2026-12-01, branch `test-04`.
 | Capability | Status | Main code | Verification / evidence |
 |---|---|---|---|
 | Custom Z/Y routing away from autonomous analysis | TEST_VERIFIED | `routes/discoveryRoutes.js:877` | `sprint4StandardTransactionAnalysis` exclusion test |
-| Evidence intake (multi-file upload, type/size checks, immutable originals) | NOT_IMPLEMENTED | — | Today: one base64 screenshot inside the hand-off JSON, 100 KB body limit |
-| Evidence storage abstraction | PARTIALLY_IMPLEMENTED | `infrastructure/db/artifactStorage.js` | Per-tenant/project folders; no evidence model |
-| Requirements workspace (CRUD, lifecycle, confirm/approve) | PARTIALLY_IMPLEMENTED | `generation/requirements/*` | Exists. `generationStudioMilestone2To4` import test failing. Requirements stored as one JSON blob per project. |
-| Requirement ↔ evidence links | PARTIALLY_IMPLEMENTED | `requirementsContract.js` (`relatedEvidenceReferences`) | Untyped array, not validated |
+| Evidence intake (multi-file upload, type/size checks, immutable originals) | TEST_VERIFIED (local) | `generation/evidence/*`, `routes/evidenceRoutes.js` | Sprint 5: `sprint5CustomEvidenceWorkspace` 21/21, `sprint5EvidencePostgres` 1/1, runtime smoke. Files on local disk (ephemeral on CF). |
+| Evidence storage abstraction | PARTIALLY_IMPLEMENTED | `infrastructure/db/artifactStorage.js` | Local filesystem only; durable object storage still needed for CF |
+| Requirements workspace (CRUD, lifecycle, confirm/approve, 12 capture areas, coverage) | TEST_VERIFIED (local) | `generation/requirements/*`, `EvidenceWorkspacePanel.tsx` | `generationStudioMilestone2To4` 14/14, Sprint 2/3A suites; governed statuses only via confirm/approve |
+| Requirement ↔ evidence links | TEST_VERIFIED (local) | `evidenceService.normalizeRequirementEvidenceLinks` | Typed, validated per project; withdrawn evidence rejected |
 | Screenshot interpretation (vision) | IMPLEMENTED_UNVERIFIED | `services/ai/aiArchitectService.js` (Gemini 2.5 Flash) | Requires API key; **sends customer screenshots to Google** — needs explicit consent control |
 | Native DOCX/PDF/XLSX parsing for evidence | NOT_IMPLEMENTED | (`xlsx` used for catalogue import only) | — |
 | OCR fallback, SAP GUI Scripting, multi-screen mapping | NOT_IMPLEMENTED | — | — |
@@ -76,3 +76,5 @@ Last full review: 2026-12-01, branch `test-04`.
 - The assessment store accepts a client-supplied `recommendation.outcome`
   when called directly. Hand-off still requires BUILD architect approval.
   To be reviewed in Sprint 15.
+
+- Generic project PATCH and generic requirement create/update could write governed state (approval). Fixed in Sprint 5.

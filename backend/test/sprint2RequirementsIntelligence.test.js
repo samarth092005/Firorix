@@ -140,14 +140,15 @@ test('Sprint 2 — Requirements Intelligence & Lifecycle Governance', async (t) 
       assessmentContext: { sourceIntelligence: txIntel }
     });
 
-    await reqService.createRequirement('GEN-CONFLICT-01', {
+    // Confirmation goes through the governed confirm action, not create.
+    const conflictReq = await reqService.createRequirement('GEN-CONFLICT-01', {
       title: 'Create New Runtime Dump Record',
       description: 'Allow users to insert new ABAP dumps manually.',
       category: 'DATA_CREATE',
       priority: 'MUST_HAVE',
-      status: 'CONFIRMED',
       acceptanceCriteria: ['User can insert dump records.']
     });
+    await reqService.confirmRequirement('GEN-CONFLICT-01', conflictReq.requirementId, 'CONFIRM', 'Confirmed for conflict test');
 
     const listed = await reqService.listRequirements('GEN-CONFLICT-01');
     assert.ok(listed.conflicts.some((c) => c.type === 'SOURCE_CAPABILITY_CONTRADICTION' && c.severity === 'CRITICAL'));

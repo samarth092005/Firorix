@@ -19,6 +19,16 @@ export const CATEGORY_LABELS: Record<RequirementCategory, string> = {
   REPORTING: 'Reporting & Analytics',
   INTEGRATION: 'Integration & API',
   ERROR_HANDLING: 'Error & Exception Handling',
+  PROCESS: 'Business Process & Context',
+  PERSONA: 'User Role / Persona',
+  SCREEN: 'Screen / Page',
+  FIELD: 'Field Definition',
+  TABLE: 'Table / List',
+  CALCULATION: 'Calculation',
+  WORKFLOW: 'Workflow & Approval',
+  STATUS_LIFECYCLE: 'Status Lifecycle',
+  DATA_SOURCE: 'Data Source & Output',
+  ACCEPTANCE_SCENARIO: 'Acceptance Scenario & Sample Data',
   OTHER: 'General / Other'
 };
 

@@ -21,6 +21,36 @@ import { defaultTransactionIntelligenceEngine } from '../../services/transaction
 import { defaultGenerationProjectStore } from '../projects/generationProjectStore.js';
 import { defaultAssessmentStore } from '../../services/assessmentStore.js';
 import { LIFECYCLE_STATUSES } from '../contracts/generationProjectContract.js';
+import { normalizeRequirementEvidenceLinks } from '../evidence/evidenceService.js';
+
+/**
+ * Confirmation and approval have dedicated, audited actions
+ * (confirmRequirement / approveRequirementsSpec). The generic create/update
+ * endpoints may not set them or forge their audit fields.
+ */
+const GOVERNED_REQUIREMENT_STATUSES = new Set([REQUIREMENT_STATUSES.CONFIRMED, REQUIREMENT_STATUSES.APPROVED]);
+const GOVERNED_REQUIREMENT_FIELDS = Object.freeze([
+  'approvedBy', 'approvedAt', 'confirmedBy', 'confirmedAt', 'confirmationStatus', 'approval'
+]);
+const IMMUTABLE_REQUIREMENT_FIELDS = Object.freeze([
+  'requirementId', 'id', 'projectId', 'createdAt', 'createdBy', 'history', 'version', 'isSuperseded'
+]);
+
+function assertNoGovernedRequirementFields(payload = {}, operation) {
+  if (payload.status && GOVERNED_REQUIREMENT_STATUSES.has(payload.status)) {
+    const err = new Error(
+      `Requirement status ${payload.status} can only be set through the confirm/approve actions, not by ${operation}.`
+    );
+    err.code = 'VALIDATION_ERROR';
+    throw err;
+  }
+  const forged = GOVERNED_REQUIREMENT_FIELDS.filter((f) => payload[f] !== undefined);
+  if (forged.length > 0) {
+    const err = new Error(`Field(s) ${forged.join(', ')} are set only by the confirm/approve actions.`);
+    err.code = 'VALIDATION_ERROR';
+    throw err;
+  }
+}
 
 export class RequirementsService {
   constructor(options = {}) {
@@ -84,6 +114,14 @@ export class RequirementsService {
       throw err;
     }
 
+    assertNoGovernedRequirementFields(payload, 'create');
+    if (payload.relatedEvidenceReferences !== undefined) {
+      payload = {
+        ...payload,
+        relatedEvidenceReferences: normalizeRequirementEvidenceLinks(payload.relatedEvidenceReferences, project.evidenceRegister, userContext)
+      };
+    }
+
     const newReq = createRequirementRecord(
       {
         evidenceClassification: EVIDENCE_CLASSIFICATIONS.CUSTOMER_PROVIDED,
@@ -144,6 +182,17 @@ export class RequirementsService {
     const existing = items[index];
     const now = new Date().toISOString();
     const actorName = userContext?.name || userContext?.username || 'Lead SAP Architect';
+
+    assertNoGovernedRequirementFields(patch, 'update');
+    patch = { ...patch };
+    for (const field of IMMUTABLE_REQUIREMENT_FIELDS) delete patch[field];
+    if (patch.relatedEvidenceReferences !== undefined) {
+      patch.relatedEvidenceReferences = normalizeRequirementEvidenceLinks(
+        patch.relatedEvidenceReferences,
+        project.evidenceRegister,
+        userContext
+      );
+    }
 
     const historyEntry = {
       version: existing.version || 1,

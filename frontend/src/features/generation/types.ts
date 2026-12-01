@@ -120,6 +120,16 @@ export type RequirementCategory =
   | 'REPORTING'
   | 'INTEGRATION'
   | 'ERROR_HANDLING'
+  | 'PROCESS'
+  | 'PERSONA'
+  | 'SCREEN'
+  | 'FIELD'
+  | 'TABLE'
+  | 'CALCULATION'
+  | 'WORKFLOW'
+  | 'STATUS_LIFECYCLE'
+  | 'DATA_SOURCE'
+  | 'ACCEPTANCE_SCENARIO'
   | 'OTHER';
 
 export type RequirementPriority = 'MUST_HAVE' | 'SHOULD_HAVE' | 'NICE_TO_HAVE';
@@ -145,6 +155,15 @@ export type RequirementSourceType =
   | 'MANUAL_INPUT'
   | 'DEVELOPER_REVIEW';
 
+/** Typed link from a requirement to a customer evidence item (Sprint 5). */
+export interface RequirementEvidenceLink {
+  evidenceId: string;
+  location?: string | null;
+  note?: string | null;
+  linkedBy?: string;
+  linkedAt?: string;
+}
+
 export interface GenerationRequirement {
   id?: string;
   requirementId: string;
@@ -160,7 +179,7 @@ export interface GenerationRequirement {
   sourceTransaction?: string | null;
   sourceAssessmentReference?: string | null;
   relatedGapReference?: string | null;
-  relatedEvidenceReferences?: string[];
+  relatedEvidenceReferences?: Array<string | RequirementEvidenceLink>;
   evidenceClassification?: EvidenceClassification;
   confidence?: ConfidenceLevel;
   assumptions?: string[];

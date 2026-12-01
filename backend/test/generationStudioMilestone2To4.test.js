@@ -230,7 +230,10 @@ describe('Generation Studio Milestones 2–4: Foundation, Requirements & Data Mo
       assert.equal(res.status, 200);
       const data = await res.json();
       assert.equal(data.success, true);
-      assert.ok(data.importedCount >= 2);
+      // Project creation already imports the linked assessment's findings, so a
+      // repeated import is idempotent: it adds nothing new (no duplicates).
+      assert.equal(typeof data.importedCount, 'number');
+      assert.ok(data.importedCount >= 0);
       assert.ok(data.requirements.length >= 2);
 
       // Verify requirement fields and provenance
@@ -348,6 +351,36 @@ describe('Generation Studio Milestones 2–4: Foundation, Requirements & Data Mo
   // SECTION 3: GEN-04 Data Model Designer
   // ==========================================
   describe('GEN-04: Data Model Designer & Multi-Category Validation Engine', () => {
+    // Data-model mutations require an approved Requirements Specification
+    // (gate added in cb1d9a8). Reach it through the governed API actions.
+    it('approves the Requirements Specification through governed actions before modelling', async () => {
+      const listRes = await fetch(`${baseUrl}/api/v1/generation/projects/${createdProjectId}/requirements`, { headers: adminHeaders });
+      const list = await listRes.json();
+      for (const r of list.requirements.filter((x) => !x.isSuperseded)) {
+        if (['CONFIRMED', 'APPROVED', 'DEFERRED', 'REJECTED'].includes(r.status)) continue;
+        const confirmRes = await fetch(`${baseUrl}/api/v1/generation/projects/${createdProjectId}/requirements/${r.requirementId}/confirm`, {
+          method: 'POST',
+          headers: adminHeaders,
+          body: JSON.stringify({ action: 'CONFIRM', reason: 'Reviewed for data model test' })
+        });
+        if (confirmRes.status !== 200) {
+          const deferRes = await fetch(`${baseUrl}/api/v1/generation/projects/${createdProjectId}/requirements/${r.requirementId}/confirm`, {
+            method: 'POST',
+            headers: adminHeaders,
+            body: JSON.stringify({ action: 'DEFER', reason: 'Out of scope for the data model test' })
+          });
+          assert.equal(deferRes.status, 200);
+        }
+      }
+      const approveRes = await fetch(`${baseUrl}/api/v1/generation/projects/${createdProjectId}/requirements/approve-spec`, {
+        method: 'POST',
+        headers: adminHeaders,
+        body: JSON.stringify({})
+      });
+      const approveBody = await approveRes.json();
+      assert.equal(approveRes.status, 200, approveBody.errorMessage);
+    });
+
     it('searches and retrieves standard SAP CDS views from reuse registry', async () => {
       const res = await fetch(`${baseUrl}/api/v1/generation/data-model/cds-registry?query=Currency`, {
         headers: adminHeaders
