@@ -8,6 +8,7 @@ import http from 'node:http';
 import { defaultRequirementsService } from '../requirements/requirementsService.js';
 import { defaultDataModelService } from '../datamodel/dataModelService.js';
 import { defaultCapBackendOrchestrator } from '../cap/capBackendOrchestrator.js';
+import { defaultQualityEngineeringService } from '../quality/qualityEngineeringService.js';
 import { defaultCdsReuseRegistry } from '../datamodel/cdsReuseRegistry.js';
 import { defaultGenerationProjectService } from '../projects/generationProjectService.js';
 import { defaultGenerationProjectStore } from '../projects/generationProjectStore.js';
@@ -891,6 +892,35 @@ export async function handleGenerationRoutes(req, res, url, context = {}) {
     const projectId = decodeURIComponent(capFioriHistMatch[1]);
     try {
       const result = await fioriGeneratorEngine.getCapFioriHistory(projectId, currentUser);
+      sendJson(res, 200, result);
+    } catch (err) {
+      sendError(res, err);
+    }
+    return true;
+  }
+
+  // 31G. POST /api/v1/generation/projects/:projectId/quality/run (Sprint 6F)
+  const qeRunMatch = pathname.match(/^\/api\/v1\/generation\/projects\/([^/]+)\/quality\/run$/);
+  if (req.method === 'POST' && qeRunMatch) {
+    if (!requirePermission(PERMISSIONS.GENERATION_MANAGE)) return true;
+    const projectId = decodeURIComponent(qeRunMatch[1]);
+    try {
+      const payload = await readJsonBody(req);
+      const report = await defaultQualityEngineeringService.runProjectQualitySuite(projectId, payload, currentUser);
+      sendJson(res, 200, { success: true, qualityReport: report });
+    } catch (err) {
+      sendError(res, err);
+    }
+    return true;
+  }
+
+  // 31H. GET /api/v1/generation/projects/:projectId/quality/report (Sprint 6F)
+  const qeGetMatch = pathname.match(/^\/api\/v1\/generation\/projects\/([^/]+)\/quality\/report$/);
+  if (req.method === 'GET' && qeGetMatch) {
+    if (!requirePermission(PERMISSIONS.GENERATION_MANAGE)) return true;
+    const projectId = decodeURIComponent(qeGetMatch[1]);
+    try {
+      const result = await defaultQualityEngineeringService.getQualityReport(projectId, currentUser);
       sendJson(res, 200, result);
     } catch (err) {
       sendError(res, err);

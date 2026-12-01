@@ -317,7 +317,11 @@ export class CapRuntimeValidator {
       const primaryEntity =
         serviceMeta?.exposedEntities?.[0]?.entityName ||
         Object.keys(targetService.entities || {})[0];
-      if (primaryEntity) {
+      const remoteMeta = pkgJson?.fiorix?.remoteService;
+      const hasRemoteDevUrl = Boolean(
+        remoteMeta && pkgJson?.cds?.requires?.[remoteMeta.serviceName]?.['[development]']?.credentials?.url
+      );
+      if (primaryEntity && (!remoteMeta || hasRemoteDevUrl)) {
         const entityRes = await fetch(`${baseUrl}/${primaryEntity}`);
         report.entityGetStatus = entityRes.status;
         report.endpointsTested.push({ method: 'GET', path: `${servicePath}/${primaryEntity}`, status: entityRes.status });

@@ -115,7 +115,44 @@ export class SqlitePool {
       ? new SQL.Database(fs.readFileSync(resolved))
       : new SQL.Database();
 
-    return new SqlitePool(db, resolved);
+    const pool = new SqlitePool(db, resolved);
+    pool._ensureSapSystemColumns();
+    return pool;
+  }
+
+  _ensureSapSystemColumns() {
+    try {
+      const res = this.db.exec("SELECT name FROM sqlite_master WHERE type='table' AND name='sap_system_profiles';");
+      if (!res.length || !res[0].values.length) return;
+      const info = this.db.exec('PRAGMA table_info(sap_system_profiles);');
+      const existingCols = new Set((info[0]?.values || []).map((row) => String(row[1]).toLowerCase()));
+      const requiredCols = [
+        ['deployment_type', "VARCHAR(64) NOT NULL DEFAULT 'Private Edition'"],
+        ['connection_mode', "VARCHAR(64) NOT NULL DEFAULT 'DIRECT_HTTP'"],
+        ['base_url', 'VARCHAR(512)'],
+        ['gateway_catalog_path', "VARCHAR(255) NOT NULL DEFAULT '/sap/opu/odata/IWFND/CATALOGSERVICE;v=2/ServiceCollection'"],
+        ['adt_discovery_path', "VARCHAR(255) NOT NULL DEFAULT '/sap/bc/adt/discovery'"],
+        ['auth_type', "VARCHAR(64) NOT NULL DEFAULT 'BASIC'"],
+        ['auth_secret_ref', 'VARCHAR(128)'],
+        ['tls_config', "TEXT NOT NULL DEFAULT '{\"rejectUnauthorized\": true}'"],
+        ['is_read_only', 'INTEGER NOT NULL DEFAULT 1'],
+        ['connection_state', "VARCHAR(64) NOT NULL DEFAULT 'NOT_CONFIGURED'"],
+        ['last_diagnostic_at', 'TEXT'],
+        ['last_successful_connection_at', 'TEXT'],
+        ['last_error', 'TEXT'],
+        ['diagnostics', "TEXT NOT NULL DEFAULT '{}'"]
+      ];
+      let added = false;
+      for (const [col, def] of requiredCols) {
+        if (!existingCols.has(col)) {
+          this.db.run(`ALTER TABLE sap_system_profiles ADD COLUMN ${col} ${def};`);
+          added = true;
+        }
+      }
+      if (added) this._persist();
+    } catch {
+      // Safe non-fatal guard
+    }
   }
 
   _persist() {
@@ -168,10 +205,14 @@ export class SqlitePool {
       const sql = translatePgSqlToSqlite(stmtSql);
       if (!sql) continue;
 
-      // SQLite supports only one ADD COLUMN per ALTER TABLE statement
-      const alterMatch = sql.match(/^\s*ALTER\s+TABLE\s+([^\s]+)\s+(ADD\s+COLUMN\s+[\s\S]+)$/i);
+      // SQLite supports only one clause per ALTER TABLE and does not support ALTER COLUMN
+      const alterMatch = sql.match(/^\s*ALTER\s+TABLE\s+([^\s]+)\s+([\s\S]+)$/i);
       const subSqlList = alterMatch
-        ? alterMatch[2].split(/,\s*(?=ADD\s+COLUMN\s+)/i).map((part) => `ALTER TABLE ${alterMatch[1]} ${part.trim()}`)
+        ? alterMatch[2]
+            .split(/,\s*(?=(?:ADD|DROP|ALTER|RENAME)\s+)/i)
+            .map((part) => part.trim())
+            .filter((part) => part && !/^ALTER\s+COLUMN\b/i.test(part))
+            .map((part) => `ALTER TABLE ${alterMatch[1]} ${part}`)
         : [sql];
 
       for (const subSql of subSqlList) {

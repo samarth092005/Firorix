@@ -23,11 +23,12 @@ export class CapProjectGenerator {
    * @param {Object} params.upstreamHashes
    * @returns {Array<Object>}
    */
-  generate({ project, serviceMeta, upstreamHashes }) {
+  generate({ project, serviceMeta, upstreamHashes, remoteService = null }) {
     const configArtifacts = this.configManager.generate({
       project,
       serviceMeta,
-      upstreamHashes
+      upstreamHashes,
+      remoteService
     });
 
     const primaryEntity = serviceMeta.exposedEntities[0]?.entityName || 'Items';

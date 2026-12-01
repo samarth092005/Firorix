@@ -353,6 +353,7 @@ export class GenerationProjectStore {
       if (patch.cdsValidationReport !== undefined) existing.cdsValidationReport = patch.cdsValidationReport;
       if (patch.capBackendValidationReport !== undefined) existing.capBackendValidationReport = patch.capBackendValidationReport;
       if (patch.fioriValidationReport !== undefined) existing.fioriValidationReport = patch.fioriValidationReport;
+      if (patch.qualityReport !== undefined) existing.qualityReport = patch.qualityReport;
       if (patch.dataModelSpec !== undefined) existing.dataModelSpec = patch.dataModelSpec;
       if (patch.assessmentContext !== undefined) existing.assessmentContext = patch.assessmentContext;
       if (patch.architectureSpec !== undefined) existing.architectureSpec = patch.architectureSpec;

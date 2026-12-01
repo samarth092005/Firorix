@@ -24,7 +24,7 @@ export class CapServiceHandlerGenerator {
    * @param {Object} params.upstreamHashes
    * @returns {Array<Object>}
    */
-  generate({ project, domainModelSpec, serviceMeta, upstreamHashes }) {
+  generate({ project, domainModelSpec, serviceMeta, upstreamHashes, remoteService = null }) {
     const tcode = serviceMeta.tcode;
     const reqIds = serviceMeta.sourceRequirementIds || [];
     const entities = serviceMeta.exposedEntities || [];
@@ -187,8 +187,113 @@ module.exports = { LocalInMemoryStore };
       )
       .join('\n');
 
+    const remoteConnectorJs = remoteService
+      ? `/**
+ * FioriX CAP Remote SAP Service Connector (Sprint 6C)
+ * Service: ${remoteService.serviceName} (OData v${remoteService.odataVersion || '2.0'})
+ * Destination: ${remoteService.destinationName || 'S21'}
+ * SECURITY: Enforces strictly read-only GET delegation. Never silently falls back to mock in production.
+ */
+'use strict';
+
+const cds = require('@sap/cds');
+
+const REMOTE_CONFIG = ${JSON.stringify({
+        serviceName: remoteService.serviceName,
+        odataVersion: remoteService.odataVersion || '2.0',
+        destinationName: remoteService.destinationName || 'S21',
+        servicePath: remoteService.servicePath || '',
+        mockUrl: remoteService.mockUrl || null,
+        entityMap: remoteService.entityMap || {}
+      }, null, 2)};
+
+function sanitizeRemoteError(err) {
+  const msg = String(err?.message || 'Remote SAP communication error')
+    .replace(/Bearer\\s+[A-Za-z0-9._~+/-]+=*/gi, 'Bearer [REDACTED]')
+    .replace(/Basic\\s+[A-Za-z0-9+/=]+/gi, 'Basic [REDACTED]');
+  const status = err?.status || err?.statusCode || err?.reason?.response?.status || 502;
+  return { status, message: msg };
+}
+
+async function fetchRemoteEntities(localEntityName, query) {
+  const remoteEntity = REMOTE_CONFIG.entityMap[localEntityName] || localEntityName;
+
+  // 1. Prefer CAP Remote Service via cds.connect.to() when configured
+  try {
+    if (cds.requires && cds.requires[REMOTE_CONFIG.serviceName]) {
+      const remoteSrv = await cds.connect.to(REMOTE_CONFIG.serviceName);
+      if (remoteSrv && typeof remoteSrv.run === 'function') {
+        return await remoteSrv.run(query);
+      }
+    }
+  } catch (cdsErr) {
+    if (process.env.NODE_ENV === 'production') {
+      const clean = sanitizeRemoteError(cdsErr);
+      const err = new Error(\`SAP remote service error (\${REMOTE_CONFIG.destinationName}): \${clean.message}\`);
+      err.statusCode = clean.status;
+      throw err;
+    }
+  }
+
+  // 2. Direct HTTP GET against explicit local mockUrl (development/test only, never silent in production)
+  const allowMock = process.env.FIORIX_ALLOW_SAP_MOCK === 'true' && process.env.NODE_ENV !== 'production';
+  const targetBase = REMOTE_CONFIG.mockUrl;
+  if (targetBase && (allowMock || /^https?:\\/\\/(127\\.0\\.0\\.1|localhost)(:\\d+)?/i.test(targetBase))) {
+    const cleanBase = targetBase.replace(/\\/+$/, '');
+    const targetUrl = \`\${cleanBase}/\${remoteEntity}\`;
+    const res = await fetch(targetUrl, {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+      signal: AbortSignal.timeout(8000)
+    });
+    if (res.status === 401) {
+      const err = new Error(\`SAP authentication failed (HTTP 401) on destination "\${REMOTE_CONFIG.destinationName}".\`);
+      err.statusCode = 401;
+      throw err;
+    }
+    if (res.status === 403) {
+      const err = new Error(\`SAP authorization blocked (HTTP 403) on destination "\${REMOTE_CONFIG.destinationName}".\`);
+      err.statusCode = 403;
+      throw err;
+    }
+    if (!res.ok) {
+      const err = new Error(\`SAP remote endpoint returned HTTP \${res.status}.\`);
+      err.statusCode = res.status;
+      throw err;
+    }
+    const body = await res.json();
+    return body?.d?.results || body?.value || (Array.isArray(body) ? body : []);
+  }
+
+  const err = new Error(\`SAP destination "\${REMOTE_CONFIG.destinationName}" is unavailable and mock fallback is disabled.\`);
+  err.statusCode = 502;
+  throw err;
+}
+
+module.exports = { REMOTE_CONFIG, fetchRemoteEntities, sanitizeRemoteError };
+`
+      : null;
+
+    const remoteRequireLine = remoteService
+      ? `const { fetchRemoteEntities } = require('./lib/remoteConnector');\n`
+      : '';
+    const remoteReadBlock = remoteService
+      ? `    // Remote SAP read delegation (strictly GET-only)
+    this.on('READ', entityName, async (req) => {
+      try {
+        return await fetchRemoteEntities(entityName, req.query);
+      } catch (err) {
+        req.reject(err.statusCode || 502, err.message);
+      }
+    });`
+      : `    // Local fallback persistence only when no external cds.db is bound
+    if (!hasExternalDb) {
+      this.on('READ', entityName, (req) => {
+        return localStore.select(entityName, req.query);
+      });`;
+
     const serviceJs = `/**
- * FioriX Generated CAP Service Implementation (Sprint 4C)
+ * FioriX Generated CAP Service Implementation (Sprint 4C / 6C)
  * Source Transaction: ${tcode}
  * Service: ${serviceMeta.serviceName} (${serviceMeta.servicePath})
  * Capability Mode: ${serviceMeta.isReadOnly ? 'READ_ONLY' : 'TRANSACTIONAL'}
@@ -199,7 +304,7 @@ module.exports = { LocalInMemoryStore };
 const cds = require('@sap/cds');
 const { ENTITY_SPECS, validateEntityPayload } = require('./lib/validationRules');
 const { LocalInMemoryStore } = require('./lib/localStore');
-
+${remoteRequireLine}
 module.exports = cds.service.impl(async function () {
   const localStore = new LocalInMemoryStore();
   const hasExternalDb = Boolean(cds.db && typeof cds.db.run === 'function');
@@ -234,13 +339,9 @@ module.exports = cds.service.impl(async function () {
       });
     }
 
-    // Local fallback persistence only when no external cds.db is bound
-    if (!hasExternalDb) {
-      this.on('READ', entityName, (req) => {
-        return localStore.select(entityName, req.query);
-      });
+${remoteReadBlock}
 
-      if (!spec.isReadOnly) {
+${remoteService ? '' : `      if (!spec.isReadOnly) {
         this.on('CREATE', entityName, (req) => {
           return localStore.insert(entityName, req.data, spec.keys);
         });
@@ -253,7 +354,7 @@ module.exports = cds.service.impl(async function () {
           return localStore.remove(entityName, keys);
         });
       }
-    }
+    }`}
 
     this.after('READ', entityName, (results) => {
       return results;
@@ -263,7 +364,7 @@ ${actionHandlers}
 });
 `;
 
-    return [
+    const artifacts = [
       this._buildArtifact({
         projectId: project.projectId,
         artifactId: `CAP-SRV-RULES-${project.projectId}`,
@@ -298,6 +399,24 @@ ${actionHandlers}
         upstreamHashes
       })
     ];
+
+    if (remoteConnectorJs) {
+      artifacts.push(
+        this._buildArtifact({
+          projectId: project.projectId,
+          artifactId: `CAP-REMOTE-CONN-${project.projectId}`,
+          artifactType: 'CAP_REMOTE_CONNECTOR',
+          filePath: 'srv/lib/remoteConnector.js',
+          content: remoteConnectorJs,
+          sourceReqIds: reqIds,
+          entityIds: entities.map((e) => e.entityName),
+          dependencies: ['srv/service.js', 'package.json'],
+          upstreamHashes
+        })
+      );
+    }
+
+    return artifacts;
   }
 
   _buildArtifact({ projectId, artifactId, artifactType, filePath, content, sourceReqIds, entityIds, dependencies, upstreamHashes }) {

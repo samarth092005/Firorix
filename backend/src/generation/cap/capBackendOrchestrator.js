@@ -28,7 +28,12 @@ const CAP_BACKEND_ARTIFACT_TYPES = new Set([
   'CAP_RUNTIME_CONFIG',
   'CAP_SERVER_BOOTSTRAP',
   'CAP_APP_DIRECTORY',
-  'CAP_RUNTIME_TEST'
+  'CAP_RUNTIME_TEST',
+  'CAP_REMOTE_CONNECTOR',
+  'CAP_MTA_YAML',
+  'CAP_XS_APP_JSON',
+  'CAP_EXTERNAL_CDS',
+  'CAP_EXTERNAL_CSN'
 ]);
 
 export class CapBackendOrchestrator {
@@ -123,6 +128,8 @@ export class CapBackendOrchestrator {
       userContext
     );
 
+    const remoteService = options.remoteService || project.sapRemoteServiceSpec || null;
+
     // Phase 4B: Service Definition (srv/service.cds)
     const { artifact: serviceCdsArtifact, serviceMeta } = this.serviceDefGenerator.generate({
       project,
@@ -135,14 +142,16 @@ export class CapBackendOrchestrator {
       project,
       domainModelSpec,
       serviceMeta,
-      upstreamHashes
+      upstreamHashes,
+      remoteService
     });
 
     // Phase 4A: Project Structure & Runtime Configuration (package.json, .cdsrc.json, server.js, test/*, app/*)
     const projectArtifacts = this.projectGenerator.generate({
       project,
       serviceMeta,
-      upstreamHashes
+      upstreamHashes,
+      remoteService
     });
 
     const generatedArtifacts = [serviceCdsArtifact, ...handlerArtifacts, ...projectArtifacts];

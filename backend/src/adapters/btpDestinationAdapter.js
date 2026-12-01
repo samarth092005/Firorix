@@ -229,6 +229,8 @@ export function extractSafeHttpErrorEvidence(response, requestContext = {}) {
 export class BtpDestinationAdapter {
   constructor(options = {}) {
     this.destinationName = options.destinationName || process.env.SAP_DESTINATION_NAME || 'S21';
+    this.fioriDestinationName = options.fioriDestinationName || process.env.SAP_FIORI_DESTINATION_NAME || 'S21_FIORI';
+    this.supportedDestinations = Array.from(new Set([this.destinationName, this.fioriDestinationName, 'S21', 'S21_FIORI']));
     this.sapClient = options.sapClient || process.env.SAP_CLIENT || '200';
     this.timeoutMs = Number(options.timeoutMs || process.env.SAP_TIMEOUT_MS) || 1500;
     this.adminSecret = options.adminSecret || process.env.Fiorify_ADMIN_SECRET || '';
@@ -746,9 +748,14 @@ export class BtpDestinationAdapter {
     const networkErrorCodes = ['ECONNREFUSED', 'ENOTFOUND', 'EHOSTUNREACH', 'EAI_AGAIN'];
     if (networkErrorCodes.includes(err?.code) || cleanMessage.includes('ENOTFOUND') || cleanMessage.includes('ECONNREFUSED')) {
       this.lastFailureTime = Date.now();
+      const destUrlHint = String(safeRequestContext?.url || safeRequestContext?.destinationUrl || '');
       const isVirtualHost = Boolean(
+        this.destinationName === 'S21' ||
+        this.destinationName === 'S21_FIORI' ||
         this.destinationName === (process.env.SAP_DESTINATION_NAME || 'S21') ||
-        destinationUrl.includes('virtual')
+        String(safeRequestContext?.proxyType || '').toLowerCase() === 'onpremise' ||
+        destUrlHint.includes('virtual') ||
+        destUrlHint.includes('kbl_fiori')
       );
       const remediation = isVirtualHost
         ? 'Target URL (http://kbl_fiori:8000) is an OnPremise virtual host mapped in SAP Cloud Connector. For local developer execution, an active tunnel to the BTP Connectivity proxy (e.g., port 20003) or corporate VPN line-of-sight is required.'

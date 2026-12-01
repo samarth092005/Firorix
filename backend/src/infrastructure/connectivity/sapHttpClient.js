@@ -57,10 +57,12 @@ export class SapHttpClient {
     const cleanHost = String(host).toLowerCase().trim();
 
     if (Array.isArray(this.allowedHosts) && this.allowedHosts.length > 0) {
-      return this.allowedHosts.some(h => {
+      const envMatched = this.allowedHosts.some(h => {
         const clean = h.toLowerCase().trim();
         return cleanHost === clean || cleanHost.startsWith(`${clean}:`);
       });
+      if (envMatched) return true;
+      if (this.strictAllowedHosts) return false;
     }
 
     if (process.env.SAP_HOST) {
