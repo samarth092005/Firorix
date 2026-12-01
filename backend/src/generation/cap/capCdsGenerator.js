@@ -10,11 +10,13 @@
 import crypto from 'node:crypto';
 import { computeSha256 } from '../abap/abapArtifactContract.js';
 
+const safeScale = (val, def = 2) => (val !== undefined && val !== null && Number.isFinite(Number(val)) ? Number(val) : def);
+
 const TYPE_MAP = Object.freeze({
   String: (attr) => `String(${Math.max(1, Math.min(5000, Number(attr.length) || 40))})`,
   Integer: () => 'Integer',
   Int64: () => 'Int64',
-  Decimal: (attr) => `Decimal(${Number(attr.precision) || 15}, ${Number(attr.scale) ?? 2})`,
+  Decimal: (attr) => `Decimal(${Number(attr.precision) || 15}, ${safeScale(attr.scale, 2)})`,
   Date: () => 'Date',
   Time: () => 'Time',
   Timestamp: () => 'Timestamp',
@@ -26,9 +28,9 @@ const TYPE_MAP = Object.freeze({
   'abap.numc': (attr) => `String(${Math.max(1, Math.min(255, Number(attr.length) || 10))})`,
   'abap.int4': () => 'Integer',
   'abap.int8': () => 'Int64',
-  'abap.dec': (attr) => `Decimal(${Number(attr.precision) || 15}, ${Number(attr.scale) ?? 2})`,
-  'abap.curr': (attr) => `Decimal(${Number(attr.precision) || 15}, ${Number(attr.scale) ?? 2})`,
-  'abap.quan': (attr) => `Decimal(${Number(attr.precision) || 13}, ${Number(attr.scale) ?? 3})`,
+  'abap.dec': (attr) => `Decimal(${Number(attr.precision) || 15}, ${safeScale(attr.scale, 2)})`,
+  'abap.curr': (attr) => `Decimal(${Number(attr.precision) || 15}, ${safeScale(attr.scale, 2)})`,
+  'abap.quan': (attr) => `Decimal(${Number(attr.precision) || 13}, ${safeScale(attr.scale, 3)})`,
   'abap.cuky': () => 'String(5)',
   'abap.unit': () => 'String(3)',
   'abap.dats': () => 'Date',
@@ -167,7 +169,7 @@ export class CapCdsGenerator {
         if (!hasKey) {
           lines.push(`  key ID : UUID;`);
         }
-        const seenAttr = new Set();
+        const seenAttr = new Set(['createdat', 'createdby', 'modifiedat', 'modifiedby']);
         for (const attr of attrs) {
           const attrName = sanitizeCdsIdentifier(attr.name, 'field');
           if (seenAttr.has(attrName.toLowerCase())) continue;

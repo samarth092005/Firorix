@@ -351,6 +351,7 @@ export class GenerationProjectStore {
       if (patch.requirementsSpec !== undefined) existing.requirementsSpec = patch.requirementsSpec;
       if (patch.domainModelSpec !== undefined) existing.domainModelSpec = patch.domainModelSpec;
       if (patch.cdsValidationReport !== undefined) existing.cdsValidationReport = patch.cdsValidationReport;
+      if (patch.capBackendValidationReport !== undefined) existing.capBackendValidationReport = patch.capBackendValidationReport;
       if (patch.dataModelSpec !== undefined) existing.dataModelSpec = patch.dataModelSpec;
       if (patch.assessmentContext !== undefined) existing.assessmentContext = patch.assessmentContext;
       if (patch.architectureSpec !== undefined) existing.architectureSpec = patch.architectureSpec;

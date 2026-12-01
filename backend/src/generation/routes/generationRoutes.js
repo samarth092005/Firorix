@@ -7,6 +7,7 @@
 import http from 'node:http';
 import { defaultRequirementsService } from '../requirements/requirementsService.js';
 import { defaultDataModelService } from '../datamodel/dataModelService.js';
+import { defaultCapBackendOrchestrator } from '../cap/capBackendOrchestrator.js';
 import { defaultCdsReuseRegistry } from '../datamodel/cdsReuseRegistry.js';
 import { defaultGenerationProjectService } from '../projects/generationProjectService.js';
 import { defaultGenerationProjectStore } from '../projects/generationProjectStore.js';
@@ -355,6 +356,78 @@ export async function handleGenerationRoutes(req, res, url, context = {}) {
     const projectId = decodeURIComponent(cdsHistMatch[1]);
     try {
       const result = await dataModelService.getCapCdsHistory(projectId, currentUser);
+      sendJson(res, 200, result);
+    } catch (err) {
+      sendError(res, err);
+    }
+    return true;
+  }
+
+  // 8H. POST /api/v1/generation/projects/:projectId/cap/generate (Sprint 4)
+  const capGenMatch = pathname.match(/^\/api\/v1\/generation\/projects\/([^/]+)\/cap\/generate$/);
+  if (req.method === 'POST' && capGenMatch) {
+    if (!requirePermission(PERMISSIONS.GENERATION_MANAGE)) return true;
+    const projectId = decodeURIComponent(capGenMatch[1]);
+    try {
+      const payload = await readJsonBody(req);
+      const result = await defaultCapBackendOrchestrator.generateCapBackend(projectId, payload, currentUser);
+      sendJson(res, 200, result);
+    } catch (err) {
+      sendError(res, err);
+    }
+    return true;
+  }
+
+  // 8I. GET /api/v1/generation/projects/:projectId/cap/artifacts
+  const capArtsMatch = pathname.match(/^\/api\/v1\/generation\/projects\/([^/]+)\/cap\/artifacts$/);
+  if (req.method === 'GET' && capArtsMatch) {
+    if (!requirePermission(PERMISSIONS.GENERATION_MANAGE)) return true;
+    const projectId = decodeURIComponent(capArtsMatch[1]);
+    try {
+      const result = await defaultCapBackendOrchestrator.getCapBackendArtifacts(projectId, currentUser);
+      sendJson(res, 200, result);
+    } catch (err) {
+      sendError(res, err);
+    }
+    return true;
+  }
+
+  // 8J. POST /api/v1/generation/projects/:projectId/cap/validate
+  const capValMatch = pathname.match(/^\/api\/v1\/generation\/projects\/([^/]+)\/cap\/validate$/);
+  if (req.method === 'POST' && capValMatch) {
+    if (!requirePermission(PERMISSIONS.GENERATION_MANAGE)) return true;
+    const projectId = decodeURIComponent(capValMatch[1]);
+    try {
+      const payload = await readJsonBody(req);
+      const result = await defaultCapBackendOrchestrator.validateCapBackend(projectId, payload, currentUser);
+      sendJson(res, 200, result);
+    } catch (err) {
+      sendError(res, err);
+    }
+    return true;
+  }
+
+  // 8K. GET /api/v1/generation/projects/:projectId/cap/validation
+  const capValGetMatch = pathname.match(/^\/api\/v1\/generation\/projects\/([^/]+)\/cap\/validation$/);
+  if (req.method === 'GET' && capValGetMatch) {
+    if (!requirePermission(PERMISSIONS.GENERATION_MANAGE)) return true;
+    const projectId = decodeURIComponent(capValGetMatch[1]);
+    try {
+      const result = await defaultCapBackendOrchestrator.getCapBackendValidation(projectId, currentUser);
+      sendJson(res, 200, result);
+    } catch (err) {
+      sendError(res, err);
+    }
+    return true;
+  }
+
+  // 8L. GET /api/v1/generation/projects/:projectId/cap/history
+  const capHistMatch = pathname.match(/^\/api\/v1\/generation\/projects\/([^/]+)\/cap\/history$/);
+  if (req.method === 'GET' && capHistMatch) {
+    if (!requirePermission(PERMISSIONS.GENERATION_MANAGE)) return true;
+    const projectId = decodeURIComponent(capHistMatch[1]);
+    try {
+      const result = await defaultCapBackendOrchestrator.getCapBackendHistory(projectId, currentUser);
       sendJson(res, 200, result);
     } catch (err) {
       sendError(res, err);
