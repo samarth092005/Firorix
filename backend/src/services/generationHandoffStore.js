@@ -17,8 +17,9 @@ import { GenerationHandoffRepository } from '../infrastructure/db/repositories/g
 import { defaultCryptographicSignatureService } from '../infrastructure/security/cryptographicSignatureService.js';
 
 const __filename = fileURLToPath(import.meta.url);
+import { resolveRuntimeDataFile } from '../infrastructure/config/dataPaths.js';
 const __dirname = path.dirname(__filename);
-const DEFAULT_STORAGE_PATH = path.resolve(__dirname, '../../data/generationHandoffs.json');
+const DEFAULT_STORAGE_PATH = resolveRuntimeDataFile('generationHandoffs.json');
 
 export class GenerationHandoffStore {
   constructor(storagePath = DEFAULT_STORAGE_PATH, assessmentStore = defaultAssessmentStore, options = {}) {

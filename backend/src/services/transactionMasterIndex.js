@@ -16,10 +16,11 @@ import { fileURLToPath } from 'node:url';
 import { STANDARD_TRANSACTION_CATALOG } from './standardTransactionKnowledge.js';
 
 const __filename = fileURLToPath(import.meta.url);
+import { resolveRuntimeDataFile } from '../infrastructure/config/dataPaths.js';
 const __dirname = path.dirname(__filename);
 
 export function resolveMasterIndexPath() {
-  return path.resolve(__dirname, '../../data/transaction_master_snapshot.json');
+  return resolveRuntimeDataFile('transaction_master_snapshot.json');
 }
 
 export const TRANSACTION_PROVENANCE = Object.freeze({

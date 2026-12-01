@@ -108,13 +108,17 @@ test('Fiorify S1.4 — Live Persistence HTTP API Integration Tests (PostgreSQL)'
   await t.test('1. Create a test assessment via POST /api/v1/assessments', async () => {
     const res = await makeRequest(server, { method: 'POST', path: '/api/v1/assessments' }, {
       id: testAssessmentId,
-      tcode: 'VA01',
+      // Custom namespace: a BUILD outcome is legitimate here. A standard
+      // transaction with a verified standard app (e.g. VA01) is correctly
+      // routed to ADD_AND_CONFIGURE and cannot be handed off for generation.
+      tcode: 'ZSD_S1_LIVE',
       systemId: 'S21',
       client: '200',
-      description: 'Live S1 Persistence Test for Sales Order Creation',
+      description: 'Live S1 Persistence Test for custom sales order capture',
       businessArea: 'Sales and Distribution',
       fitGapScore: 82.5,
       recommendation: {
+        outcome: 'BUILD',
         action: 'BUILD',
         confidence: 'HIGH',
         justification: 'High fit score with critical functional gaps'
@@ -136,7 +140,7 @@ test('Fiorify S1.4 — Live Persistence HTTP API Integration Tests (PostgreSQL)'
     const res = await makeRequest(server, { method: 'GET', path: `/api/v1/assessments/${testAssessmentId}` });
     assert.equal(res.status, 200, `Expected HTTP 200, got ${res.status}`);
     assert.equal(res.body.assessment.id, testAssessmentId);
-    assert.equal(res.body.assessment.transactionCode, 'VA01');
+    assert.equal(res.body.assessment.transactionCode, 'ZSD_S1_LIVE');
     assert.equal(res.body.assessment.fitGapScore, 82.5);
   });
 
@@ -207,7 +211,7 @@ test('Fiorify S1.4 — Live Persistence HTTP API Integration Tests (PostgreSQL)'
       projectName: 'Live S1 Modernization Project',
       origin: 'STANDALONE',
       sourceAssessmentId: testAssessmentId,
-      sourceTransactionCode: 'VA01',
+      sourceTransactionCode: 'ZSD_S1_LIVE',
       sourceSystemId: 'S21',
       sourceClient: '200',
       description: 'Testing live PostgreSQL project persistence'

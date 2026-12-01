@@ -1,0 +1,16 @@
+{
+  "_comment": "Test lane assignment. Files not listed run in the sqlite lane. See backend/scripts/run-tests.mjs and TESTING_BASELINE.md.",
+  "postgres": [
+    "generationPostgresIntegration.test.js",
+    "s1LivePersistenceIntegration.test.js",
+    "s1PersistenceFoundation.test.js",
+    "s2SapConnectivity.test.js",
+    "s2SecurityFoundation.test.js",
+    "s3CanonicalCatalogue.test.js",
+    "s4TransactionDiscovery.test.js",
+    "s5MatchingFitGapEngine.test.js",
+    "s6ModernizationWorkspace.test.js",
+    "s7GenerationSpecificationEngine.test.js"
+  ],
+  "live-sap": []
+}

@@ -15,6 +15,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { getRuntimeDataDir } from '../../infrastructure/config/dataPaths.js';
 import { defaultGenerationProjectStore } from '../projects/generationProjectStore.js';
 import { defaultStaticValidationEngine } from '../validation/staticValidationEngine.js';
 import { buildTraceabilityMatrix, renderTraceabilityMarkdown } from './traceabilityEngine.js';
@@ -22,7 +23,9 @@ import { createZipArchive } from './zipArchiver.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const DEFAULT_STORAGE_DIR = path.resolve(__dirname, '../../../../data/generation-projects');
+const DEFAULT_STORAGE_DIR = process.env.FIORIFY_DATA_DIR
+  ? path.join(getRuntimeDataDir(), 'generation-projects')
+  : path.resolve(__dirname, '../../../../data/generation-projects');
 
 export class ExportManager {
   constructor(projectStore = defaultGenerationProjectStore) {

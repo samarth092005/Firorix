@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { getRuntimeDataDir } from '../config/dataPaths.js';
 
 export class IArtifactStorage {
   async saveArtifact(tenantId, projectId, artifactName, content, metadata = {}) {
@@ -27,7 +28,7 @@ export class LocalFileSystemArtifactStorage extends IArtifactStorage {
     const baseDir = fs.existsSync(path.join(cwd, 'data', 'assessments.json'))
       ? path.join(cwd, 'data', 'artifacts')
       : path.join(cwd, 'backend', 'data', 'artifacts');
-    this.storageRoot = options.storageRoot || baseDir;
+    this.storageRoot = options.storageRoot || (process.env.FIORIFY_DATA_DIR ? path.join(getRuntimeDataDir(), 'artifacts') : baseDir);
     if (!fs.existsSync(this.storageRoot)) {
       fs.mkdirSync(this.storageRoot, { recursive: true });
     }

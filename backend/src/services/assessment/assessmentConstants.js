@@ -4,6 +4,7 @@
 
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { resolveRuntimeDataFile } from '../../infrastructure/config/dataPaths.js';
 
 export const LIFECYCLE_STATES = Object.freeze({
   DRAFT: 'DRAFT',
@@ -75,9 +76,6 @@ export function isTestRunnerActive() {
 }
 
 export function resolveDefaultStoragePath() {
-  const cwd = process.cwd();
-  if (path.basename(cwd) === 'backend') {
-    return path.resolve(cwd, 'data', 'assessments.json');
-  }
-  return path.resolve(cwd, 'backend', 'data', 'assessments.json');
+  // Runtime copy in FIORIFY_DATA_DIR, initialised from the tracked demo seed.
+  return resolveRuntimeDataFile('assessments.json');
 }

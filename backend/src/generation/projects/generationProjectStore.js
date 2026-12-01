@@ -15,6 +15,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { getRuntimeDataDir } from '../../infrastructure/config/dataPaths.js';
 import {
   GENERATION_PROJECT_SCHEMA_VERSION,
   LIFECYCLE_STATUSES,
@@ -37,7 +38,9 @@ import { STANDARD_TRANSACTION_CATALOG, synthesizeTransactionTitle } from '../../
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const DEFAULT_PROJECTS_DIR = path.resolve(__dirname, '../../../data/generation-projects');
+const DEFAULT_PROJECTS_DIR = process.env.FIORIFY_DATA_DIR
+  ? path.join(getRuntimeDataDir(), 'generation-projects')
+  : path.resolve(__dirname, '../../../data/generation-projects');
 
 export class GenerationProjectStore {
   constructor(storageDir = DEFAULT_PROJECTS_DIR, options = {}) {
@@ -51,6 +54,9 @@ export class GenerationProjectStore {
     this.tenantId = options.tenantId || 'DEFAULT-TENANT-S21';
     const persistenceMode = (process.env.FIORIFY_PERSISTENCE || process.env.Fiorify_PERSISTENCE || '').toLowerCase();
     this.useDatabase = options.useDatabase || (['postgres', 'hana'].includes(persistenceMode) && storageDir === DEFAULT_PROJECTS_DIR);
+    if (!this.useDatabase && !fs.existsSync(this.storageDir)) {
+      fs.mkdirSync(this.storageDir, { recursive: true });
+    }
     this.repository = options.repository || (this.useDatabase ? new GenerationProjectRepository() : null);
   }
 

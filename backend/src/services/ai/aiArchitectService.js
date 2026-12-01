@@ -18,8 +18,9 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 
 const __filename = fileURLToPath(import.meta.url);
+import { resolveRuntimeDataFile } from '../../infrastructure/config/dataPaths.js';
 const __dirname = path.dirname(__filename);
-const PERSISTENT_CACHE_PATH = path.resolve(__dirname, '../../../data/ai_blueprint_cache.json');
+const PERSISTENT_CACHE_PATH = resolveRuntimeDataFile('ai_blueprint_cache.json', { seedFromTracked: false });
 const MAX_COPILOT_AI_CALLS = 5;
 
 const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
