@@ -826,6 +826,78 @@ export async function handleGenerationRoutes(req, res, url, context = {}) {
     return true;
   }
 
+  // 31B. POST /api/v1/generation/projects/:projectId/fiori/cap/generate (Sprint 5)
+  const capFioriGenMatch = pathname.match(/^\/api\/v1\/generation\/projects\/([^/]+)\/fiori\/cap\/generate$/);
+  if (req.method === 'POST' && capFioriGenMatch) {
+    if (!requirePermission(PERMISSIONS.GENERATION_MANAGE)) return true;
+    const projectId = decodeURIComponent(capFioriGenMatch[1]);
+    try {
+      const payload = await readJsonBody(req);
+      const result = await fioriGeneratorEngine.generateCapFioriApplication(projectId, payload, currentUser);
+      sendJson(res, 200, result);
+    } catch (err) {
+      sendError(res, err);
+    }
+    return true;
+  }
+
+  // 31C. GET /api/v1/generation/projects/:projectId/fiori/cap/artifacts
+  const capFioriArtsMatch = pathname.match(/^\/api\/v1\/generation\/projects\/([^/]+)\/fiori\/cap\/artifacts$/);
+  if (req.method === 'GET' && capFioriArtsMatch) {
+    if (!requirePermission(PERMISSIONS.GENERATION_MANAGE)) return true;
+    const projectId = decodeURIComponent(capFioriArtsMatch[1]);
+    try {
+      const result = await fioriGeneratorEngine.getCapFioriArtifacts(projectId, currentUser);
+      sendJson(res, 200, result);
+    } catch (err) {
+      sendError(res, err);
+    }
+    return true;
+  }
+
+  // 31D. POST /api/v1/generation/projects/:projectId/fiori/cap/validate
+  const capFioriValMatch = pathname.match(/^\/api\/v1\/generation\/projects\/([^/]+)\/fiori\/cap\/validate$/);
+  if (req.method === 'POST' && capFioriValMatch) {
+    if (!requirePermission(PERMISSIONS.GENERATION_MANAGE)) return true;
+    const projectId = decodeURIComponent(capFioriValMatch[1]);
+    try {
+      const payload = await readJsonBody(req);
+      const result = await fioriGeneratorEngine.validateCapFioriApplication(projectId, payload, currentUser);
+      sendJson(res, 200, result);
+    } catch (err) {
+      sendError(res, err);
+    }
+    return true;
+  }
+
+  // 31E. GET /api/v1/generation/projects/:projectId/fiori/cap/validation
+  const capFioriValGetMatch = pathname.match(/^\/api\/v1\/generation\/projects\/([^/]+)\/fiori\/cap\/validation$/);
+  if (req.method === 'GET' && capFioriValGetMatch) {
+    if (!requirePermission(PERMISSIONS.GENERATION_MANAGE)) return true;
+    const projectId = decodeURIComponent(capFioriValGetMatch[1]);
+    try {
+      const result = await fioriGeneratorEngine.getCapFioriValidation(projectId, currentUser);
+      sendJson(res, 200, result);
+    } catch (err) {
+      sendError(res, err);
+    }
+    return true;
+  }
+
+  // 31F. GET /api/v1/generation/projects/:projectId/fiori/cap/history
+  const capFioriHistMatch = pathname.match(/^\/api\/v1\/generation\/projects\/([^/]+)\/fiori\/cap\/history$/);
+  if (req.method === 'GET' && capFioriHistMatch) {
+    if (!requirePermission(PERMISSIONS.GENERATION_MANAGE)) return true;
+    const projectId = decodeURIComponent(capFioriHistMatch[1]);
+    try {
+      const result = await fioriGeneratorEngine.getCapFioriHistory(projectId, currentUser);
+      sendJson(res, 200, result);
+    } catch (err) {
+      sendError(res, err);
+    }
+    return true;
+  }
+
   // 32. GET /api/v1/generation/projects/:projectId/fiori/artifacts/:artifactId
   const fioriSingleArtMatch = pathname.match(/^\/api\/v1\/generation\/projects\/([^/]+)\/fiori\/artifacts\/([^/]+)$/);
   if (req.method === 'GET' && fioriSingleArtMatch) {

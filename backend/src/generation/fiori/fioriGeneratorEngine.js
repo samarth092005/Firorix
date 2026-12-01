@@ -13,11 +13,17 @@ import { createFioriArtifact, FIORI_ARTIFACT_TYPES } from './fioriArtifactContra
 import { ArtifactRegistry } from '../artifacts/artifactRegistry.js';
 import { defaultGenerationProjectStore } from '../projects/generationProjectStore.js';
 import { defaultArchitectureDecisionEngine } from '../architecture/architectureDecisionEngine.js';
+import { defaultCapFioriContractExtractor } from './capFioriContractExtractor.js';
+import { defaultCapFioriAppGenerator } from './capFioriAppGenerator.js';
+import { defaultCapFioriValidator } from './capFioriValidator.js';
 
 export class FioriGeneratorEngine {
-  constructor(projectStore = defaultGenerationProjectStore, archEngine = defaultArchitectureDecisionEngine) {
+  constructor(projectStore = defaultGenerationProjectStore, archEngine = defaultArchitectureDecisionEngine, options = {}) {
     this.projectStore = projectStore;
     this.archEngine = archEngine;
+    this.capContractExtractor = options.capContractExtractor || defaultCapFioriContractExtractor;
+    this.capAppGenerator = options.capAppGenerator || defaultCapFioriAppGenerator;
+    this.capValidator = options.capValidator || defaultCapFioriValidator;
   }
 
   /**
@@ -137,6 +143,177 @@ export class FioriGeneratorEngine {
       artifacts: Object.values(registry.artifacts).filter((a) => a.filePath.startsWith('webapp/') || a.filePath.includes('ui5.yaml') || a.filePath.includes('ui5-mock.yaml') || a.filePath === 'mockserver.js' || a.filePath === 'start.js' || a.filePath === 'LOCAL_SETUP.md' || a.filePath === 'RUNBOOK.md' || a.filePath === 'manifest.yml' || a.objectName === 'README_FIORI' || a.filePath === 'package.json'),
       runRecord
     };
+  }
+
+  /**
+   * Sprint 5: CAP-Native Enterprise Fiori Application Generation (5A-5D).
+   */
+  async generateCapFioriApplication(projectId, options = {}, userContext = null) {
+    const project = await this.projectStore.getProject(projectId, userContext);
+    if (!project) {
+      const err = new Error(`Generation project "${projectId}" not found.`);
+      err.code = 'NOT_FOUND';
+      throw err;
+    }
+
+    const contract = this.capContractExtractor.extract(project);
+    const fioriArtifacts = this.capAppGenerator.generate(contract);
+
+    const allExisting = Object.values(project.artifactRegistry?.artifacts || {});
+    const capArtifacts = allExisting.filter((a) => !String(a.filePath || '').startsWith('app/'));
+
+    const validationResult = await this.capValidator.validate({
+      fioriArtifacts,
+      capArtifacts,
+      contract,
+      verifyRuntime: options.verifyRuntime !== false
+    });
+
+    const registry = ArtifactRegistry.getRegistry(project);
+    if (!validationResult.isValid) {
+      registry.generationRuns.push({
+        runId: `RUN-CAP-FIORI-FAIL-${Date.now()}`,
+        projectId,
+        phase: 'SPRINT_5_CAP_FIORI',
+        startedAt: new Date().toISOString(),
+        completedAt: new Date().toISOString(),
+        result: 'FAILED',
+        errors: validationResult.findings.filter((f) => f.severity === 'ERROR'),
+        warnings: validationResult.findings.filter((f) => f.severity === 'WARNING')
+      });
+      await this.projectStore.updateProject(
+        projectId,
+        { artifactRegistry: registry, fioriValidationReport: validationResult },
+        userContext
+      );
+      const err = new Error(`CAP Fiori validation failed with ${validationResult.errorsCount} error(s).`);
+      err.code = 'FIORI_VALIDATION_FAILED';
+      err.issues = validationResult.findings;
+      throw err;
+    }
+
+    const runRecord = ArtifactRegistry.commitArtifacts(project, fioriArtifacts, {
+      forceOverwrite: options.forceOverwrite === true,
+      phase: 'SPRINT_5_CAP_FIORI'
+    });
+    runRecord.appSlug = contract.appSlug;
+    runRecord.floorplan = contract.floorplan;
+    runRecord.serviceName = contract.serviceName;
+    runRecord.servicePath = contract.servicePath;
+    runRecord.validationStatus = validationResult.status;
+
+    for (const artId of runRecord.generatedArtifactIds) {
+      const art = project.artifactRegistry.artifacts[artId];
+      if (art) {
+        art.validationStatus = validationResult.status;
+      }
+    }
+
+    const updated = await this.projectStore.updateProject(
+      projectId,
+      {
+        artifactRegistry: project.artifactRegistry,
+        fioriValidationReport: validationResult,
+        fioriConfig: {
+          ...(project.fioriConfig || {}),
+          appId: contract.appId,
+          appSlug: contract.appSlug,
+          floorplan: contract.floorplan,
+          serviceName: contract.serviceName,
+          servicePath: contract.servicePath,
+          isReadOnly: contract.isReadOnly
+        },
+        isEngineOperation: true
+      },
+      userContext
+    );
+
+    const savedFiori = Object.values(updated.artifactRegistry?.artifacts || {}).filter((a) =>
+      String(a.filePath || '').startsWith(`app/${contract.appSlug}/`)
+    );
+
+    return {
+      success: true,
+      projectId,
+      contract: {
+        appId: contract.appId,
+        appSlug: contract.appSlug,
+        floorplan: contract.floorplan,
+        serviceName: contract.serviceName,
+        servicePath: contract.servicePath,
+        isReadOnly: contract.isReadOnly,
+        canCreate: contract.canCreate,
+        actions: contract.actions,
+        isNeedsClarification: contract.isNeedsClarification
+      },
+      artifacts: savedFiori,
+      validation: validationResult,
+      runRecord
+    };
+  }
+
+  async validateCapFioriApplication(projectId, options = {}, userContext = null) {
+    const project = await this.projectStore.getProject(projectId, userContext);
+    if (!project) {
+      const err = new Error(`Generation project "${projectId}" not found.`);
+      err.code = 'NOT_FOUND';
+      throw err;
+    }
+    const contract = this.capContractExtractor.extract(project);
+    const allArts = Object.values(project.artifactRegistry?.artifacts || {});
+    const fioriArtifacts = Array.isArray(options.artifacts)
+      ? options.artifacts
+      : allArts.filter((a) => String(a.filePath || '').startsWith(`app/${contract.appSlug}/`));
+    const capArtifacts = allArts.filter((a) => !String(a.filePath || '').startsWith('app/'));
+
+    const validationResult = await this.capValidator.validate({
+      fioriArtifacts,
+      capArtifacts,
+      contract,
+      verifyRuntime: options.verifyRuntime !== false
+    });
+
+    if (options.persist === true) {
+      await this.projectStore.updateProject(projectId, { fioriValidationReport: validationResult }, userContext);
+    }
+
+    return { success: true, projectId, validation: validationResult };
+  }
+
+  async getCapFioriArtifacts(projectId, userContext = null) {
+    const project = await this.projectStore.getProject(projectId, userContext);
+    if (!project) {
+      const err = new Error(`Generation project "${projectId}" not found.`);
+      err.code = 'NOT_FOUND';
+      throw err;
+    }
+    const artifacts = Object.values(project.artifactRegistry?.artifacts || {}).filter(
+      (a) => String(a.filePath || '').startsWith('app/') && a.filePath !== 'app/.gitkeep'
+    );
+    return { success: true, projectId, artifacts };
+  }
+
+  async getCapFioriValidation(projectId, userContext = null) {
+    const project = await this.projectStore.getProject(projectId, userContext);
+    if (!project) {
+      const err = new Error(`Generation project "${projectId}" not found.`);
+      err.code = 'NOT_FOUND';
+      throw err;
+    }
+    return { success: true, projectId, validation: project.fioriValidationReport || null };
+  }
+
+  async getCapFioriHistory(projectId, userContext = null) {
+    const project = await this.projectStore.getProject(projectId, userContext);
+    if (!project) {
+      const err = new Error(`Generation project "${projectId}" not found.`);
+      err.code = 'NOT_FOUND';
+      throw err;
+    }
+    const history = (project.artifactRegistry?.generationRuns || []).filter(
+      (r) => String(r.phase || '').includes('CAP_FIORI')
+    );
+    return { success: true, projectId, history };
   }
 }
 

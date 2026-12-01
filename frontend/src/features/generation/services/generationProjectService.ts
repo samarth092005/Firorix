@@ -843,6 +843,35 @@ export class FrontendGenerationProjectService {
   }
 
   /**
+   * Sprint 5: Synthesizes CAP-native SAP Fiori application under app/<appSlug>/.
+   */
+  async generateCapFiori(projectId: string, config: any = {}): Promise<{ artifacts: GeneratedArtifact[]; validation: any; contract: any; runRecord: GenerationRun }> {
+    const res = await authFetch(`${API_PROJECTS}/${encodeURIComponent(projectId)}/fiori/cap/generate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(config)
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.errorMessage || `CAP Fiori generation failed (HTTP ${res.status})`);
+    }
+    return data;
+  }
+
+  async validateCapFiori(projectId: string, options: any = {}): Promise<{ validation: any }> {
+    const res = await authFetch(`${API_PROJECTS}/${encodeURIComponent(projectId)}/fiori/cap/validate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(options)
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.errorMessage || `CAP Fiori validation failed (HTTP ${res.status})`);
+    }
+    return data;
+  }
+
+  /**
    * Retrieves all generated artifacts from the shared registry.
    */
   async getArtifacts(projectId: string): Promise<{ count: number; artifacts: GeneratedArtifact[]; version: number }> {

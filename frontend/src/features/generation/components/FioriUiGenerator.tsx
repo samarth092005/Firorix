@@ -56,7 +56,11 @@ export const FioriUiGenerator: React.FC<FioriUiGeneratorProps> = ({
     try {
       const res = await frontendGenerationProjectService.getArtifacts(project.projectId);
       const uiArts = (res.artifacts || []).filter(
-        (a) => a.filePath.startsWith('webapp/') || a.filePath.includes('ui5.yaml') || a.objectName === 'README_FIORI' || a.filePath === 'package.json'
+        (a) =>
+          (a.filePath.startsWith('app/') && a.filePath !== 'app/.gitkeep') ||
+          a.filePath.startsWith('webapp/') ||
+          a.filePath.includes('ui5.yaml') ||
+          a.objectName === 'README_FIORI'
       );
       setArtifacts(uiArts);
       if (uiArts.length > 0 && !selectedArtifactId) {
@@ -80,18 +84,28 @@ export const FioriUiGenerator: React.FC<FioriUiGeneratorProps> = ({
     }
   }, [selectedArtifact]);
 
+  const isCapProject = (project as any).targetArchitecture === 'CAP' || Boolean((project as any).capBackendValidationReport);
+
   const handleGenerateFiori = async () => {
     setIsGenerating(true);
     setError(null);
     setSuccessMsg(null);
     try {
-      const res = await frontendGenerationProjectService.generateFiori(project.projectId, {
-        ...(project.requirementsSpec?.uiPreferences || {}),
-        appId,
-        pageTitle: appTitle,
-        forceOverwrite: true
-      });
-      setSuccessMsg(`Successfully generated ${res.totalGenerated} Fiori Elements project files!`);
+      if (isCapProject) {
+        const res = await frontendGenerationProjectService.generateCapFiori(project.projectId, {
+          forceOverwrite: false
+        });
+        setValidationReport(res.validation || null);
+        setSuccessMsg(`Generated ${res.artifacts.length} CAP-native SAP Fiori files (${res.contract?.floorplan})!`);
+      } else {
+        const res = await frontendGenerationProjectService.generateFiori(project.projectId, {
+          ...(project.requirementsSpec?.uiPreferences || {}),
+          appId,
+          pageTitle: appTitle,
+          forceOverwrite: true
+        });
+        setSuccessMsg(`Successfully generated ${res.totalGenerated} Fiori Elements project files!`);
+      }
       await loadArtifacts();
       const updated = await frontendGenerationProjectService.getProject(project.projectId);
       onProjectUpdated(updated);

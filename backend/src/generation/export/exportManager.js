@@ -85,8 +85,32 @@ export class ExportManager {
       throw err;
     }
 
-    // 1. Static validation check
-    const validationResult = defaultStaticValidationEngine.validateProject(project);
+    // 1. Static / CAP validation check
+    let validationResult;
+    const isCapProject =
+      project.targetArchitecture === 'CAP' ||
+      Boolean(project.capBackendValidationReport) ||
+      Boolean(project.cdsValidationReport);
+    if (isCapProject) {
+      const findings = [
+        ...(project.cdsValidationReport?.findings || []),
+        ...(project.capBackendValidationReport?.findings || []),
+        ...(project.fioriValidationReport?.findings || [])
+      ];
+      if (!project.capBackendValidationReport?.isValid) {
+        findings.push({
+          code: 'CAP_BACKEND_NOT_VALIDATED',
+          severity: 'ERROR',
+          message: 'CAP backend must pass validation before export.'
+        });
+      }
+      validationResult = {
+        isValid: findings.filter((f) => f.severity === 'ERROR').length === 0,
+        findings
+      };
+    } else {
+      validationResult = defaultStaticValidationEngine.validateProject(project);
+    }
     const errors = (validationResult.findings || []).filter((f) => f.severity === 'ERROR');
     const warnings = (validationResult.findings || []).filter((f) => f.severity === 'WARNING');
 

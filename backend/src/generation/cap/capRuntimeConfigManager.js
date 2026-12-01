@@ -120,6 +120,7 @@ async function createCapApp(options = {}) {
 
   const app = express();
   app.use(express.json());
+  app.use('/app', express.static(path.join(rootDir, 'app')));
 
   app.get('/health', (_req, res) => {
     res.json({
