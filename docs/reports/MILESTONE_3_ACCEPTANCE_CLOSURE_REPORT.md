@@ -19,7 +19,7 @@ Milestone 3 ("Persistence Durability, Security Hardening, Multi-Tenant Isolation
 All six critical architectural contradictions identified in previous reviews have been resolved with production code, reproducible tests, and cryptographic safeguards:
 1. **Database Architecture Reconciled:** Dual-engine architecture is strictly enforced. Local development runs on PostgreSQL 16+ (or embedded Postgres in local development). Production runs strictly on SAP HANA Cloud via HDI container bindings. In-memory and JSON file persistence fallbacks are completely eliminated and will fail-closed in production (`NODE_ENV=production`).
 2. **Security Ticket Taxonomy Restored:** The 12 SEC tickets (SEC-001 through SEC-012) have been reconciled against the original worklist and verified with 100% test coverage in `secMasterRegressionSuite.test.js`.
-3. **Privileged Credential Purge:** All hardcoded demonstration passwords (including `ArchitectPass@2026`, `AdminPass@2026`, and user credentials) have been eradicated from source code, fixtures, and documentation. In production, demo user arrays are empty (`[]`), requiring real SAP Cloud Identity Services (IAS) / XSUAA tokens.
+3. **Privileged Credential Purge:** All hardcoded demonstration passwords (including `<redacted demo password>`, `<redacted demo password>`, and user credentials) have been eradicated from source code, fixtures, and documentation. In production, demo user arrays are empty (`[]`), requiring real SAP Cloud Identity Services (IAS) / XSUAA tokens.
 4. **Tenant Isolation Verification:** Tenant boundaries are strictly derived from verified cryptographic authentication contexts (JWT/claims). Client-supplied `tenantId` query parameters cannot override context. PostgreSQL Row-Level Security (RLS) policies (`current_setting('app.current_tenant_id')`) enforce cross-tenant data leak prevention.
 5. **HANA Cloud Invariants & Down-Migration Safety:** Downward schema migration (`migrateDown()`) rolls back a single version in development and is permanently blocked with `PRODUCTION_SAFETY_VIOLATION` in production mode.
 6. **S21 Separation of Concerns:** Clear demarcation has been established between Fiorify's Cloud Foundry application persistence (SAP HANA Cloud HDI container) and SAP S21's read-only transactional repository. S21 is accessed exclusively over SAP BTP Destination and Connectivity services via HTTP `GET`, `HEAD`, and `OPTIONS`.
@@ -66,7 +66,7 @@ All six critical architectural contradictions identified in previous reviews hav
 
 ### Finding 3: Privileged Credential Remediation
 - **Resolution:**
-  - Hardcoded demonstration passwords (`ArchitectPass@2026`, `AdminPass@2026`, etc.) have been completely removed from `authService.js`, `localAuthProvider.js`, test files, and documentation.
+  - Hardcoded demonstration passwords (`<redacted demo password>`, `<redacted demo password>`, etc.) have been completely removed from `authService.js`, `localAuthProvider.js`, test files, and documentation.
   - Local development passwords are read from `process.env.FIORIFY_DEV_*_PASSWORD` or fallback to isolated fixture strings outside production.
   - In production (`NODE_ENV=production`), `buildDefaultUsers()` returns `[]`.
   - Added automated secret-scanning regression test `backend/test/secretScanningRegression.test.js` scanning source code and fixtures on every build.
