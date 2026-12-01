@@ -1,0 +1,102 @@
+/**
+ * FioriX generated CAP service implementation.
+ *
+ * Persistence: CAP generic handlers write to the configured database
+ * (SQLite file in development / mock mode, HANA in production).
+ * This file adds the approved business behaviour from srv/lib/rules.json:
+ * validations, status lifecycle protection, actions with role checks.
+ */
+'use strict';
+
+const cds = require('@sap/cds');
+const { rules, validateRecord, entityRules, actionsFor, isEmpty } = require('./lib/businessRules');
+
+function keyWhere(entityRule, params) {
+  const p = params && params.length ? params[params.length - 1] : {};
+  const where = {};
+  for (const k of entityRule.keys) where[k] = typeof p === 'object' ? p[k] : p;
+  return where;
+}
+
+function hasAnyRole(req, roles) {
+  return !roles || roles.length === 0 || roles.some((r) => req.user && req.user.is(r));
+}
+
+module.exports = cds.service.impl(async function () {
+  const svc = this;
+
+  for (const [entityName, er] of Object.entries(rules.entities)) {
+    const target = svc.entities[entityName];
+    if (!target) continue;
+
+    const checkChildren = (req, data) => {
+      for (const child of er.children || []) {
+        const rows = data[child.navigation];
+        if (!Array.isArray(rows)) continue;
+        rows.forEach((row, i) => {
+          for (const e of validateRecord(child.entity, row, { isCreate: true })) {
+            req.error(400, `${child.entity} ${i + 1}: ${e.message}`, `${child.navigation}/${i}/${e.field}`);
+          }
+        });
+      }
+    };
+
+    svc.before('CREATE', entityName, (req) => {
+      if (er.status && !isEmpty(req.data[er.status.field]) && req.data[er.status.field] !== er.status.initial) {
+        return req.reject(400, `${er.status.field} is set by the application (initial value ${er.status.initial}); it changes only through actions.`, er.status.field);
+      }
+      for (const f of er.readOnlyFields || []) {
+        if (!isEmpty(req.data[f])) return req.reject(400, `${f} is read-only.`, f);
+      }
+      for (const e of validateRecord(entityName, req.data, { isCreate: true })) req.error(400, e.message, e.field);
+      checkChildren(req, req.data);
+    });
+
+    svc.before('UPDATE', entityName, async (req) => {
+      const where = keyWhere(er, req.params);
+      const existing = await SELECT.one.from(target).where(where);
+      if (!existing) return req.reject(404, `${entityName} not found.`);
+      if (er.status && req.data[er.status.field] !== undefined && req.data[er.status.field] !== existing[er.status.field]) {
+        return req.reject(400, `${er.status.field} changes only through the lifecycle actions (${actionsFor(entityName).map((a) => a.name).join(', ')}).`, er.status.field);
+      }
+      for (const f of er.readOnlyFields || []) {
+        if (req.data[f] !== undefined && req.data[f] !== existing[f]) {
+          return req.reject(400, `${f} is read-only.`, f);
+        }
+      }
+      const changed = new Set(Object.keys(req.data));
+      const merged = { ...existing, ...req.data };
+      for (const e of validateRecord(entityName, merged, { isCreate: false, changed })) req.error(400, e.message, e.field);
+      checkChildren(req, req.data);
+    });
+
+    for (const action of actionsFor(entityName)) {
+      svc.on(action.name, entityName, async (req) => {
+        if (!hasAnyRole(req, action.roles)) {
+          return req.reject(403, `Action ${action.label || action.name} requires role ${action.roles.join(' or ')}.`);
+        }
+        for (const p of action.parameters || []) {
+          if (p.mandatory && isEmpty(req.data[p.name])) return req.reject(400, `Parameter ${p.name} is required for ${action.label || action.name}.`, p.name);
+        }
+        const where = keyWhere(er, req.params);
+        const row = await SELECT.one.from(target).where(where);
+        if (!row) return req.reject(404, `${entityName} not found.`);
+        const statusField = er.status && er.status.field;
+        if (statusField && action.fromStatuses.length && !action.fromStatuses.includes(row[statusField])) {
+          return req.reject(409, `${action.label || action.name} is not allowed in status ${row[statusField]} (allowed: ${action.fromStatuses.join(', ')}).`);
+        }
+        const set = {};
+        if (statusField && action.toStatus) set[statusField] = action.toStatus;
+        for (const a of action.assignments || []) {
+          if (req.data[a.fromParameter] !== undefined) set[a.field] = req.data[a.fromParameter];
+        }
+        if (Object.keys(set).length) {
+          const guard = statusField && action.fromStatuses.length ? { ...where, [statusField]: { in: action.fromStatuses } } : where;
+          const affected = await UPDATE(target).set(set).where(guard);
+          if (!affected) return req.reject(409, `${entityName} was changed concurrently; reload and try again.`);
+        }
+        return SELECT.one.from(target).where(where);
+      });
+    }
+  }
+});

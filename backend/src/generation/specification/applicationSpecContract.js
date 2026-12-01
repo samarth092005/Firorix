@@ -144,6 +144,10 @@ export function validateApplicationSpec(spec) {
       if (!IDENT.test(prm.name || '') || !SEMANTIC_TYPES.includes(prm.type)) add(`${p}.parameters[${j}]`, `Invalid parameter "${prm.name}".`);
     });
     for (const r of a.roles || []) if (!roleNames.has(r)) add(`${p}.roles`, `Action "${a.name}" references unknown role "${r}".`);
+    for (const x of a.assignments || []) {
+      if (!hasField(a.entity, x.field)) add(`${p}.assignments`, `Action "${a.name}" assigns unknown field "${a.entity}.${x.field}".`);
+      if (!(a.parameters || []).some((prm) => prm.name === x.fromParameter)) add(`${p}.assignments`, `Action "${a.name}" assigns from unknown parameter "${x.fromParameter}".`);
+    }
   });
   (spec.authorizations || []).forEach((g, i) => {
     const p = `authorizations[${i}]`;

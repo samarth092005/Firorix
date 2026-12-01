@@ -288,6 +288,7 @@ export class ApplicationSpecService {
         fromStatuses: a.fromStatuses || [],
         toStatus: a.toStatus || null,
         parameters: (a.parameters || []).map((p) => ({ name: p.name, type: p.type || 'String', length: p.length || null, mandatory: p.mandatory === true })),
+        assignments: (a.assignments || []).map((x) => ({ field: pascal(x.field), fromParameter: x.fromParameter })),
         roles: (a.roles || []).map(pascal),
         provenance: 'CUSTOMER_CONFIRMED',
         sourceRefs: [reqRef(r)]

@@ -197,6 +197,8 @@ export class CapCdsGenerator {
             lines.push(`  @mandatory`);
           }
           // Read-only for clients (changed only by actions / the system), e.g. status fields.
+          // CAP drops client input for @readonly elements in the OData layer; the generated
+          // handlers additionally reject changes made through in-process service calls.
           if (attr.readOnly && !attr.isKey) {
             lines.push(`  @readonly`);
           }

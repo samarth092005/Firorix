@@ -1,0 +1,75 @@
+/**
+ * FioriX generated business-rule engine.
+ *
+ * Interprets srv/lib/rules.json, which is generated from the APPROVED
+ * FioriX application specification. Every rule carries the ruleId and
+ * source references of the specification element it implements.
+ * Do not edit rules.json by hand; change the specification and regenerate.
+ */
+'use strict';
+
+const rules = require('./rules.json');
+
+const isEmpty = (v) => v === undefined || v === null || (typeof v === 'string' && v.trim() === '');
+const num = (v) => (isEmpty(v) ? null : Number(v));
+
+function compare(operator, value, threshold) {
+  const a = num(value);
+  const b = Number(threshold);
+  if (a === null || Number.isNaN(a)) return true; // emptiness is MANDATORY's job
+  switch (operator) {
+    case 'GT': return a > b;
+    case 'GE': return a >= b;
+    case 'LT': return a < b;
+    case 'LE': return a <= b;
+    default: return true;
+  }
+}
+
+function todayIso() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+/**
+ * Validates one record of `entity`. `record` must be the full record as it
+ * will be stored (for updates: existing values merged with the change).
+ * `changed` lists the fields the request touches; on update only rules on
+ * changed fields (or their conditions) are evaluated.
+ */
+function validateRecord(entity, record, { isCreate, changed } = {}) {
+  const errors = [];
+  for (const rule of rules.validations.filter((v) => v.entity === entity)) {
+    const touches = isCreate || !changed || changed.has(rule.field) || (rule.condition && changed.has(rule.condition.field));
+    if (!touches) continue;
+    const value = record[rule.field];
+    let ok = true;
+    switch (rule.operator) {
+      case 'MANDATORY': ok = !isEmpty(value); break;
+      case 'GT': case 'GE': case 'LT': case 'LE': ok = compare(rule.operator, value, rule.threshold); break;
+      case 'BETWEEN': ok = isEmpty(value) || (num(value) >= Number(rule.values[0]) && num(value) <= Number(rule.values[1])); break;
+      case 'IN': ok = isEmpty(value) || rule.values.map(String).includes(String(value)); break;
+      case 'MAX_LENGTH': ok = isEmpty(value) || String(value).length <= Number(rule.threshold); break;
+      case 'PATTERN': ok = isEmpty(value) || (String(value).length <= 1000 && new RegExp(rule.pattern).test(String(value))); break;
+      case 'NOT_FUTURE': ok = isEmpty(value) || String(value).slice(0, 10) <= todayIso(); break;
+      case 'REQUIRED_IF': {
+        const c = rule.condition;
+        const cond = c.operator === 'EQ' ? String(record[c.field]) === String(c.value) : compare(c.operator, record[c.field], c.value) && !isEmpty(record[c.field]);
+        ok = !cond || !isEmpty(value);
+        break;
+      }
+      default: ok = true;
+    }
+    if (!ok) errors.push({ ruleId: rule.ruleId, field: rule.field, message: rule.message || `${rule.field} is invalid.` });
+  }
+  return errors;
+}
+
+function entityRules(entity) {
+  return rules.entities[entity] || null;
+}
+
+function actionsFor(entity) {
+  return rules.actions.filter((a) => a.entity === entity);
+}
+
+module.exports = { rules, validateRecord, entityRules, actionsFor, isEmpty };

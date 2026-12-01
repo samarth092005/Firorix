@@ -1,0 +1,103 @@
+/**
+ * FioriX generated CAP server bootstrap.
+ *
+ *   npm start                      start in the mode set by FIORIX_APP_MODE (default: mock)
+ *   npm run reset-demo-data        delete the local demo database; it is re-created with seed data
+ *
+ * Modes
+ *   mock       local SQLite file database seeded from db/data (no SAP system needed)
+ *   connected  same local database, plus the SAP remote services configured for
+ *              the "connected" profile. Remote failures are reported, never
+ *              replaced by mock data.
+ */
+'use strict';
+
+const path = require('node:path');
+const fs = require('node:fs');
+const crypto = require('node:crypto');
+
+process.chdir(__dirname);
+const MODE = (process.env.FIORIX_APP_MODE || 'mock').toLowerCase();
+if (!['mock', 'connected'].includes(MODE)) {
+  console.error(`[FioriX] Unknown FIORIX_APP_MODE "${MODE}". Use "mock" or "connected".`);
+  process.exit(1);
+}
+if (!process.env.CDS_ENV && process.env.NODE_ENV !== 'production') {
+  process.env.CDS_ENV = MODE === 'connected' ? 'development,connected' : 'development';
+}
+
+const cds = require('@sap/cds');
+const express = require('express');
+const META = require('./package.json').fiorix || {};
+
+function sourceHash() {
+  const h = crypto.createHash('sha256');
+  for (const f of ['db/schema.cds', 'srv/service.cds', 'srv/service.js', 'srv/lib/rules.json', 'srv/lib/businessRules.js']) {
+    if (fs.existsSync(f)) h.update(fs.readFileSync(f));
+  }
+  return h.digest('hex');
+}
+
+async function remoteStatus() {
+  const out = [];
+  for (const name of META.remoteServices || []) {
+    if (MODE !== 'connected') {
+      out.push({ name, status: 'NOT_USED_IN_MOCK_MODE' });
+      continue;
+    }
+    try {
+      const srv = await cds.connect.to(name);
+      await srv.send({ method: 'GET', path: '/$metadata' });
+      out.push({ name, status: 'CONNECTED' });
+    } catch (err) {
+      out.push({ name, status: 'UNAVAILABLE', reason: String(err.message || err).slice(0, 200) });
+    }
+  }
+  return out;
+}
+
+async function start(options = {}) {
+  const dbUrl = cds.env.requires.db && cds.env.requires.db.credentials && cds.env.requires.db.credentials.url;
+  const dbFile = dbUrl && dbUrl !== ':memory:' ? path.resolve(dbUrl) : null;
+  if (options.resetDemoData && dbFile && fs.existsSync(dbFile)) fs.rmSync(dbFile);
+  const fresh = !dbFile || !fs.existsSync(dbFile);
+
+  const csn = await cds.load('*');
+  cds.model = cds.linked(cds.compile.for.nodejs(csn));
+  const db = await cds.connect.to('db');
+  if (fresh) await cds.deploy(csn).to(db);
+
+  const app = express();
+  cds.app = app;
+  app.use('/app', express.static(path.join(__dirname, 'app')));
+  app.get('/health', (_req, res) => res.json({ status: 'UP', service: META.serviceName, mode: MODE }));
+  app.get('/fiorix/status', async (_req, res) => {
+    res.json({
+      mode: MODE,
+      modeLabel: MODE === 'mock' ? 'MOCK DATA — local demo database, no SAP connection' : 'CONNECTED — configured SAP services',
+      database: { kind: cds.env.requires.db.kind, file: dbFile ? path.relative(__dirname, dbFile) : null, seededOnThisStart: fresh },
+      service: { name: META.serviceName, path: META.servicePath },
+      specification: META.sourceSpec || null,
+      sourceHash: sourceHash(),
+      remoteServices: await remoteStatus()
+    });
+  });
+  await cds.serve('all').from(csn).in(app);
+
+  const port = options.port !== undefined ? options.port : Number(process.env.PORT || 4004);
+  const server = await new Promise((resolve) => {
+    const s = app.listen(port, () => resolve(s));
+  });
+  const actual = server.address().port;
+  console.log(`[FioriX] ${META.serviceName} (${MODE} mode) on http://localhost:${actual}${META.servicePath}`);
+  return { server, port: actual, mode: MODE, fresh };
+}
+
+if (require.main === module) {
+  start({ resetDemoData: process.argv.includes('--reset-demo-data') }).catch((err) => {
+    console.error('[FioriX] Failed to start:', err);
+    process.exit(1);
+  });
+}
+
+module.exports = { start };
