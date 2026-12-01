@@ -7,6 +7,7 @@ import { defaultPfcgRoleMappingEngine } from '../engine/pfcgRoleMappingEngine.js
 import { readJsonBody } from '../api/index.js';
 import { defaultGenerationProjectStore } from '../generation/projects/generationProjectStore.js';
 import { defaultTransactionIntelligenceEngine, FOUR_CASE_CLASSIFICATIONS } from '../services/transactionIntelligenceEngine.js';
+import { standardTransactionAnalyzer } from '../engine/standardTransactionAnalyzer.js';
 
 async function findExistingGeneratedApps(projectStore, tcode, userContext) {
   if (!projectStore || typeof projectStore.listProjects !== 'function' || !tcode) return [];
@@ -317,17 +318,17 @@ export async function handleDiscoveryRoutes(req, res, url, context = {}) {
       }
 
       let effectiveDiscovery = discoveryResult;
-      if (!discoveryResult.success && (discoveryResult.statusCode === 'CONNECTION_ERROR' || discoveryResult.statusCode === 'GATEWAY_ERROR' || discoveryResult.statusCode === 'DESTINATION_NOT_CONFIGURED')) {
+      if (!discoveryResult.success && (discoveryResult.statusCode === 'CONNECTION_ERROR' || discoveryResult.statusCode === 'GATEWAY_ERROR' || discoveryResult.statusCode === 'DESTINATION_NOT_CONFIGURED' || discoveryResult.verificationStatus === 'VERIFICATION_UNAVAILABLE')) {
         // When live SAP S21 is offline or unreachable from local environment,
-        // fallback to authoritative S21 DDIC repository snapshot so transaction validation
-        // and Fiori catalogue matching remain fully functional and informative.
+        // fallback to authoritative S21 DDIC repository snapshot ONLY if the T-Code is verified in snapshot.
+        // Never classify an inaccessible transaction as nonexistent or fabricate CUSTOM.
         const fallbackResult = await discoveryEngine.discover({
           tcode: rawTcode,
           systemId: 'S21-200-DEMO',
           client,
           useLiveSap: false
         });
-        if (fallbackResult.success) {
+        if (fallbackResult.success && fallbackResult.exists === true) {
           effectiveDiscovery = {
             ...fallbackResult,
             systemId,
@@ -339,12 +340,15 @@ export async function handleDiscoveryRoutes(req, res, url, context = {}) {
             ]
           };
         } else {
-          res.writeHead(502, { 'Content-Type': 'application/json' });
+          res.writeHead(503, { 'Content-Type': 'application/json' });
           res.end(JSON.stringify({
-            error: 'Bad Gateway',
-            statusCode: discoveryResult.statusCode,
-            message: discoveryResult.errorMessage || 'Failed to communicate with SAP landscape.',
-            overallStatus: 'CONNECTION_ERROR'
+            success: false,
+            error: 'Service Unavailable',
+            statusCode: 'VERIFICATION_UNAVAILABLE',
+            overallStatus: 'VERIFICATION_UNAVAILABLE',
+            tcode: discoveryResult.tcode,
+            routing: { workflow: 'SAP_UNAVAILABLE', requiresScreenshot: false, requiresCustomerRequirements: false },
+            message: discoveryResult.errorMessage || 'SAP system unavailable; transaction verification could not be completed.'
           }));
           return true;
         }
@@ -730,6 +734,44 @@ export async function handleDiscoveryRoutes(req, res, url, context = {}) {
         return true;
       }
 
+      if (!discoveryResult.success && (discoveryResult.statusCode === 'CONNECTION_ERROR' || discoveryResult.statusCode === 'GATEWAY_ERROR' || discoveryResult.statusCode === 'DESTINATION_NOT_CONFIGURED' || discoveryResult.verificationStatus === 'VERIFICATION_UNAVAILABLE')) {
+        res.writeHead(503, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify(
+            {
+              success: false,
+              requestId,
+              statusCode: 'VERIFICATION_UNAVAILABLE',
+              tcode: discoveryResult.tcode || tcode,
+              discovery: discoveryResult,
+              routing: {
+                workflow: 'SAP_UNAVAILABLE',
+                requiresScreenshot: false,
+                requiresCustomerRequirements: false
+              },
+              matching: {
+                success: false,
+                statusCode: 'MATCHING_UNAVAILABLE',
+                matchClassification: 'MATCHING_UNAVAILABLE',
+                recommendationReadiness: 'INSUFFICIENT_EVIDENCE',
+                totalCandidatesEvaluated: 0,
+                bestCandidate: null,
+                rankedCandidates: [],
+                candidateComparison: []
+              },
+              recommendationReadiness: 'INSUFFICIENT_EVIDENCE',
+              readinessReason: `SAP system unavailable; cannot verify "${discoveryResult.tcode || tcode}".`,
+              candidates: [],
+              bestMatch: null,
+              errorMessage: discoveryResult.errorMessage || 'SAP connection unavailable. Never classifying inaccessible transaction as nonexistent.'
+            },
+            null,
+            2
+          )
+        );
+        return true;
+      }
+
       if (!discoveryResult.success && (discoveryResult.statusCode === 'NOT_FOUND' || discoveryResult.verificationStatus === 'NOT_FOUND')) {
         const intelligence = defaultTransactionIntelligenceEngine.buildIntelligenceSpec({
           tcode: discoveryResult.tcode || tcode,
@@ -816,7 +858,9 @@ export async function handleDiscoveryRoutes(req, res, url, context = {}) {
         liveGatewayServices: discoveryResult.corroboratingServices || [],
         userRequirement: payload.userRequirement || payload.requirement || null,
         targetRelease: payload.targetRelease || payload.systemRelease || discoveryResult.targetSystem?.release || 'SAP S/4HANA 2023 Private Edition',
-        candidatePool
+        candidatePool,
+        catalogueUnavailable: localSearchResult?.availabilityState === 'SOURCE_UNAVAILABLE',
+        catalogueCompleteness: localSearchResult?.catalogueCompleteness || localSearchResult?.completeness || undefined
       });
 
       const existingGeneratedApps = await findExistingGeneratedApps(generationProjectStore, discoveryResult.tcode, req.user);
@@ -827,6 +871,26 @@ export async function handleDiscoveryRoutes(req, res, url, context = {}) {
         candidates: matchResult.rankedCandidates,
         customIntake: payload.customIntake || null
       });
+
+      let standardTransactionAnalysis = null;
+      let standardTransactionAnalysisError = null;
+      if (matchResult.decision === 'BUILD_NEW' && matchResult.matchClassification === 'NO_MATCH_CONFIRMED' && !intelligence.isCustomNamespace) {
+        try {
+          const analysisOutcome = await standardTransactionAnalyzer.analyze({
+            discovery: discoveryResult,
+            matchResult,
+            options: { useLiveSap: Boolean(payload.useLiveSap) }
+          });
+          if (analysisOutcome.executed) {
+            standardTransactionAnalysis = analysisOutcome.analysis;
+            if (matchResult.autonomousModernizationPrep) {
+              matchResult.autonomousModernizationPrep.standardTransactionAnalysis = standardTransactionAnalysis;
+            }
+          }
+        } catch (analysisErr) {
+          standardTransactionAnalysisError = analysisErr?.message || 'Standard transaction analysis failed';
+        }
+      }
 
       if (intelligence.classification === FOUR_CASE_CLASSIFICATIONS.NOT_FOUND) {
         const notFoundDiscovery = {
@@ -876,6 +940,7 @@ export async function handleDiscoveryRoutes(req, res, url, context = {}) {
             success: true,
             requestId,
             tcode: discoveryResult.tcode,
+            routing: discoveryResult.routing || null,
             discovery: discoveryResult,
             intelligence,
             matching: matchResult,
@@ -884,6 +949,9 @@ export async function handleDiscoveryRoutes(req, res, url, context = {}) {
             recommendationReadiness: matchResult.recommendationReadiness,
             readinessReason: matchResult.readinessReason,
             assessmentHandoff: matchResult.assessmentHandoff,
+            autonomousModernizationPrep: matchResult.autonomousModernizationPrep || null,
+            standardTransactionAnalysis,
+            ...(standardTransactionAnalysisError ? { standardTransactionAnalysisError } : {}),
             candidateComparison: matchResult.candidateComparison,
             candidates: matchResult.rankedCandidates,
             bestMatch: matchResult.bestCandidate,

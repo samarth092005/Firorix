@@ -298,9 +298,9 @@ export class SapTransactionDiscoveryAdapter {
             }
           }
 
-          // Follow-up read-only ABAP source signal extraction for custom Z*/Y* programs
+          // Follow-up read-only ABAP source signal extraction for standard and custom programs
           let abapSignals = null;
-          if (program && /^[ZY]/i.test(tcode)) {
+          if (program) {
             abapSignals = await this.fetchAdtProgramSignals(program);
           }
 
@@ -322,8 +322,144 @@ export class SapTransactionDiscoveryAdapter {
   }
 
   /**
-   * Read-only ADT ABAP program source signal extractor for custom Z- and Y-transactions.
-   * Extracts referenced TABLES, PARAMETERS/SELECT-OPTIONS, BAPI calls, and CALL TRANSACTION targets.
+   * Parses ABAP source text into structured static signals (never claiming complete business rules).
+   * Strips ABAP comments (* and ") and tracks 1-based line numbers for every extracted reference.
+   */
+  parseAbapSourceSignals(src = '', sourceObject = '') {
+    const rawLines = String(src || '').split(/\r?\n/);
+    const cleanLines = [];
+    for (let idx = 0; idx < rawLines.length; idx++) {
+      const raw = rawLines[idx];
+      const trimmed = raw.trim();
+      if (!trimmed || trimmed.startsWith('*')) {
+        cleanLines.push('');
+        continue;
+      }
+      // Strip inline " comments outside single-quoted string literals
+      let inQuote = false;
+      let out = '';
+      for (let c = 0; c < raw.length; c++) {
+        const ch = raw[c];
+        if (ch === "'") {
+          inQuote = !inQuote;
+          out += ch;
+        } else if (ch === '"' && !inQuote) {
+          break;
+        } else {
+          out += ch;
+        }
+      }
+      cleanLines.push(out);
+    }
+
+    const cleanSrc = cleanLines.join('\n');
+    // Mask single-quoted string literals when scanning structural SQL/include/class keywords
+    const maskedLiteralsSrc = cleanSrc.replace(/'[^']*'/g, "''");
+
+    const findLineForOffset = (text, offset) => text.slice(0, offset).split('\n').length;
+
+    const extractMatches = (regex, limit = 30, textToScan = cleanSrc) => {
+      const out = new Set();
+      const locations = [];
+      let m;
+      while ((m = regex.exec(textToScan)) !== null && out.size < limit) {
+        if (m[1]) {
+          const val = m[1].trim().toUpperCase();
+          if (!out.has(val)) {
+            out.add(val);
+            locations.push({ name: val, sourceObject, line: findLineForOffset(textToScan, m.index) });
+          }
+        }
+      }
+      return { values: Array.from(out), locations };
+    };
+
+    const incRes = extractMatches(/(?:^|\n)\s*INCLUDE\s+([A-Z0-9_\/]+)\s*\./gi, 30, maskedLiteralsSrc);
+    const tblRes = extractMatches(/(?:^|\n)\s*TABLES[:\s]+([A-Z0-9_\/]+)/gi, 25, maskedLiteralsSrc);
+    const paramRes = extractMatches(/(?:^|\n)\s*(?:PARAMETERS|SELECT-OPTIONS)[:\s]+([A-Z0-9_\/]+)/gi, 30, maskedLiteralsSrc);
+    const selRes = extractMatches(/\bSELECT\b[\s\S]{1,220}?\bFROM\s+([A-Z0-9_\/]+)\b/gi, 30, maskedLiteralsSrc);
+    const joinRes = extractMatches(/\b(?:INNER|LEFT(?:\s+OUTER)?|RIGHT(?:\s+OUTER)?)\s+JOIN\s+([A-Z0-9_\/]+)\b/gi, 30, maskedLiteralsSrc);
+
+    const dmlOperations = [];
+    for (const kw of ['INSERT', 'UPDATE', 'MODIFY', 'DELETE']) {
+      const rx = new RegExp(`(?:^|\\n)\\s*${kw}\\s+(?:FROM\\s+)?([A-Z0-9_\\/]+)`, 'gi');
+      const dmlRes = extractMatches(rx, 20, maskedLiteralsSrc);
+      if (dmlRes.values.length > 0) dmlOperations.push({ operation: kw, targets: dmlRes.values, locations: dmlRes.locations });
+    }
+
+    const fmRes = extractMatches(/CALL\s+FUNCTION\s+'([A-Z0-9_\/]+)'/gi, 40, cleanSrc);
+    const bapis = fmRes.values.filter((fn) => fn.startsWith('BAPI_'));
+
+    const clsCreate = extractMatches(/CREATE\s+OBJECT\s+[A-Z0-9_]+\s+TYPE\s+([A-Z0-9_\/]+)/gi, 20, maskedLiteralsSrc);
+    const clsRef = extractMatches(/TYPE\s+REF\s+TO\s+([A-Z0-9_\/]+)/gi, 20, maskedLiteralsSrc);
+    const clsStatic = extractMatches(/\b([A-Z0-9_\/]+)=>[A-Z0-9_]+/gi, 20, maskedLiteralsSrc);
+    const classRefs = Array.from(new Set([...clsCreate.values, ...clsRef.values, ...clsStatic.values]));
+
+    const txRes = extractMatches(/CALL\s+TRANSACTION\s+'([A-Z0-9_\/\-]+)'/gi, 20, cleanSrc);
+    const subRes = extractMatches(/\bSUBMIT\s+([A-Z0-9_\/]+)/gi, 20, maskedLiteralsSrc);
+    const authRes = extractMatches(/AUTHORITY-CHECK\s+OBJECT\s+'([A-Z0-9_\/]+)'/gi, 25, cleanSrc);
+    const callScr = extractMatches(/CALL\s+SCREEN\s+'?([0-9]{1,4})'?/gi, 15, cleanSrc);
+    const setScr = extractMatches(/SET\s+SCREEN\s+'?([0-9]{1,4})'?/gi, 15, cleanSrc);
+    const leaveScr = extractMatches(/LEAVE\s+TO\s+SCREEN\s+'?([0-9]{1,4})'?/gi, 15, cleanSrc);
+    const pboRes = extractMatches(/MODULE\s+([A-Z0-9_\/]+)\s+OUTPUT/gi, 20, maskedLiteralsSrc);
+    const paiRes = extractMatches(/MODULE\s+([A-Z0-9_\/]+)\s+INPUT/gi, 20, maskedLiteralsSrc);
+    const msgRes = extractMatches(/\bMESSAGE\s+([EAWIS]\d+\([^)]+\)|[EAWIS]\d+)/gi, 20, maskedLiteralsSrc);
+
+    const validationSignals = [];
+    const calculationSignals = [];
+    const statusSignals = [];
+    for (let idx = 0; idx < cleanLines.length; idx++) {
+      const t = cleanLines[idx].trim();
+      if (!t) continue;
+      const lineNum = idx + 1;
+      if (/\bMESSAGE\s+[EAWIS]\d+/i.test(t) || /\bIF\b.*\bIS\s+INITIAL\b/i.test(t) || /\bCHECK\b/i.test(t)) {
+        if (validationSignals.length < 15) validationSignals.push({ sourceObject, line: lineNum, statement: t.slice(0, 140), isCompleteBusinessRule: false });
+      }
+      if (/\bCOMPUTE\b/i.test(t) || /\s[+\-*\/]=\s/.test(t) || /\bSUM\b|\bCOLLECT\b/i.test(t)) {
+        if (calculationSignals.length < 15) calculationSignals.push({ sourceObject, line: lineNum, statement: t.slice(0, 140), isCompleteBusinessRule: false });
+      }
+      if (/\b(?:STAT|STATUS|ASTAT|OBJNR|J_STATUS)\b/i.test(t) && /=/.test(t)) {
+        if (statusSignals.length < 15) statusSignals.push({ sourceObject, line: lineNum, statement: t.slice(0, 140), isCompleteBusinessRule: false });
+      }
+    }
+
+    return {
+      sourceObject,
+      includes: incRes.values,
+      tables: tblRes.values,
+      parameters: paramRes.values,
+      selectSources: selRes.values,
+      joinSources: joinRes.values,
+      dmlOperations,
+      functionModules: fmRes.values,
+      bapis,
+      classReferences: classRefs,
+      calledTransactions: txRes.values,
+      submittedPrograms: subRes.values,
+      authorityChecks: authRes.values,
+      screenTransitions: [
+        ...callScr.locations.map((l) => ({ type: 'CALL_SCREEN', screen: l.name, line: l.line, sourceObject })),
+        ...setScr.locations.map((l) => ({ type: 'SET_SCREEN', screen: l.name, line: l.line, sourceObject })),
+        ...leaveScr.locations.map((l) => ({ type: 'LEAVE_TO_SCREEN', screen: l.name, line: l.line, sourceObject }))
+      ],
+      pboModules: pboRes.values,
+      paiModules: paiRes.values,
+      messages: msgRes.values,
+      signalLocations: {
+        includes: incRes.locations,
+        selectSources: selRes.locations,
+        joinSources: joinRes.locations,
+        functionModules: fmRes.locations,
+        authorityChecks: authRes.locations
+      },
+      validationSignals,
+      calculationSignals,
+      statusSignals
+    };
+  }
+
+  /**
+   * Read-only ADT ABAP program source signal extractor (standard & custom programs).
    */
   async fetchAdtProgramSignals(programName) {
     if (!programName || typeof programName !== 'string') return null;
@@ -337,24 +473,262 @@ export class SapTransactionDiscoveryAdapter {
       if (!res?.success || typeof res.data !== 'string') {
         return { sourceReadable: false, httpStatus: res?.httpStatus || null };
       }
-      const src = res.data;
-      const extractMatches = (regex) => {
-        const out = new Set();
-        let m;
-        while ((m = regex.exec(src)) !== null && out.size < 15) {
-          if (m[1]) out.add(m[1].trim().toUpperCase());
-        }
-        return Array.from(out);
-      };
       return {
         sourceReadable: true,
-        tables: extractMatches(/(?:^|\n)\s*TABLES[:\s]+([A-Z0-9_\/]+)/gi),
-        parameters: extractMatches(/(?:^|\n)\s*(?:PARAMETERS|SELECT-OPTIONS)[:\s]+([A-Z0-9_\/]+)/gi),
-        bapis: extractMatches(/CALL\s+FUNCTION\s+'(BAPI_[A-Z0-9_]+)'/gi),
-        calledTransactions: extractMatches(/CALL\s+TRANSACTION\s+'([A-Z0-9_\/\-]+)'/gi)
+        ...this.parseAbapSourceSignals(res.data, cleanProg)
       };
     } catch {
       return null;
+    }
+  }
+
+  /**
+   * Bounded recursive read-only ABAP source & INCLUDE analyzer with circular-include protection.
+   */
+  async analyzeProgramSourceRecursive(programName, options = {}) {
+    if (!programName || typeof programName !== 'string') {
+      return { sourceReadable: false, reason: 'No program name provided', units: [], circularIncludesDetected: [] };
+    }
+    const maxDepth = Number.isInteger(options.maxDepth) ? Math.min(options.maxDepth, 4) : 3;
+    const maxObjects = Number.isInteger(options.maxObjects) ? Math.min(options.maxObjects, 25) : 15;
+    const visited = new Set();
+    const units = [];
+    const circularIncludesDetected = [];
+    let truncated = false;
+
+    const visit = async (objName, isInclude, depth, parentObj) => {
+      const clean = String(objName || '').trim().toUpperCase();
+      if (!clean) return;
+      if (visited.has(clean)) {
+        circularIncludesDetected.push({ include: clean, referencedFrom: parentObj });
+        return;
+      }
+      if (depth > maxDepth || units.length >= maxObjects) {
+        truncated = true;
+        return;
+      }
+      visited.add(clean);
+
+      const adtPath = isInclude
+        ? `/sap/bc/adt/programs/includes/${encodeURIComponent(clean)}/source/main`
+        : `/sap/bc/adt/programs/programs/${encodeURIComponent(clean)}/source/main`;
+
+      let res = null;
+      try {
+        res = await this.btpAdapter.executeRequest({
+          path: adtPath,
+          method: 'GET',
+          headers: { Accept: 'text/plain, */*' }
+        });
+      } catch {
+        res = { success: false, httpStatus: 502 };
+      }
+
+      if (!res?.success || typeof res.data !== 'string') {
+        units.push({
+          objectName: clean,
+          objectType: isInclude ? 'INCLUDE' : 'PROG',
+          parentObject: parentObj || null,
+          depth,
+          sourceReadable: false,
+          httpStatus: res?.httpStatus || null,
+          provenance: 'UNAVAILABLE'
+        });
+        return;
+      }
+
+      const signals = this.parseAbapSourceSignals(res.data, clean);
+      units.push({
+        objectName: clean,
+        objectType: isInclude ? 'INCLUDE' : 'PROG',
+        parentObject: parentObj || null,
+        depth,
+        sourceReadable: true,
+        provenance: 'LIVE_VERIFIED',
+        ...signals
+      });
+
+      for (const inc of signals.includes) {
+        if (units.length >= maxObjects) {
+          truncated = true;
+          break;
+        }
+        await visit(inc, true, depth + 1, clean);
+      }
+    };
+
+    await visit(programName, false, 0, null);
+    return {
+      rootProgram: programName.trim().toUpperCase(),
+      sourceReadable: units.some((u) => u.sourceReadable),
+      unitsAnalyzed: units.length,
+      truncated,
+      circularIncludesDetected,
+      units
+    };
+  }
+
+  /**
+   * Read-only ADT DDIC table/structure metadata lookup.
+   * Explicitly distinguishes 403 AUTHORIZATION_BLOCKED, 404 NOT_FOUND, UNSUPPORTED_FORMAT, and PARTIAL.
+   */
+  async fetchDdicObjectMetadata(objectName) {
+    const clean = String(objectName || '').trim().toUpperCase();
+    if (!clean) return null;
+    const candidatePaths = [
+      { kind: 'TABLE', path: `/sap/bc/adt/ddic/tables/${encodeURIComponent(clean)}` },
+      { kind: 'STRUCTURE', path: `/sap/bc/adt/ddic/structures/${encodeURIComponent(clean)}` }
+    ];
+    let lastHttpStatus = null;
+    for (const cand of candidatePaths) {
+      try {
+        const res = await this.btpAdapter.executeRequest({
+          path: cand.path,
+          method: 'GET',
+          headers: { Accept: 'application/xml, text/xml, */*' }
+        });
+        lastHttpStatus = res?.httpStatus || lastHttpStatus;
+        if (res?.httpStatus === 403 || res?.httpStatus === 401) {
+          return {
+            objectName: clean,
+            objectKind: cand.kind,
+            accessible: false,
+            status: 'AUTHORIZATION_BLOCKED',
+            httpStatus: res.httpStatus,
+            provenance: 'UNKNOWN',
+            fields: []
+          };
+        }
+        if (!res?.success || !res.data) continue;
+        const xml = typeof res.data === 'string' ? res.data : JSON.stringify(res.data);
+        if (!xml.trim().startsWith('<')) {
+          return {
+            objectName: clean,
+            objectKind: cand.kind,
+            accessible: false,
+            status: 'UNSUPPORTED_FORMAT',
+            httpStatus: res.httpStatus || 200,
+            provenance: 'UNKNOWN',
+            fields: []
+          };
+        }
+        const fields = [];
+        const fieldRegex = /<(?:ddic:field|field)\b([^>]*)>/gi;
+        let m;
+        while ((m = fieldRegex.exec(xml)) !== null && fields.length < 80) {
+          const attrs = m[1] || '';
+          const getAttr = (n) => {
+            const am = attrs.match(new RegExp(`${n}="([^"]*)"`, 'i'));
+            return am ? am[1] : null;
+          };
+          const name = getAttr('name') || getAttr('fieldname');
+          if (!name) continue;
+          fields.push({
+            name: name.toUpperCase(),
+            isKey: getAttr('key') === 'true' || getAttr('isKey') === 'true',
+            dataElement: getAttr('dataElement') || getAttr('rollname') || null,
+            domain: getAttr('domain') || getAttr('domname') || null,
+            dataType: getAttr('dataType') || getAttr('datatype') || null,
+            length: getAttr('length') ? Number(getAttr('length')) : null,
+            label: getAttr('label') || getAttr('description') || null,
+            checkTable: getAttr('checkTable') || getAttr('checktable') || null,
+            searchHelp: getAttr('searchHelp') || getAttr('shlpname') || null
+          });
+        }
+        return {
+          objectName: clean,
+          objectKind: cand.kind,
+          accessible: true,
+          status: fields.length > 0 ? 'ACCESSIBLE' : 'PARTIAL',
+          httpStatus: res.httpStatus || 200,
+          provenance: 'LIVE_VERIFIED',
+          fields
+        };
+      } catch {
+        // try next kind
+      }
+    }
+    return {
+      objectName: clean,
+      objectKind: 'UNKNOWN',
+      accessible: false,
+      status: lastHttpStatus === 404 ? 'NOT_FOUND' : 'UNAVAILABLE',
+      httpStatus: lastHttpStatus,
+      provenance: 'UNKNOWN',
+      fields: []
+    };
+  }
+
+  /**
+   * Read-only ADT Dynpro screen metadata lookup (never fabricates default 0100 as verified).
+   * Classic Dynpro Painter endpoints are often unsupported in ADT (404/405/501) and marked UNSUPPORTED_VIA_ADT.
+   */
+  async fetchDynproMetadata(programName, screenNumber) {
+    const cleanProg = String(programName || '').trim().toUpperCase();
+    const cleanScreen = screenNumber ? String(screenNumber).trim() : '';
+    if (!cleanProg || !cleanScreen) {
+      return {
+        program: cleanProg || null,
+        screenNumber: cleanScreen || null,
+        verified: false,
+        accessible: false,
+        supportedViaAdt: false,
+        status: 'UNAVAILABLE',
+        provenance: 'UNKNOWN',
+        fields: [],
+        flowLogic: null
+      };
+    }
+    try {
+      const res = await this.btpAdapter.executeRequest({
+        path: `/sap/bc/adt/programs/programs/${encodeURIComponent(cleanProg)}/screens/${encodeURIComponent(cleanScreen)}`,
+        method: 'GET',
+        headers: { Accept: 'application/xml, text/xml, */*' }
+      });
+      if (!res?.success || !res.data) {
+        const hs = res?.httpStatus || null;
+        const status = (hs === 403 || hs === 401)
+          ? 'AUTHORIZATION_BLOCKED'
+          : (hs === 404 || hs === 405 || hs === 501 ? 'UNSUPPORTED_VIA_ADT' : 'UNAVAILABLE');
+        return {
+          program: cleanProg,
+          screenNumber: cleanScreen,
+          verified: false,
+          accessible: false,
+          supportedViaAdt: status !== 'UNSUPPORTED_VIA_ADT',
+          status,
+          httpStatus: hs,
+          provenance: 'UNKNOWN',
+          fields: [],
+          flowLogic: null
+        };
+      }
+      const xml = typeof res.data === 'string' ? res.data : JSON.stringify(res.data);
+      const guiStatusMatch = xml.match(/guiStatus="([^"]+)"/i);
+      return {
+        program: cleanProg,
+        screenNumber: cleanScreen,
+        verified: true,
+        accessible: true,
+        supportedViaAdt: true,
+        status: 'ACCESSIBLE',
+        provenance: 'LIVE_VERIFIED',
+        guiStatus: guiStatusMatch ? guiStatusMatch[1] : null,
+        fields: [],
+        flowLogic: xml.includes('PROCESS BEFORE OUTPUT') || xml.includes('PROCESS AFTER INPUT') ? xml : null
+      };
+    } catch {
+      return {
+        program: cleanProg,
+        screenNumber: cleanScreen,
+        verified: false,
+        accessible: false,
+        supportedViaAdt: false,
+        status: 'UNAVAILABLE',
+        provenance: 'UNKNOWN',
+        fields: [],
+        flowLogic: null
+      };
     }
   }
 

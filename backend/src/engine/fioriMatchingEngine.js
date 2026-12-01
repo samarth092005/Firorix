@@ -72,6 +72,8 @@ export class FioriMatchingEngine {
     // 1. Search Canonical Fiori Catalogue or Consume Merged Candidate Pool
     // -------------------------------------------------------------------------
     let candidateApps = [];
+    let catalogueUnavailable = Boolean(params.catalogueUnavailable);
+    let searchAvailabilityState = null;
     if (Array.isArray(params.candidateApps)) {
       candidateApps = params.candidateApps;
     } else if (Array.isArray(params.candidatePool)) {
@@ -83,103 +85,23 @@ export class FioriMatchingEngine {
         limit: 50
       });
       candidateApps = searchResult.candidates || [];
+      searchAvailabilityState = searchResult.availabilityState || null;
+      if (searchAvailabilityState === 'SOURCE_UNAVAILABLE' || searchResult.success === false) {
+        catalogueUnavailable = true;
+      }
     }
 
     // Filter out synthesized custom workspace entries or non-standard tiles from standard candidate matching
     candidateApps = candidateApps.filter((a) => !a.isCustom && !a.isSynthesizedWebGui);
 
     if (candidateApps.length === 0) {
-      const completeness = params.catalogueCompleteness || (this.catalogueAdapter.getCompletenessMetadata
-        ? this.catalogueAdapter.getCompletenessMetadata()
-        : { isComplete: false, completenessState: 'UNKNOWN' });
-
-      const isBlocked = Boolean(
-        params.isBlocked ||
-        params.discoveryStatus?.state === 'AUTHORIZATION_BLOCKED' ||
-        transaction.verificationStatus === 'AUTHORIZATION_BLOCKED' ||
-        transaction.verificationStatus === 'LIVE_CONNECTION_FAILED' ||
-        transaction.statusCode === 'AUTHORIZATION_BLOCKED' ||
-        transaction.statusCode === 'LIVE_CONNECTION_FAILED'
-      );
-
-      const isComplete = Boolean(
-        completeness.isComplete === true ||
-        completeness.state === 'COMPLETE' ||
-        completeness.completenessState === 'COMPLETE'
-      );
-
-      let noMatchClassification = MATCH_CLASSIFICATIONS.NO_MATCH_PENDING;
-      if (isBlocked) {
-        noMatchClassification = MATCH_CLASSIFICATIONS.DISCOVERY_BLOCKED;
-      } else if (isComplete) {
-        noMatchClassification = MATCH_CLASSIFICATIONS.NO_MATCH_CONFIRMED;
-      } else {
-        noMatchClassification = MATCH_CLASSIFICATIONS.NO_MATCH_PENDING;
-      }
-
-      const explanation = isBlocked
-        ? 'Discovery was blocked due to missing SAP authorization or network connectivity.'
-        : (isComplete
-          ? 'Authoritative verification confirmed no standard SAP Fiori application exists for this transaction.'
-          : 'Zero matching standard applications identified, pending full catalogue synchronization.');
-
-      return {
-        success: true,
-        statusCode: 'NO_CANDIDATES_FOUND',
-        transactionCode: tcode,
-        matchClassification: noMatchClassification,
-        canonicalMatchClassification: noMatchClassification,
-        overallScore: 0,
-        matchScore: 0,
-        evidenceStrength: 'NONE',
-        confidence: 'NONE',
-        explanation,
-        explainability: {
-          rationale: explanation,
-          confidenceExplanation: explanation
-        },
-        catalogueCompleteness: completeness,
-        totalCandidatesEvaluated: 0,
-        rankedCandidates: [],
-        candidateApps: [],
-        bestCandidate: null,
-        candidateComparison: [],
-        missingEvidence: [
-          isComplete
-            ? `No standard SAP Fiori application found for ${tcode} in verified complete catalogue.`
-            : `No standard SAP Fiori candidate found, but catalogue completeness is ${completeness.completenessState || completeness.state || 'INCOMPLETE'}. Definitive no-match blocked until complete synchronization.`
-        ],
-        verificationWarnings: [
-          isBlocked
-            ? 'Discovery was blocked by authorization or network failure. Evaluation incomplete.'
-            : (isComplete
-              ? 'Absence of standard Fiori app: consider SAP GUI for HTML or custom extension.'
-              : 'Catalogue is incomplete; standard candidate may exist in unsynchronized portion of library.')
-        ],
-        recommendationReadiness: isBlocked
-          ? RECOMMENDATION_READINESS.INSUFFICIENT_EVIDENCE
-          : (isComplete
-            ? RECOMMENDATION_READINESS.NO_SUITABLE_STANDARD_CANDIDATE
-            : RECOMMENDATION_READINESS.PARTIAL_EVIDENCE_REQUIRES_REVIEW),
-        scoringWeights: this.weights,
-        assessmentHandoff: (transaction.classification === 'CUSTOM' || tcode.startsWith('Z') || tcode.startsWith('Y')) ? {
-          requirement: {
-            title: `Modernise custom transaction ${tcode}`,
-            tcode,
-            statement: `Customer proprietary transaction ${tcode} requires Clean Core RAP modernization in Generation Studio.`,
-            businessProcess: 'Custom Modernization',
-            capabilities: ['Custom Business Logic', 'Fiori Elements UI'],
-            isCustom: true
-          },
-          candidate: null,
-          context: {
-            systemId: (params.transaction && (params.transaction.systemId || params.transaction.targetSystem?.systemId)) || 'S21-200',
-            client: (params.transaction && (params.transaction.client || params.transaction.targetSystem?.client)) || '200',
-            systemRelease: targetRelease
-          }
-        } : null,
-        evaluatedAt: new Date().toISOString()
-      };
+      return this._buildNoMatchResult({
+        tcode,
+        transaction,
+        params,
+        targetRelease,
+        catalogueUnavailable
+      });
     }
 
     // Prepare live Gateway service lookup set
@@ -245,18 +167,29 @@ export class FioriMatchingEngine {
       c.matchClassification === MATCH_CLASSIFICATIONS.STRONG_CANDIDATE ||
       c.matchClassification === MATCH_CLASSIFICATIONS.PARTIAL_FIT ||
       c.matchClassification === MATCH_CLASSIFICATIONS.ALTERNATIVE_APPROACH ||
+      c.matchClassification === MATCH_CLASSIFICATIONS.NAME_ONLY_MATCH ||
       c.matchClassification === MATCH_CLASSIFICATIONS.WEAK_CANDIDATE
     );
 
-    const hasVerifiedApp = verifiedCandidates.length > 0;
-    const finalCandidates = hasVerifiedApp ? verifiedCandidates : [];
-    const bestCandidate = hasVerifiedApp ? finalCandidates[0] : null;
+    if (verifiedCandidates.length === 0) {
+      return this._buildNoMatchResult({
+        tcode,
+        transaction,
+        params,
+        targetRelease,
+        catalogueUnavailable
+      });
+    }
+
+    const finalCandidates = verifiedCandidates;
+    const bestCandidate = finalCandidates[0] || null;
 
     // -------------------------------------------------------------------------
     // 4. Overall Match Classification & Recommendation Readiness
     // -------------------------------------------------------------------------
     let overallMatchClassification = MATCH_CLASSIFICATIONS.NO_MATCH;
     let recommendationReadiness = RECOMMENDATION_READINESS.NO_SUITABLE_STANDARD_CANDIDATE;
+    let decision = 'BUILD_NEW';
 
     if (bestCandidate) {
       overallMatchClassification = bestCandidate.matchClassification;
@@ -266,6 +199,10 @@ export class FioriMatchingEngine {
         bestCandidate.matchClassification === 'VERIFIED_MATCH'
       ) {
         recommendationReadiness = RECOMMENDATION_READINESS.SUFFICIENT_EVIDENCE_FOR_ASSESSMENT;
+        decision = 'USE_EXISTING_STANDARD_APP';
+      } else if (bestCandidate.matchClassification === MATCH_CLASSIFICATIONS.NAME_ONLY_MATCH) {
+        recommendationReadiness = RECOMMENDATION_READINESS.PARTIAL_EVIDENCE_REQUIRES_REVIEW;
+        decision = 'CONTINUE_VERIFICATION';
       } else if (
         bestCandidate.matchClassification === MATCH_CLASSIFICATIONS.POTENTIAL_ALTERNATIVE ||
         bestCandidate.matchClassification === 'STRONG_CANDIDATE' ||
@@ -273,10 +210,13 @@ export class FioriMatchingEngine {
         bestCandidate.matchClassification === 'ALTERNATIVE_APPROACH'
       ) {
         recommendationReadiness = RECOMMENDATION_READINESS.PARTIAL_EVIDENCE_REQUIRES_REVIEW;
+        decision = 'REVIEW_CANDIDATES';
       } else if (bestCandidate.matchClassification === MATCH_CLASSIFICATIONS.WEAK_CANDIDATE) {
         recommendationReadiness = RECOMMENDATION_READINESS.PARTIAL_EVIDENCE_REQUIRES_REVIEW;
+        decision = 'CONTINUE_VERIFICATION';
       } else {
         recommendationReadiness = RECOMMENDATION_READINESS.NO_SUITABLE_STANDARD_CANDIDATE;
+        decision = 'BUILD_NEW';
       }
     }
 
@@ -292,6 +232,11 @@ export class FioriMatchingEngine {
       functionalFitPercent: Math.round((c.dimensionScores.functionalFit / this.weights.functionalFit) * 100),
       technicalFitPercent: Math.round((c.dimensionScores.technicalFit / this.weights.technicalFit) * 100),
       releaseCompatibility: c.releaseCompatibilityStatus,
+      odataServices: c.odataServices || [],
+      softwareComponent: c.softwareComponent || null,
+      businessProcess: c.businessProcess || null,
+      semanticObject: c.semanticObject || null,
+      semanticAction: c.semanticAction || null,
       missingEvidenceCount: c.missingEvidence.length,
       overallScore: c.overallScore,
       matchClassification: c.matchClassification,
@@ -363,6 +308,8 @@ export class FioriMatchingEngine {
       simplificationItem: getSimplificationItem(tcode),
       matchClassification: overallMatchClassification,
       canonicalMatchClassification: overallMatchClassification,
+      decision,
+      manualSelectionAllowed: finalCandidates.length > 1,
       overallScore: bestCandidate ? bestCandidate.overallScore : 0,
       matchScore: bestCandidate ? bestCandidate.matchScore : 0,
       evidenceStrength: bestCandidate ? bestCandidate.evidenceStrength : 'NONE',
@@ -375,7 +322,139 @@ export class FioriMatchingEngine {
       rankedCandidates: finalCandidates,
       candidateComparison,
       assessmentHandoff,
+      autonomousModernizationPrep: decision === 'BUILD_NEW'
+        ? this._buildAutonomousModernizationPrep(tcode, transaction, targetRelease)
+        : null,
       scoringWeights: this.weights,
+      evaluatedAt: new Date().toISOString()
+    };
+  }
+
+  _buildAutonomousModernizationPrep(tcode, transaction = {}, targetRelease = 'SAP S/4HANA 2023 Private Edition') {
+    return {
+      readyForAutonomousModernization: true,
+      path: 'BUILD_NEW',
+      tcode,
+      description: transaction.transactionDescription || transaction.description || null,
+      program: transaction.programName || transaction.program || null,
+      packageName: transaction.packageName || transaction.package || null,
+      softwareComponent: transaction.softwareComponent || null,
+      targetRelease,
+      standardTechnicalDiscovery: transaction.standardTechnicalDiscovery || null,
+      missingInformation: transaction.standardTechnicalDiscovery?.missingInformation || transaction.missingEvidence || []
+    };
+  }
+
+  _buildNoMatchResult({ tcode, transaction = {}, params = {}, targetRelease, catalogueUnavailable = false }) {
+    const completeness = params.catalogueCompleteness || (this.catalogueAdapter.getCompletenessMetadata
+      ? this.catalogueAdapter.getCompletenessMetadata()
+      : { isComplete: false, completenessState: 'UNKNOWN' });
+
+    const isBlocked = Boolean(
+      params.isBlocked ||
+      params.discoveryStatus?.state === 'AUTHORIZATION_BLOCKED' ||
+      transaction.verificationStatus === 'AUTHORIZATION_BLOCKED' ||
+      transaction.verificationStatus === 'LIVE_CONNECTION_FAILED' ||
+      transaction.verificationStatus === 'VERIFICATION_UNAVAILABLE' ||
+      transaction.statusCode === 'AUTHORIZATION_BLOCKED' ||
+      transaction.statusCode === 'LIVE_CONNECTION_FAILED' ||
+      transaction.statusCode === 'CONNECTION_ERROR'
+    );
+
+    const isComplete = Boolean(
+      completeness.isComplete === true ||
+      completeness.state === 'COMPLETE' ||
+      completeness.completenessState === 'COMPLETE'
+    );
+
+    let noMatchClassification = MATCH_CLASSIFICATIONS.NO_MATCH_PENDING;
+    let statusCode = 'SEARCH_INCOMPLETE';
+    let decision = 'SEARCH_INCOMPLETE';
+    let explanation = 'Zero matching standard applications identified, pending full catalogue synchronization.';
+
+    if (catalogueUnavailable) {
+      noMatchClassification = MATCH_CLASSIFICATIONS.MATCHING_UNAVAILABLE;
+      statusCode = 'MATCHING_UNAVAILABLE';
+      decision = 'MATCHING_UNAVAILABLE';
+      explanation = 'Fiori application catalogue is unavailable; cannot confirm absence of standard Fiori application.';
+    } else if (isBlocked) {
+      noMatchClassification = MATCH_CLASSIFICATIONS.DISCOVERY_BLOCKED;
+      statusCode = 'NO_CANDIDATES_FOUND';
+      decision = 'DISCOVERY_BLOCKED';
+      explanation = 'Discovery was blocked due to missing SAP authorization or network connectivity.';
+    } else if (isComplete) {
+      noMatchClassification = MATCH_CLASSIFICATIONS.NO_MATCH_CONFIRMED;
+      statusCode = 'NO_CANDIDATES_FOUND';
+      decision = 'BUILD_NEW';
+      explanation = 'Authoritative verification confirmed no standard SAP Fiori application exists for this transaction.';
+    }
+
+    const readiness = (catalogueUnavailable || isBlocked)
+      ? RECOMMENDATION_READINESS.INSUFFICIENT_EVIDENCE
+      : (isComplete
+        ? RECOMMENDATION_READINESS.NO_SUITABLE_STANDARD_CANDIDATE
+        : RECOMMENDATION_READINESS.PARTIAL_EVIDENCE_REQUIRES_REVIEW);
+
+    return {
+      success: !catalogueUnavailable,
+      statusCode,
+      transactionCode: tcode,
+      matchClassification: noMatchClassification,
+      canonicalMatchClassification: noMatchClassification,
+      decision,
+      manualSelectionAllowed: false,
+      overallScore: 0,
+      matchScore: 0,
+      evidenceStrength: 'NONE',
+      confidence: 'NONE',
+      explanation,
+      explainability: {
+        rationale: explanation,
+        confidenceExplanation: explanation
+      },
+      catalogueCompleteness: completeness,
+      totalCandidatesEvaluated: 0,
+      rankedCandidates: [],
+      candidateApps: [],
+      bestCandidate: null,
+      candidateComparison: [],
+      missingEvidence: [
+        catalogueUnavailable
+          ? 'Standard Fiori catalogue source is currently unavailable.'
+          : (isComplete
+            ? `No standard SAP Fiori application found for ${tcode} in verified complete catalogue.`
+            : `No standard SAP Fiori candidate found, but catalogue completeness is ${completeness.completenessState || completeness.state || 'INCOMPLETE'}. Definitive no-match blocked until complete synchronization.`)
+      ],
+      verificationWarnings: [
+        catalogueUnavailable
+          ? 'Catalogue unavailable: retry synchronization before concluding no standard app exists.'
+          : (isBlocked
+            ? 'Discovery was blocked by authorization or network failure. Evaluation incomplete.'
+            : (isComplete
+              ? 'Absence of standard Fiori app: prepared for autonomous modernization (BUILD_NEW).'
+              : 'Catalogue is incomplete; standard candidate may exist in unsynchronized portion of library.'))
+      ],
+      recommendationReadiness: readiness,
+      autonomousModernizationPrep: (isComplete && !isBlocked && !catalogueUnavailable)
+        ? this._buildAutonomousModernizationPrep(tcode, transaction, targetRelease)
+        : null,
+      scoringWeights: this.weights,
+      assessmentHandoff: (transaction.classification === 'CUSTOM' || tcode.startsWith('Z') || tcode.startsWith('Y')) ? {
+        requirement: {
+          title: `Modernise custom transaction ${tcode}`,
+          tcode,
+          statement: `Customer proprietary transaction ${tcode} requires Clean Core RAP modernization in Generation Studio.`,
+          businessProcess: 'Custom Modernization',
+          capabilities: ['Custom Business Logic', 'Fiori Elements UI'],
+          isCustom: true
+        },
+        candidate: null,
+        context: {
+          systemId: (params.transaction && (params.transaction.systemId || params.transaction.targetSystem?.systemId)) || 'S21-200',
+          client: (params.transaction && (params.transaction.client || params.transaction.targetSystem?.client)) || '200',
+          systemRelease: targetRelease
+        }
+      } : null,
       evaluatedAt: new Date().toISOString()
     };
   }
@@ -677,6 +756,9 @@ export class FioriMatchingEngine {
     if (releaseCompatibilityStatus === 'INCOMPATIBLE') {
       matchClassification = MATCH_CLASSIFICATIONS.INCOMPATIBLE;
       negativeFactors.push('Governance Guardrail: Target system release does not support candidate application.');
+    } else if (tcodeRelationshipType === 'UNVERIFIED_RELATIONSHIP') {
+      matchClassification = MATCH_CLASSIFICATIONS.NAME_ONLY_MATCH;
+      negativeFactors.push('Governance Guardrail: Name/text reference only without verified T-Code successor linkage; continue evidence-based verification.');
     } else if (hasCriticalFunctionalMismatch) {
       matchClassification = MATCH_CLASSIFICATIONS.WEAK_CANDIDATE;
       negativeFactors.push('Governance Guardrail: Functional fit score below threshold; classified as WEAK_CANDIDATE despite technical availability.');
@@ -696,6 +778,8 @@ export class FioriMatchingEngine {
     let evidenceStrength = 'MODERATE';
     if (isVerifiedSuccessorWithActiveOData) {
       evidenceStrength = 'VERIFIED';
+    } else if (matchClassification === MATCH_CLASSIFICATIONS.NAME_ONLY_MATCH) {
+      evidenceStrength = 'WEAK';
     } else if (isAllODataActive && (tcodeRelationshipType === 'OFFICIAL_SUCCESSOR' || isLeadingTcodeMatch)) {
       evidenceStrength = 'STRONG';
     } else if (dimensionScores.technicalFit <= 10 && dimensionScores.functionalFit < 10) {
@@ -708,7 +792,7 @@ export class FioriMatchingEngine {
       confidence = CONFIDENCE_LEVELS.VERIFIED;
     } else if (matchClassification === MATCH_CLASSIFICATIONS.POTENTIAL_ALTERNATIVE) {
       confidence = overallScore >= 70 ? CONFIDENCE_LEVELS.HIGH : CONFIDENCE_LEVELS.MEDIUM;
-    } else if (matchClassification === MATCH_CLASSIFICATIONS.WEAK_CANDIDATE) {
+    } else if (matchClassification === MATCH_CLASSIFICATIONS.NAME_ONLY_MATCH || matchClassification === MATCH_CLASSIFICATIONS.WEAK_CANDIDATE) {
       confidence = CONFIDENCE_LEVELS.LOW;
     } else {
       confidence = CONFIDENCE_LEVELS.UNKNOWN;
@@ -738,6 +822,8 @@ export class FioriMatchingEngine {
       businessRole: app.businessRole,
       businessProcess: app.businessProcess || app.lineOfBusiness || 'Core',
       lineOfBusiness: app.lineOfBusiness || app.businessProcess || 'Core',
+      semanticObject: app.semanticObject || null,
+      semanticAction: app.semanticAction || null,
       odataServices: appODataList,
       sapui5Component: app.sapui5Component,
       documentationUrl: app.documentationUrl,

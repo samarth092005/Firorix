@@ -193,7 +193,8 @@ describe('Fiorify DISC-01 + DISC-02 + MATCH-01 + MATCH-02 Master Suite', () => {
           transactionCode: 'Z_TOTALLY_CUSTOM_9999',
           transactionDescription: 'Custom Dynpro Transaction',
           isCustomOrUnknown: true
-        }
+        },
+        catalogueCompleteness: { isComplete: true, completenessState: 'COMPLETE' }
       });
 
       assert.strictEqual(matchResult.success, true);

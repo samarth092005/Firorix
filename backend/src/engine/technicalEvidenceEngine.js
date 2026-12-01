@@ -26,6 +26,35 @@ export const PROVENANCE_CATEGORIES = {
   UNAVAILABLE: 'UNAVAILABLE'
 };
 
+export const CANONICAL_PROVENANCE = Object.freeze({
+  LIVE_VERIFIED: 'LIVE_VERIFIED',
+  SOURCE_VERIFIED: 'SOURCE_VERIFIED',
+  USER_PROVIDED: 'USER_PROVIDED',
+  INFERRED: 'INFERRED',
+  FIXTURE: 'FIXTURE',
+  UNKNOWN: 'UNKNOWN'
+});
+
+export function normalizeProvenance(raw = '') {
+  const val = String(raw || '').toUpperCase();
+  if (val === 'LIVE_VERIFIED' || val === 'LIVE_SAP' || val === 'LIVE_SAP_VERIFIED' || val === 'VERIFIED_SAP' || val === 'OFFICIAL_CATALOGUE_LIVE') {
+    return CANONICAL_PROVENANCE.LIVE_VERIFIED;
+  }
+  if (val === 'SOURCE_VERIFIED' || val === 'OFFICIAL_FAL_EXPORT' || val === 'OFFICIAL_CATALOGUE_CACHED' || val === 'CACHED_CATALOGUE' || val === 'STANDARD_TRANSACTION_CATALOG') {
+    return CANONICAL_PROVENANCE.SOURCE_VERIFIED;
+  }
+  if (val === 'USER_PROVIDED' || val === 'CUSTOMER_PROVIDED') {
+    return CANONICAL_PROVENANCE.USER_PROVIDED;
+  }
+  if (val === 'INFERRED' || val === 'METADATA_INFERRED' || val === 'PREFIX_INFERRED') {
+    return CANONICAL_PROVENANCE.INFERRED;
+  }
+  if (val === 'FIXTURE' || val === 'CURATED_FIXTURE' || val === 'MOCK') {
+    return CANONICAL_PROVENANCE.FIXTURE;
+  }
+  return CANONICAL_PROVENANCE.UNKNOWN;
+}
+
 export const EVIDENCE_CLASSIFICATIONS = {
   USER_PROVIDED: 'USER_PROVIDED',
   FORMAT_VALIDATED: 'FORMAT_VALIDATED',
@@ -716,6 +745,65 @@ export class TechnicalEvidenceEngine {
         classification: EVIDENCE_CLASSIFICATIONS.PENDING_VERIFICATION,
         details: 'Authorization profile unverified; no SAP dictionary entry found.'
       }
+    };
+  }
+
+  /**
+   * Builds a structured 10-dimension Standard SAP Technical Discovery summary
+   * with canonical provenance and explicit missing-information reporting.
+   */
+  buildStandardTechnicalSummary(input = {}) {
+    const {
+      tcode = '',
+      description = null,
+      program = null,
+      packageName = null,
+      softwareComponent = null,
+      relatedObjects = [],
+      ddicTables = [],
+      fieldsAndDomains = [],
+      abapReferences = [],
+      dynproMetadata = null,
+      cdsOdataReferences = [],
+      sapReleaseInfo = null,
+      provenance = CANONICAL_PROVENANCE.UNKNOWN
+    } = input;
+
+    const canonicalProvenance = normalizeProvenance(provenance);
+    const missingInformation = [];
+
+    if (!description) missingInformation.push('Transaction description (TSTCT) not resolved');
+    if (!program || program === 'PENDING_VERIFICATION') missingInformation.push('ABAP program assignment (TSTC-PGMNA) not resolved');
+    if (!packageName || packageName === 'PENDING_VERIFICATION') missingInformation.push('Package assignment (TADIR-DEVCLASS) not resolved');
+    if (!softwareComponent) missingInformation.push('Software component (CVERS) not resolved');
+    if (!Array.isArray(ddicTables) || ddicTables.length === 0) missingInformation.push('DDIC tables and structures (DD02L/DD03L) not exposed');
+    if (!Array.isArray(fieldsAndDomains) || fieldsAndDomains.length === 0) missingInformation.push('Field and domain definitions (DD03L/DD04L) not exposed');
+    if (!Array.isArray(abapReferences) || abapReferences.length === 0) missingInformation.push('ABAP source and technical references not exposed');
+    if (!dynproMetadata) missingInformation.push('Dynpro screen metadata (D020S) not exposed');
+    if (!Array.isArray(cdsOdataReferences) || cdsOdataReferences.length === 0) missingInformation.push('CDS/OData references not correlated');
+    if (!sapReleaseInfo) missingInformation.push('SAP release information not verified');
+
+    return {
+      tcode,
+      description: description || null,
+      program: program && program !== 'PENDING_VERIFICATION' ? program : null,
+      package: packageName && packageName !== 'PENDING_VERIFICATION' ? packageName : null,
+      softwareComponent: softwareComponent || null,
+      repositoryInfo: {
+        transportObjects: Array.isArray(relatedObjects) ? relatedObjects : [],
+        programId: 'R3TR',
+        objectType: 'TRAN',
+        objectName: tcode
+      },
+      ddicTablesAndStructures: Array.isArray(ddicTables) ? ddicTables : [],
+      fieldsAndDomains: Array.isArray(fieldsAndDomains) ? fieldsAndDomains : [],
+      abapReferences: Array.isArray(abapReferences) ? abapReferences : [],
+      dynproMetadata: dynproMetadata || null,
+      cdsOdataReferences: Array.isArray(cdsOdataReferences) ? cdsOdataReferences : [],
+      sapReleaseInfo: sapReleaseInfo || null,
+      canonicalProvenance,
+      requiresScreenshot: false,
+      missingInformation
     };
   }
 }

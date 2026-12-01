@@ -10,7 +10,14 @@
 
 import { mockSapAdapter } from '../adapters/mockSapAdapter.js';
 import { sapTransactionDiscoveryAdapter } from '../adapters/sapTransactionDiscoveryAdapter.js';
-import { technicalEvidenceEngine, PROVENANCE_CATEGORIES, CONFIDENCE_LEVELS, EVIDENCE_CLASSIFICATIONS } from './technicalEvidenceEngine.js';
+import {
+  technicalEvidenceEngine,
+  PROVENANCE_CATEGORIES,
+  CANONICAL_PROVENANCE,
+  normalizeProvenance,
+  CONFIDENCE_LEVELS,
+  EVIDENCE_CLASSIFICATIONS
+} from './technicalEvidenceEngine.js';
 import { EvidenceClassifier } from '../evidenceClassifier.js';
 import { defaultTransactionMasterIndex, TransactionMasterIndex } from '../services/transactionMasterIndex.js';
 import { synthesizeTransactionTitle } from '../services/standardTransactionKnowledge.js';
@@ -130,13 +137,20 @@ export class TransactionDiscoveryEngine {
       const liveResult = await this.liveDiscoveryAdapter.discoverTransaction(tcode);
 
       if (!liveResult.success) {
-        const isConnectionError = liveResult.statusCode === 'LIVE_CONNECTION_FAILED';
+        const isConnectionError = liveResult.statusCode === 'LIVE_CONNECTION_FAILED' || liveResult.statusCode === 'DESTINATION_NOT_CONFIGURED';
         return {
           success: false,
           statusCode: isConnectionError ? 'CONNECTION_ERROR' : (liveResult.statusCode || 'NOT_FOUND'),
-          httpStatus: liveResult.httpStatus || (isConnectionError ? 502 : 404),
+          httpStatus: liveResult.httpStatus || (isConnectionError ? 503 : 404),
           tcode,
           transactionCode: tcode,
+          exists: isConnectionError ? null : false,
+          verificationStatus: isConnectionError ? 'VERIFICATION_UNAVAILABLE' : 'NOT_FOUND',
+          routing: {
+            workflow: isConnectionError ? 'SAP_UNAVAILABLE' : 'STOP_NOT_FOUND',
+            requiresScreenshot: false,
+            requiresCustomerRequirements: false
+          },
           mode: 'LIVE_SAP',
           systemId: targetSystem.systemId,
           client: targetSystem.client,
@@ -145,20 +159,25 @@ export class TransactionDiscoveryEngine {
           transactionIdentity: {
             userSuppliedTCode: tcode,
             formatValidation: { passed: normResult.isValid, classification: 'UNKNOWN' },
-            sapExistenceVerification: {
+            sapExistenceVerification: isConnectionError ? {
+              status: 'VERIFICATION_UNAVAILABLE',
+              classification: 'UNKNOWN',
+              details: liveResult.errorMessage || `SAP system ${systemId} is unavailable; cannot verify existence of "${tcode}".`
+            } : {
               status: 'NOT_FOUND',
               classification: 'NON_EXISTENT',
               details: liveResult.errorMessage || `Transaction code "${tcode}" does not exist in SAP system.`
             },
-            programMetadata: { value: null, status: 'NOT_FOUND', classification: 'NON_EXISTENT' },
-            packageMetadata: { value: null, status: 'NOT_FOUND', classification: 'NON_EXISTENT' },
-            authorizationMetadata: { value: null, status: 'NOT_FOUND', classification: 'NON_EXISTENT' }
+            programMetadata: { value: null, status: isConnectionError ? 'VERIFICATION_UNAVAILABLE' : 'NOT_FOUND', classification: isConnectionError ? 'UNKNOWN' : 'NON_EXISTENT' },
+            packageMetadata: { value: null, status: isConnectionError ? 'VERIFICATION_UNAVAILABLE' : 'NOT_FOUND', classification: isConnectionError ? 'UNKNOWN' : 'NON_EXISTENT' },
+            authorizationMetadata: { value: null, status: isConnectionError ? 'VERIFICATION_UNAVAILABLE' : 'NOT_FOUND', classification: isConnectionError ? 'UNKNOWN' : 'NON_EXISTENT' }
           },
           evidence: liveResult.evidence || [],
           technicalEvidence: liveResult.evidence || [],
           evidenceSources: liveResult.evidence || [],
           evidenceConfidence: CONFIDENCE_LEVELS.UNKNOWN,
           provenance: PROVENANCE_CATEGORIES.LIVE_SAP,
+          canonicalProvenance: CANONICAL_PROVENANCE.UNKNOWN,
           warnings: isConnectionError
             ? ['Live SAP Gateway connection failed. Fallback to mock data strictly prohibited without explicit user request.']
             : ['Transaction not found in live SAP repository.'],
@@ -216,6 +235,30 @@ export class TransactionDiscoveryEngine {
         mockTx: null
       });
 
+      const resolvedCls = rawTx.classification || masterRecord?.classification || classificationEval.classification;
+      const isCustomRoute = resolvedCls === 'CUSTOM' || tcode.startsWith('Z') || tcode.startsWith('Y');
+      const liveCanonicalProv = liveResult.verificationStatus === 'PENDING_VERIFICATION'
+        ? CANONICAL_PROVENANCE.UNKNOWN
+        : CANONICAL_PROVENANCE.LIVE_VERIFIED;
+      const standardTechnicalDiscovery = this.evidenceEngine.buildStandardTechnicalSummary({
+        tcode,
+        description: rawTx.description || masterRecord?.description || null,
+        program: programName,
+        packageName,
+        softwareComponent: tadir.softwareComponent || null,
+        relatedObjects: [
+          `R3TR:TRAN:${tcode}`,
+          programName && programName !== 'PENDING_VERIFICATION' ? `R3TR:PROG:${programName}` : null
+        ].filter(Boolean),
+        ddicTables: rawTx.sourceTables || rawTx.ddicTables || [],
+        fieldsAndDomains: rawTx.fieldsAndDomains || [],
+        abapReferences: rawTx.abapReferences || [],
+        dynproMetadata: rawTx.screenNumber ? { screenNumber: rawTx.screenNumber } : null,
+        cdsOdataReferences: (liveResult.correlatedGatewayServices || []).map((s) => s.technicalServiceName),
+        sapReleaseInfo: targetSystem.release,
+        provenance: liveCanonicalProv
+      });
+
       return {
         success: true,
         statusCode: 'SUCCESS',
@@ -224,11 +267,17 @@ export class TransactionDiscoveryEngine {
         transactionCode: tcode,
         exists: liveResult.verificationStatus === 'PENDING_VERIFICATION' ? null : true,
         verificationStatus: liveResult.verificationStatus || 'VERIFIED',
+        routing: {
+          workflow: isCustomRoute ? 'CUSTOM_WORKFLOW' : 'STANDARD_FIORI_MATCHING',
+          requiresScreenshot: isCustomRoute,
+          requiresCustomerRequirements: isCustomRoute
+        },
+        standardTechnicalDiscovery,
         transactionIdentity,
         description: rawTx.description || masterRecord?.description || `Transaction ${tcode}`,
         transactionDescription: rawTx.description || masterRecord?.description || `Transaction ${tcode}`,
         transactionType: rawTx.transactionType || 'TRANSACTION',
-        classification: rawTx.classification || masterRecord?.classification || classificationEval.classification,
+        classification: resolvedCls,
         classificationDetails: classificationEval.details,
         program: programName !== 'PENDING_VERIFICATION' ? programName : null,
         programName: programName !== 'PENDING_VERIFICATION' ? programName : null,
@@ -243,10 +292,7 @@ export class TransactionDiscoveryEngine {
         mode: 'LIVE_SAP',
         relatedServices: (liveResult.correlatedGatewayServices || []).map((s) => s.technicalServiceName),
         corroboratingServices: (liveResult.correlatedGatewayServices || []).map((s) => s.technicalServiceName),
-        relatedObjects: [
-          `R3TR:TRAN:${tcode}`,
-          programName && programName !== 'PENDING_VERIFICATION' ? `R3TR:PROG:${programName}` : null
-        ].filter(Boolean),
+        relatedObjects: standardTechnicalDiscovery.repositoryInfo.transportObjects,
         basisAuthorizationRequirements: liveResult.basisAuthorizationRequirements,
         evidence: evidenceCollection.evidence,
         technicalEvidence: evidenceCollection.evidence,
@@ -262,6 +308,7 @@ export class TransactionDiscoveryEngine {
         ],
         evidenceConfidence: evidenceCollection.overallConfidence,
         provenance: PROVENANCE_CATEGORIES.LIVE_SAP,
+        canonicalProvenance: liveCanonicalProv,
         discoveryTimestamp: new Date().toISOString()
       };
     }
@@ -305,12 +352,33 @@ export class TransactionDiscoveryEngine {
           mockTx: { exists: true, classification: masterRecord.classification }
         });
 
+        const masterIsCustom = masterRecord.classification === 'CUSTOM' || tcode.startsWith('Z') || tcode.startsWith('Y');
+        const masterCanonicalProv = normalizeProvenance(masterRecord.provenance || PROVENANCE_CATEGORIES.CACHED_CATALOGUE);
+        const masterTechnicalSummary = this.evidenceEngine.buildStandardTechnicalSummary({
+          tcode,
+          description: masterRecord.description,
+          program: masterRecord.program,
+          packageName: masterRecord.packageName,
+          softwareComponent: masterRecord.softwareComponent,
+          relatedObjects: [`R3TR:TRAN:${tcode}`, `R3TR:PROG:${masterRecord.program}`],
+          sapReleaseInfo: targetSystem.release,
+          provenance: masterCanonicalProv
+        });
+
         return {
           success: true,
           statusCode: 'SUCCESS',
           httpStatus: 200,
           tcode,
           transactionCode: tcode,
+          exists: true,
+          verificationStatus: 'VERIFIED',
+          routing: {
+            workflow: masterIsCustom ? 'CUSTOM_WORKFLOW' : 'STANDARD_FIORI_MATCHING',
+            requiresScreenshot: masterIsCustom,
+            requiresCustomerRequirements: masterIsCustom
+          },
+          standardTechnicalDiscovery: masterTechnicalSummary,
           transactionIdentity,
           description: masterRecord.description,
           transactionDescription: masterRecord.description,
@@ -343,11 +411,15 @@ export class TransactionDiscoveryEngine {
           evidenceSources: ['Verified Transaction Master Snapshot (TSTC/TSTCT/TADIR/CVERS)'],
           evidenceConfidence: CONFIDENCE_LEVELS.HIGH,
           provenance: masterRecord.provenance || PROVENANCE_CATEGORIES.CACHED_CATALOGUE,
+          canonicalProvenance: masterCanonicalProv,
           discoveryTimestamp: new Date().toISOString()
         };
       }
 
-      // If it's a valid syntax T-Code not found in mock fixtures or master index, handle honestly as unindexed without fabricating data
+      // If it's a valid syntax T-Code not found in mock fixtures or master index:
+      // - Non-Z/Y standard-format codes (e.g. ABC123) must return NOT_FOUND (never fabricate CUSTOM!)
+      // - Customer Z*/Y* codes enter unverified CUSTOM_WORKFLOW requiring customer requirements & screenshot
+      const isCustomNamespace = tcode.startsWith('Z') || tcode.startsWith('Y') || tcode.startsWith('/');
       const evidenceCollection = this.evidenceEngine.collectEvidence({
         tcode,
         transactionData: { exists: false },
@@ -363,20 +435,73 @@ export class TransactionDiscoveryEngine {
         mockTx: null
       });
 
+      if (!isCustomNamespace) {
+        return {
+          success: false,
+          statusCode: 'NOT_FOUND',
+          httpStatus: 404,
+          tcode,
+          transactionCode: tcode,
+          exists: false,
+          verificationStatus: 'NOT_FOUND',
+          routing: {
+            workflow: 'STOP_NOT_FOUND',
+            requiresScreenshot: false,
+            requiresCustomerRequirements: false
+          },
+          transactionIdentity,
+          description: null,
+          transactionDescription: null,
+          classification: 'NON_EXISTENT',
+          classificationDetails: { conflictsDetected: [], rulesApplied: ['UNINDEXED_NON_CUSTOM_NOT_FOUND'] },
+          program: null,
+          programName: null,
+          package: null,
+          packageName: null,
+          softwareComponent: null,
+          authorizationObject: null,
+          applicationArea: null,
+          systemId: targetSystem.systemId,
+          client: targetSystem.client,
+          systemRelease: targetSystem.release,
+          mode: 'MOCK',
+          relatedServices: [],
+          corroboratingServices: [],
+          relatedObjects: [],
+          evidence: evidenceCollection.evidence,
+          technicalEvidence: evidenceCollection.evidence,
+          missingEvidence: evidenceCollection.missingEvidence,
+          errorMessage: `Transaction code "${tcode}" was not found in SAP dictionary or verified snapshot.`,
+          warnings: [
+            `Transaction "${tcode}" has no entry in TSTC/TSTCT or verified snapshot.`
+          ],
+          evidenceSources: ['Mock DDIC repository fixtures'],
+          evidenceConfidence: CONFIDENCE_LEVELS.UNKNOWN,
+          provenance: PROVENANCE_CATEGORIES.UNAVAILABLE,
+          canonicalProvenance: CANONICAL_PROVENANCE.UNKNOWN,
+          discoveryTimestamp: new Date().toISOString()
+        };
+      }
+
       return {
         success: true,
         statusCode: 'SUCCESS',
         httpStatus: 200,
         tcode,
         transactionCode: tcode,
-        exists: false,
-        verificationStatus: 'NOT_FOUND',
+        exists: null,
+        verificationStatus: 'PENDING_VERIFICATION',
+        routing: {
+          workflow: 'CUSTOM_WORKFLOW',
+          requiresScreenshot: true,
+          requiresCustomerRequirements: true
+        },
         transactionIdentity,
         description: synthesizeTransactionTitle(tcode),
         transactionDescription: synthesizeTransactionTitle(tcode),
         isCustomOrUnknown: true,
         classification: 'CUSTOM',
-        classificationDetails: { conflictsDetected: [], rulesApplied: ['DEFAULT_CUSTOM_UNINDEXED'] },
+        classificationDetails: { conflictsDetected: [], rulesApplied: ['CUSTOM_NAMESPACE_PENDING_VERIFICATION'] },
         program: null,
         programName: null,
         package: null,
@@ -395,11 +520,12 @@ export class TransactionDiscoveryEngine {
         technicalEvidence: evidenceCollection.evidence,
         missingEvidence: evidenceCollection.missingEvidence,
         warnings: [
-          'No curated or live dictionary metadata found in verified master snapshot or mock fixtures. Absence from cached snapshot is NOT proof that the transaction does not exist on SAP. Treated as unindexed custom transaction.'
+          'No curated or live dictionary metadata found in verified master snapshot or mock fixtures. Customer namespace transaction is not yet verified in live SAP TSTC/TADIR. Provide business requirements and SAP GUI screenshot to proceed.'
         ],
         evidenceSources: ['Mock DDIC repository fixtures'],
         evidenceConfidence: CONFIDENCE_LEVELS.UNKNOWN,
         provenance: PROVENANCE_CATEGORIES.UNAVAILABLE,
+        canonicalProvenance: CANONICAL_PROVENANCE.UNKNOWN,
         discoveryTimestamp: new Date().toISOString()
       };
     }
@@ -421,17 +547,43 @@ export class TransactionDiscoveryEngine {
       mockTx: tx
     });
 
+    const mockCls = tx.classification || 'STANDARD';
+    const mockIsCustom = mockCls === 'CUSTOM' || tcode.startsWith('Z') || tcode.startsWith('Y');
+    const mockTechnicalSummary = this.evidenceEngine.buildStandardTechnicalSummary({
+      tcode,
+      description: tx.description,
+      program: tx.program || null,
+      packageName: tx.packageName || null,
+      softwareComponent: tx.softwareComponent || 'S4CORE 108',
+      relatedObjects: [`R3TR:TRAN:${tcode}`, tx.program ? `R3TR:PROG:${tx.program}` : null].filter(Boolean),
+      ddicTables: tx.sourceTables || tx.ddicTables || [],
+      fieldsAndDomains: tx.fieldsAndDomains || [],
+      abapReferences: tx.abapReferences || [],
+      dynproMetadata: tx.screenNumber ? { screenNumber: tx.screenNumber } : null,
+      cdsOdataReferences: tx.correlatedGatewayServices || [],
+      sapReleaseInfo: targetSystem.release,
+      provenance: CANONICAL_PROVENANCE.FIXTURE
+    });
+
     return {
       success: true,
       statusCode: 'SUCCESS',
       httpStatus: 200,
       tcode,
       transactionCode: tcode,
+      exists: true,
+      verificationStatus: 'VERIFIED',
+      routing: {
+        workflow: mockIsCustom ? 'CUSTOM_WORKFLOW' : 'STANDARD_FIORI_MATCHING',
+        requiresScreenshot: mockIsCustom,
+        requiresCustomerRequirements: mockIsCustom
+      },
+      standardTechnicalDiscovery: mockTechnicalSummary,
       transactionIdentity,
       description: tx.description,
       transactionDescription: tx.description,
       transactionType: 'TRANSACTION',
-      classification: tx.classification || 'STANDARD',
+      classification: mockCls,
       classificationDetails: tx.classificationDetails || {},
       program: tx.program || null,
       programName: tx.program || null,
@@ -454,6 +606,7 @@ export class TransactionDiscoveryEngine {
       evidenceSources: ['Mock DDIC repository fixtures', 'Curated transaction mappings'],
       evidenceConfidence: evidenceCollection.overallConfidence,
       provenance: PROVENANCE_CATEGORIES.CURATED_FIXTURE,
+      canonicalProvenance: CANONICAL_PROVENANCE.FIXTURE,
       discoveryTimestamp: new Date().toISOString()
     };
   }
