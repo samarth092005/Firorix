@@ -290,6 +290,78 @@ export async function handleGenerationRoutes(req, res, url, context = {}) {
     return true;
   }
 
+  // 8C. POST /api/v1/generation/projects/:projectId/cds/generate (Sprint 3B + 3C)
+  const cdsGenMatch = pathname.match(/^\/api\/v1\/generation\/projects\/([^/]+)\/cds\/generate$/);
+  if (req.method === 'POST' && cdsGenMatch) {
+    if (!requirePermission(PERMISSIONS.GENERATION_MANAGE)) return true;
+    const projectId = decodeURIComponent(cdsGenMatch[1]);
+    try {
+      const payload = await readJsonBody(req);
+      const result = await dataModelService.generateCapCds(projectId, payload, currentUser);
+      sendJson(res, 200, result);
+    } catch (err) {
+      sendError(res, err);
+    }
+    return true;
+  }
+
+  // 8D. GET /api/v1/generation/projects/:projectId/cds/artifacts
+  const cdsArtsMatch = pathname.match(/^\/api\/v1\/generation\/projects\/([^/]+)\/cds\/artifacts$/);
+  if (req.method === 'GET' && cdsArtsMatch) {
+    if (!requirePermission(PERMISSIONS.GENERATION_MANAGE)) return true;
+    const projectId = decodeURIComponent(cdsArtsMatch[1]);
+    try {
+      const result = await dataModelService.getCapCdsArtifacts(projectId, currentUser);
+      sendJson(res, 200, result);
+    } catch (err) {
+      sendError(res, err);
+    }
+    return true;
+  }
+
+  // 8E. POST /api/v1/generation/projects/:projectId/cds/validate
+  const cdsValMatch = pathname.match(/^\/api\/v1\/generation\/projects\/([^/]+)\/cds\/validate$/);
+  if (req.method === 'POST' && cdsValMatch) {
+    if (!requirePermission(PERMISSIONS.GENERATION_MANAGE)) return true;
+    const projectId = decodeURIComponent(cdsValMatch[1]);
+    try {
+      const payload = await readJsonBody(req);
+      const result = await dataModelService.validateCapCds(projectId, payload, currentUser);
+      sendJson(res, 200, result);
+    } catch (err) {
+      sendError(res, err);
+    }
+    return true;
+  }
+
+  // 8F. GET /api/v1/generation/projects/:projectId/cds/validation
+  const cdsValGetMatch = pathname.match(/^\/api\/v1\/generation\/projects\/([^/]+)\/cds\/validation$/);
+  if (req.method === 'GET' && cdsValGetMatch) {
+    if (!requirePermission(PERMISSIONS.GENERATION_MANAGE)) return true;
+    const projectId = decodeURIComponent(cdsValGetMatch[1]);
+    try {
+      const result = await dataModelService.getCapCdsValidation(projectId, currentUser);
+      sendJson(res, 200, result);
+    } catch (err) {
+      sendError(res, err);
+    }
+    return true;
+  }
+
+  // 8G. GET /api/v1/generation/projects/:projectId/cds/history
+  const cdsHistMatch = pathname.match(/^\/api\/v1\/generation\/projects\/([^/]+)\/cds\/history$/);
+  if (req.method === 'GET' && cdsHistMatch) {
+    if (!requirePermission(PERMISSIONS.GENERATION_MANAGE)) return true;
+    const projectId = decodeURIComponent(cdsHistMatch[1]);
+    try {
+      const result = await dataModelService.getCapCdsHistory(projectId, currentUser);
+      sendJson(res, 200, result);
+    } catch (err) {
+      sendError(res, err);
+    }
+    return true;
+  }
+
   // 9. POST /api/v1/generation/projects/:projectId/data-model/validate (or /datamodel/validate)
   const validateMatch = pathname.match(/^\/api\/v1\/generation\/projects\/([^/]+)\/(?:data-model|datamodel)\/validate$/);
   if (req.method === 'POST' && validateMatch) {

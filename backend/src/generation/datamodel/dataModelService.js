@@ -19,12 +19,17 @@ import { defaultGenerationProjectStore } from '../projects/generationProjectStor
 import { LIFECYCLE_STATUSES } from '../contracts/generationProjectContract.js';
 import { semanticArchetypeEngine } from './semanticArchetypeEngine.js';
 import { defaultDomainIntelligenceEngine } from '../domain/domainIntelligenceEngine.js';
+import { defaultCapCdsGenerator } from '../cap/capCdsGenerator.js';
+import { defaultCapCdsValidator } from '../cap/capCdsValidator.js';
+import { ArtifactRegistry } from '../artifacts/artifactRegistry.js';
 
 export class DataModelService {
   constructor(options = {}) {
     this.projectStore = options.projectStore || defaultGenerationProjectStore;
     this.validator = options.validator || defaultDataModelValidator;
     this.domainEngine = options.domainEngine || defaultDomainIntelligenceEngine;
+    this.capCdsGenerator = options.capCdsGenerator || defaultCapCdsGenerator;
+    this.capCdsValidator = options.capCdsValidator || defaultCapCdsValidator;
   }
 
   /**
@@ -78,6 +83,173 @@ export class DataModelService {
       projectId,
       domainModel: project.domainModelSpec || null
     };
+  }
+
+  /**
+   * Sprint 3B + 3C: Generates, compiler-validates, and persists SAP CAP CDS artifacts.
+   */
+  async generateCapCds(projectId, options = {}, userContext = null) {
+    const project = await this._loadProjectForMutation(projectId, userContext);
+
+    const domainModelSpec = project.domainModelSpec || this.domainEngine.buildDomainModel(project);
+    const currentReqVer = project.requirementsSpec?.specVersion || 1;
+    if (domainModelSpec.sourceRequirementsSpecVersion && domainModelSpec.sourceRequirementsSpecVersion !== currentReqVer) {
+      const err = new Error(
+        `Cannot generate CAP CDS: domainModelSpec is stale (built for requirements specVersion=${domainModelSpec.sourceRequirementsSpecVersion}, current=${currentReqVer}). Re-derive domainModelSpec first.`
+      );
+      err.code = 'STALE_DOMAIN_MODEL';
+      throw err;
+    }
+
+    const { artifacts, warnings: genWarnings } = this.capCdsGenerator.generate(project, domainModelSpec);
+    const validationResult = await this.capCdsValidator.validate({
+      artifacts,
+      domainModelSpec,
+      requirementsSpec: project.requirementsSpec
+    });
+
+    if (genWarnings.length > 0) {
+      validationResult.findings = [...genWarnings, ...(validationResult.findings || [])];
+      validationResult.warningsCount = validationResult.findings.filter((f) => f.severity === 'WARNING').length;
+      validationResult.totalFindings = validationResult.findings.length;
+    }
+
+    const registry = ArtifactRegistry.getRegistry(project);
+
+    // If compiler failed, record FAILED run and do NOT publish invalid artifacts
+    if (!validationResult.isValid) {
+      registry.generationRuns.push({
+        runId: `RUN-CDS-FAIL-${Date.now()}`,
+        projectId,
+        phase: 'SPRINT_3C_CAP_CDS',
+        startedAt: new Date().toISOString(),
+        completedAt: new Date().toISOString(),
+        result: 'FAILED',
+        compilerVersion: validationResult.compilerVersion,
+        errors: validationResult.findings.filter((f) => f.severity === 'ERROR'),
+        warnings: validationResult.findings.filter((f) => f.severity === 'WARNING')
+      });
+      await this.projectStore.updateProject(
+        projectId,
+        { artifactRegistry: registry, cdsValidationReport: validationResult },
+        userContext
+      );
+      const err = new Error(`CAP CDS compiler validation failed with ${validationResult.errorsCount} error(s).`);
+      err.code = 'CDS_VALIDATION_FAILED';
+      err.issues = validationResult.findings;
+      throw err;
+    }
+
+    // Check if manual edits exist and handle safely via ArtifactRegistry
+    const runRecord = ArtifactRegistry.commitArtifacts(project, artifacts, {
+      forceOverwrite: options.forceOverwrite === true,
+      phase: 'SPRINT_3B_CAP_CDS'
+    });
+    runRecord.compilerVersion = validationResult.compilerVersion;
+    runRecord.validationStatus = validationResult.status;
+
+    for (const artId of runRecord.generatedArtifactIds) {
+      const art = project.artifactRegistry.artifacts[artId];
+      if (art) {
+        art.validationStatus = validationResult.status;
+        art.compilerVersion = validationResult.compilerVersion;
+      }
+    }
+
+    const updated = await this.projectStore.updateProject(
+      projectId,
+      {
+        domainModelSpec,
+        artifactRegistry: project.artifactRegistry,
+        cdsValidationReport: validationResult
+      },
+      userContext
+    );
+
+    const committedArtifacts = Object.values(updated.artifactRegistry?.artifacts || {}).filter(
+      (a) => a.artifactType === 'CAP_CDS_SCHEMA' || String(a.filePath || '').endsWith('.cds')
+    );
+
+    return {
+      success: true,
+      projectId,
+      artifacts: committedArtifacts,
+      validation: validationResult,
+      runRecord
+    };
+  }
+
+  /**
+   * Sprint 3C: Validates CAP CDS artifacts via @sap/cds compiler.
+   */
+  async validateCapCds(projectId, options = {}, userContext = null) {
+    const project = options.persist === true
+      ? await this._loadProjectForMutation(projectId, userContext)
+      : await this.projectStore.getProject(projectId, userContext);
+
+    if (!project) {
+      const err = new Error(`Project "${projectId}" was not found.`);
+      err.code = 'NOT_FOUND';
+      throw err;
+    }
+
+    const artifacts = Array.isArray(options.artifacts)
+      ? options.artifacts
+      : Object.values(project.artifactRegistry?.artifacts || {}).filter(
+          (a) => a.artifactType === 'CAP_CDS_SCHEMA' || String(a.filePath || '').endsWith('.cds')
+        );
+
+    const validationResult = await this.capCdsValidator.validate({
+      artifacts,
+      domainModelSpec: project.domainModelSpec || null,
+      requirementsSpec: project.requirementsSpec || null
+    });
+
+    if (options.persist === true) {
+      await this.projectStore.updateProject(projectId, { cdsValidationReport: validationResult }, userContext);
+    }
+
+    return {
+      success: true,
+      projectId,
+      validation: validationResult
+    };
+  }
+
+  async getCapCdsArtifacts(projectId, userContext = null) {
+    const project = await this.projectStore.getProject(projectId, userContext);
+    if (!project) {
+      const err = new Error(`Project "${projectId}" was not found.`);
+      err.code = 'NOT_FOUND';
+      throw err;
+    }
+    const artifacts = Object.values(project.artifactRegistry?.artifacts || {}).filter(
+      (a) => a.artifactType === 'CAP_CDS_SCHEMA' || String(a.filePath || '').endsWith('.cds')
+    );
+    return { success: true, projectId, artifacts };
+  }
+
+  async getCapCdsValidation(projectId, userContext = null) {
+    const project = await this.projectStore.getProject(projectId, userContext);
+    if (!project) {
+      const err = new Error(`Project "${projectId}" was not found.`);
+      err.code = 'NOT_FOUND';
+      throw err;
+    }
+    return { success: true, projectId, validation: project.cdsValidationReport || null };
+  }
+
+  async getCapCdsHistory(projectId, userContext = null) {
+    const project = await this.projectStore.getProject(projectId, userContext);
+    if (!project) {
+      const err = new Error(`Project "${projectId}" was not found.`);
+      err.code = 'NOT_FOUND';
+      throw err;
+    }
+    const runs = (project.artifactRegistry?.generationRuns || []).filter(
+      (r) => String(r.phase || '').includes('CAP_CDS')
+    );
+    return { success: true, projectId, history: runs };
   }
 
   /**
