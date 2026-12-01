@@ -259,8 +259,36 @@ export async function handleGenerationRoutes(req, res, url, context = {}) {
   }
 
   // ============================================================
-  // DATA MODEL ROUTES (GEN-04)
+  // DOMAIN MODEL & DATA MODEL ROUTES (GEN-04 + Sprint 3A)
   // ============================================================
+
+  // 8A. POST /api/v1/generation/projects/:projectId/domain-model/derive
+  const domainDeriveMatch = pathname.match(/^\/api\/v1\/generation\/projects\/([^/]+)\/domain-model\/derive$/);
+  if (req.method === 'POST' && domainDeriveMatch) {
+    if (!requirePermission(PERMISSIONS.GENERATION_MANAGE)) return true;
+    const projectId = decodeURIComponent(domainDeriveMatch[1]);
+    try {
+      const result = await dataModelService.deriveDomainModel(projectId, currentUser);
+      sendJson(res, 200, result);
+    } catch (err) {
+      sendError(res, err);
+    }
+    return true;
+  }
+
+  // 8B. GET /api/v1/generation/projects/:projectId/domain-model
+  const domainGetMatch = pathname.match(/^\/api\/v1\/generation\/projects\/([^/]+)\/domain-model$/);
+  if (req.method === 'GET' && domainGetMatch) {
+    if (!requirePermission(PERMISSIONS.GENERATION_MANAGE)) return true;
+    const projectId = decodeURIComponent(domainGetMatch[1]);
+    try {
+      const result = await dataModelService.getDomainModel(projectId, currentUser);
+      sendJson(res, 200, result);
+    } catch (err) {
+      sendError(res, err);
+    }
+    return true;
+  }
 
   // 9. POST /api/v1/generation/projects/:projectId/data-model/validate (or /datamodel/validate)
   const validateMatch = pathname.match(/^\/api\/v1\/generation\/projects\/([^/]+)\/(?:data-model|datamodel)\/validate$/);

@@ -349,7 +349,9 @@ export class GenerationProjectStore {
       if (patch.targetDeploymentModel !== undefined) existing.targetDeploymentModel = patch.targetDeploymentModel;
       if (patch.targetPackage !== undefined) existing.targetPackage = String(patch.targetPackage).trim();
       if (patch.requirementsSpec !== undefined) existing.requirementsSpec = patch.requirementsSpec;
+      if (patch.domainModelSpec !== undefined) existing.domainModelSpec = patch.domainModelSpec;
       if (patch.dataModelSpec !== undefined) existing.dataModelSpec = patch.dataModelSpec;
+      if (patch.assessmentContext !== undefined) existing.assessmentContext = patch.assessmentContext;
       if (patch.architectureSpec !== undefined) existing.architectureSpec = patch.architectureSpec;
       if (patch.artifactRegistry !== undefined) existing.artifactRegistry = patch.artifactRegistry;
       if (patch.validationReport !== undefined) existing.validationReport = patch.validationReport;

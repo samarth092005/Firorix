@@ -18,11 +18,57 @@ import { defaultDataModelValidator } from './dataModelValidator.js';
 import { defaultGenerationProjectStore } from '../projects/generationProjectStore.js';
 import { LIFECYCLE_STATUSES } from '../contracts/generationProjectContract.js';
 import { semanticArchetypeEngine } from './semanticArchetypeEngine.js';
+import { defaultDomainIntelligenceEngine } from '../domain/domainIntelligenceEngine.js';
 
 export class DataModelService {
   constructor(options = {}) {
     this.projectStore = options.projectStore || defaultGenerationProjectStore;
     this.validator = options.validator || defaultDataModelValidator;
+    this.domainEngine = options.domainEngine || defaultDomainIntelligenceEngine;
+  }
+
+  /**
+   * Sprint 3A: Derives and persists a structured, traceable Domain Model Specification
+   * from an APPROVED Requirements Specification (enforces non-stale approval gate).
+   */
+  async deriveDomainModel(projectId, userContext = null) {
+    const project = await this.projectStore.getProject(projectId, userContext);
+    if (!project) {
+      const err = new Error(`Project "${projectId}" was not found.`);
+      err.code = 'NOT_FOUND';
+      throw err;
+    }
+
+    const domainModelSpec = this.domainEngine.buildDomainModel(project);
+    const updated = await this.projectStore.updateProject(
+      projectId,
+      { domainModelSpec },
+      userContext
+    );
+
+    return {
+      success: true,
+      projectId,
+      domainModel: updated.domainModelSpec
+    };
+  }
+
+  /**
+   * Sprint 3A: Retrieves persisted Domain Model Specification.
+   */
+  async getDomainModel(projectId, userContext = null) {
+    const project = await this.projectStore.getProject(projectId, userContext);
+    if (!project) {
+      const err = new Error(`Project "${projectId}" was not found.`);
+      err.code = 'NOT_FOUND';
+      throw err;
+    }
+
+    return {
+      success: true,
+      projectId,
+      domainModel: project.domainModelSpec || null
+    };
   }
 
   /**
@@ -108,6 +154,9 @@ export class DataModelService {
       err.code = 'NOT_FOUND';
       throw err;
     }
+
+    // Sprint 3A: Enforce non-stale approved Requirements Specification before modelling
+    this.domainEngine.assertRequirementsApproved(project);
 
     const tcode = (project.sourceTransactionCode || options.tcode || '').toUpperCase().trim();
     const cleanTcode = tcode.replace(/[^A-Z0-9]/gi, '') || 'APP';
