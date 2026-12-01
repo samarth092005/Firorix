@@ -942,7 +942,9 @@ export class AssessmentStore {
           }
         }
 
-        if (isCreator && !isOverride && !isAuthorizedAdmin(userContext)) {
+        // GOV-003: no implicit self-approval, including for administrators.
+        // Administrators must use the explicit, justified and audited override.
+        if (isCreator && !isOverride) {
           const err = new Error('Separation of duties policy violation: Assessment creator cannot approve their own assessment.');
           err.code = 'SEPARATION_OF_DUTIES_VIOLATION';
           throw err;
@@ -1077,7 +1079,9 @@ export class AssessmentStore {
           }
         }
 
-        if (isCreator && !isOverride && !isAuthorizedAdmin(userContext)) {
+        // GOV-003: no implicit self-approval, including for administrators.
+        // Administrators must use the explicit, justified and audited override.
+        if (isCreator && !isOverride) {
           const err = new Error('Separation of duties policy violation: Assessment creator cannot approve their own assessment.');
           err.code = 'SEPARATION_OF_DUTIES_VIOLATION';
           throw err;
