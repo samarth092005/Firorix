@@ -26,6 +26,7 @@
     "node": ">=20.0.0"
   },
   "dependencies": {
+    "@cap-js/sqlite": "^2.4.3",
     "@modelcontextprotocol/sdk": "1.32.2",
     "@sap-cloud-sdk/connectivity": "^3.26.4",
     "@sap-cloud-sdk/http-client": "^3.26.4",
