@@ -179,28 +179,32 @@ export function classifyDomainAndCapabilities(tcode = '', metadata = {}) {
 
   // 3. Evidence-based inference from verified description, package, or customer context
   const combined = `${desc} ${area}`;
-  if (/sales|order|billing|delivery|customer/i.test(combined) || /^(VA|VF|VL|VK)/.test(clean)) {
+  if (/sales|order|billing|delivery|customer|distribution channel|sales org|shipping point|division/i.test(combined) || /^(VA|VF|VL|VK|OV)/.test(clean) || pkg === 'VS0C') {
+    const isCustomizing = /^(OV)/.test(clean) || pkg === 'VS0C' || /distribution channel|sales org|shipping point|division/i.test(combined);
     return {
       businessDomain: 'Sales & Distribution (SD)',
-      capabilities: /create/i.test(combined) ? ['DOCUMENT_CREATE', 'SALES_PROCESSING'] : ['READ_AND_LIST', 'SALES_PROCESSING'],
+      capabilities: isCustomizing
+        ? ['ORGANIZATIONAL_CUSTOMIZING', 'SALES_PROCESSING']
+        : (/create/i.test(combined) ? ['DOCUMENT_CREATE', 'SALES_PROCESSING'] : ['READ_AND_LIST', 'SALES_PROCESSING']),
       classificationSource: metadata.description ? 'METADATA_INFERRED' : 'PREFIX_INFERRED'
     };
   }
-  if (/purchas|procurement|vendor|supplier|invoice|po\b/i.test(combined) || /^(ME|MIRO|MR)/.test(clean)) {
+  if (/purchas|procurement|vendor|supplier|invoice|\bpo\b/i.test(combined) || /^(ME|MIRO|MR)/.test(clean)) {
     return {
       businessDomain: 'Procurement & Sourcing (MM-PUR)',
       capabilities: /create/i.test(combined) ? ['DOCUMENT_CREATE', 'PROCUREMENT_PROCESSING'] : ['READ_AND_LIST', 'PROCUREMENT_PROCESSING'],
       classificationSource: metadata.description ? 'METADATA_INFERRED' : 'PREFIX_INFERRED'
     };
   }
-  if (/material|inventory|stock|warehouse|goods/i.test(combined) || /^(MM|MB|MIGO|LT|LS)/.test(clean)) {
+  if (/material|inventory|stock|warehouse|goods|storage location|\bplant\b/i.test(combined) || /^(MM|MB|MIGO|LT|LS|OX09|OX10)/.test(clean)) {
+    const isCustomizing = /^(OX)/.test(clean) || /storage location|\bplant\b/i.test(combined);
     return {
       businessDomain: 'Materials & Inventory Management (MM)',
-      capabilities: ['INVENTORY_OR_MASTER_DATA'],
+      capabilities: isCustomizing ? ['ORGANIZATIONAL_CUSTOMIZING', 'INVENTORY_OR_MASTER_DATA'] : ['INVENTORY_OR_MASTER_DATA'],
       classificationSource: metadata.description ? 'METADATA_INFERRED' : 'PREFIX_INFERRED'
     };
   }
-  if (/financ|ledger|accounting|payment|gl\b|ap\b|ar\b|asset/i.test(combined) || /^(FB|F-|FS|OB|AS)/.test(clean) || pkg === 'FBAS') {
+  if (/financ|ledger|accounting|payment|\bgl\b|\bap\b|\bar\b|asset/i.test(combined) || /^(FB|F-|FS|OB|AS)/.test(clean) || pkg === 'FBAS') {
     return {
       businessDomain: 'Financial Accounting (FI)',
       capabilities: ['FINANCIAL_POSTING_OR_REPORTING'],

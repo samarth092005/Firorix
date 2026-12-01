@@ -334,7 +334,7 @@ export class SapConnectionHealthService {
 
     // 4. Cloud Connector Tunnel & 5. SAP ICM Reachability
     let icmReachability = { status: 'UNTESTED', latencyMs: 0, endpoint: '/sap/bc/echo' };
-    let cloudConnectorTunnel = { status: 'PENDING_VERIFICATION', virtualHost: 'kbl_fiori:8000' };
+    let cloudConnectorTunnel = { status: 'PENDING_VERIFICATION', virtualHost: process.env.SAP_VIRTUAL_HOST || destResolution?.destination?.url || 'OnPremise virtual host' };
     let authentication = { status: 'UNTESTED', authType: 'BasicAuthentication', user: process.env.SAP_USER || 'UNCONFIGURED', password: '[REDACTED]' };
     let gatewayCatalog = { status: 'UNTESTED', endpoint: '/sap/opu/odata/IWFND/CATALOGSERVICE;v=2/', requiredAuthorizations: ['S_SERVICE', 'S_RFC'] };
 
@@ -437,7 +437,7 @@ export class SapConnectionHealthService {
       remediation: overallStatus === CONNECTIVITY_STATUSES.CONNECTED
         ? null
         : (overallStatus === CONNECTIVITY_STATUSES.CLOUD_CONNECTOR_UNAVAILABLE
-          ? 'Cloud Connector tunnel to S21 (http://kbl_fiori:8000) is unreachable. Check SCC status and local connectivity tunnel.'
+          ? `Cloud Connector tunnel to ${destinationName} (${cloudConnectorTunnel.virtualHost}) is unreachable. Check SCC status and local connectivity tunnel.`
           : (overallStatus === CONNECTIVITY_STATUSES.AUTHENTICATION_FAILED
             ? 'Verify technical user credentials in BTP destination S21.'
             : (overallStatus === CONNECTIVITY_STATUSES.AUTHORIZATION_BLOCKED

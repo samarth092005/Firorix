@@ -48,6 +48,33 @@ const PROFILE_OPTIONS = [
   }
 ] as const;
 
+const CAP_PROFILE_OPTIONS = [
+  {
+    id: 'MANAGED_RAP_DRAFT',
+    title: 'CAP OData V4 + Draft',
+    badge: 'Recommended',
+    summary: 'Full Create, Edit & Delete with @odata.draft.enabled for Fiori Elements V4.'
+  },
+  {
+    id: 'MANAGED_RAP_NON_DRAFT',
+    title: 'CAP OData V4 (Direct CRUD)',
+    badge: 'Lightweight',
+    summary: 'Create, Edit & Delete with immediate SQLite/HANA persistence — no draft tables.'
+  },
+  {
+    id: 'UNMANAGED_RAP',
+    title: 'CAP + Remote S/4HANA Mashup',
+    badge: 'Integration',
+    summary: 'Delegates persistence or actions to an S/4HANA OData / BAPI remote service.'
+  },
+  {
+    id: 'READ_ONLY_QUERY',
+    title: 'CAP Read-Only Projection',
+    badge: 'Analytics / List',
+    summary: 'Display, filter & export via @readonly CDS projection. No editing or drafts.'
+  }
+] as const;
+
 function stripAbapPrefix(name: string): string {
   const clean = name.replace(/[^a-zA-Z0-9_]/g, '');
   return clean.replace(/^(Z_I_|Z_C_|ZI_|ZC_|ZBP_I_|ZUI_|Z_)/i, '') || clean;
@@ -185,11 +212,19 @@ export const ArchitectureDesigner: React.FC<ArchitectureDesignerProps> = ({
     }
   };
 
+  const isCapProject = (project as any).targetArchitecture === 'CAP' || (project as any).targetArchitecture === 'SAP_CAP';
+  const capSlug = (project.sourceTransactionCode || 'app').toLowerCase().replace(/[^a-z0-9]/g, '') || 'app';
+  const profileChoices = isCapProject ? CAP_PROFILE_OPTIONS : PROFILE_OPTIONS;
+
   if (isLoading) {
     return (
       <div style={{ padding: '40px', textAlign: 'center', color: '#64748B' }}>
         <RefreshCw className="animate-spin" size={24} style={{ margin: '0 auto 12px' }} />
-        <p>Evaluating RAP architecture rules against your project specifications...</p>
+        <p>
+          {isCapProject
+            ? 'Evaluating CAP architecture rules against your project specifications...'
+            : 'Evaluating RAP architecture rules against your project specifications...'}
+        </p>
       </div>
     );
   }
@@ -246,7 +281,7 @@ export const ArchitectureDesigner: React.FC<ArchitectureDesignerProps> = ({
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
             <Cpu size={20} color="#0066FF" />
             <h2 style={{ fontSize: '18px', fontWeight: 700, color: '#0F172A', margin: 0 }}>
-              RAP Architecture Designer
+              {isCapProject ? 'CAP Architecture Designer' : 'RAP Architecture Designer'}
             </h2>
             <span
               style={{
@@ -276,7 +311,9 @@ export const ArchitectureDesigner: React.FC<ArchitectureDesignerProps> = ({
             )}
           </div>
           <p style={{ margin: '4px 0 0', fontSize: '13px', color: '#64748B' }}>
-            Pick how your S/4HANA 2023 app handles data, drafts, and OData services before generating code.
+            {isCapProject
+              ? 'Configure how your SAP CAP Node.js & Fiori Elements app handles data, drafts, and OData V4 services before generating code.'
+              : 'Pick how your S/4HANA 2023 app handles data, drafts, and OData services before generating code.'}
           </p>
         </div>
 
@@ -396,14 +433,16 @@ export const ArchitectureDesigner: React.FC<ArchitectureDesignerProps> = ({
           {/* 1. Pattern Selector Card */}
           <div style={{ backgroundColor: '#FFFFFF', padding: '20px', borderRadius: '8px', border: '1px solid #E2E8F0' }}>
             <h3 style={{ fontSize: '15px', fontWeight: 700, color: '#0F172A', margin: '0 0 4px' }}>
-              1. Choose RAP Pattern
+              {isCapProject ? '1. Choose CAP Service Pattern' : '1. Choose RAP Pattern'}
             </h3>
             <p style={{ fontSize: '12px', color: '#64748B', margin: '0 0 14px' }}>
-              Select the behavior model for your Fiori application.
+              {isCapProject
+                ? 'Select the behavior model for your SAP CAP & Fiori Elements application.'
+                : 'Select the behavior model for your Fiori application.'}
             </p>
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
-              {PROFILE_OPTIONS.map((opt) => {
+              {profileChoices.map((opt) => {
                 const selected = profileOverride === opt.id;
                 return (
                   <button
@@ -458,7 +497,15 @@ export const ArchitectureDesigner: React.FC<ArchitectureDesignerProps> = ({
                 <Info size={14} color="#0066FF" /> Why this pattern:
               </div>
               <div style={{ fontSize: '12px', color: '#475569', lineHeight: 1.5 }}>
-                {architecture?.rationale || 'Evaluating rationale...'}
+                {isCapProject && !isDirty
+                  ? (profileOverride === 'READ_ONLY_QUERY'
+                      ? 'Read-only analytical/list projection using @readonly CDS views with server-side OData V4 filtering, sorting, and aggregation.'
+                      : profileOverride === 'MANAGED_RAP_NON_DRAFT'
+                        ? 'Direct CRUD CAP OData V4 service backed by SQLite/HANA HDI tables with deterministic before/on handlers.'
+                        : profileOverride === 'UNMANAGED_RAP'
+                          ? 'CAP OData V4 mashup service delegating persistence and actions to remote S/4HANA OData / BAPI endpoints.'
+                          : 'Transactional CAP OData V4 service with @odata.draft.enabled for Fiori Elements Object Page draft editing, validations, and bound actions.')
+                  : (architecture?.rationale || 'Evaluating rationale...')}
               </div>
             </div>
           </div>
@@ -468,27 +515,31 @@ export const ArchitectureDesigner: React.FC<ArchitectureDesignerProps> = ({
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
               <Database size={16} color="#0284C7" />
               <h3 style={{ fontSize: '15px', fontWeight: 700, color: '#0F172A', margin: 0 }}>
-                2. Persistence & Database Tables
+                {isCapProject ? '2. CAP Persistence & Draft Configuration' : '2. Persistence & Database Tables'}
               </h3>
             </div>
             <p style={{ fontSize: '12px', color: '#64748B', margin: '0 0 14px' }}>
-              SAP DDIC table names are limited to 16 uppercase characters.
+              {isCapProject
+                ? 'Configure CDS namespace, SQLite / SAP HANA HDI entities, and Fiori draft support.'
+                : 'SAP DDIC table names are limited to 16 uppercase characters.'}
             </p>
 
             {isReadOnly ? (
               <div style={{ padding: '14px', backgroundColor: '#F0F9FF', border: '1px solid #BAE6FD', borderRadius: '6px', fontSize: '12.5px', color: '#0369A1', lineHeight: 1.5 }}>
-                <strong>No custom tables needed:</strong> Read-Only Query apps read directly through CDS View Entities without generating custom active or draft tables.
+                {isCapProject
+                  ? <><strong>No draft persistence needed:</strong> Read-Only CAP projections expose <code>@readonly</code> OData V4 queries without draft tables.</>
+                  : <><strong>No custom tables needed:</strong> Read-Only Query apps read directly through CDS View Entities without generating custom active or draft tables.</>}
               </div>
             ) : (
               <>
                 {isUnmanaged && (
                   <div style={{ marginBottom: '14px' }}>
                     <label style={{ fontSize: '12px', fontWeight: 600, color: '#475569' }}>
-                      Legacy BAPI / Function Module / Wrapper API
+                      {isCapProject ? 'Remote S/4HANA OData / BAPI Mashup Target' : 'Legacy BAPI / Function Module / Wrapper API'}
                     </label>
                     <input
                       type="text"
-                      placeholder="e.g. BAPI_WORKCENTER_CREATE or ZCL_CR01_WRAPPER"
+                      placeholder={isCapProject ? 'e.g. API_BUSINESS_PARTNER or BAPI_WORKCENTER_CREATE' : 'e.g. BAPI_WORKCENTER_CREATE or ZCL_CR01_WRAPPER'}
                       value={legacyDelegate}
                       onChange={(e) => {
                         setLegacyDelegate(e.target.value.toUpperCase());
@@ -499,52 +550,79 @@ export const ArchitectureDesigner: React.FC<ArchitectureDesignerProps> = ({
                   </div>
                 )}
 
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
-                  <div>
-                    <label style={{ fontSize: '12px', fontWeight: 600, color: '#475569' }}>
-                      Root Active Table <span style={{ fontWeight: 400, color: '#94A3B8' }}>({rootTable.length}/16)</span>
-                    </label>
-                    <input
-                      type="text"
-                      maxLength={16}
-                      placeholder="e.g. ZCR01_ROOT"
-                      value={rootTable}
-                      onChange={(e) => {
-                        setRootTable(e.target.value.toUpperCase().slice(0, 16));
-                        setIsDirty(true);
-                      }}
-                      style={{ width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid #CBD5E1', fontSize: '13px', marginTop: '4px', boxSizing: 'border-box' }}
-                    />
+                {isCapProject ? (
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
+                    <div>
+                      <label style={{ fontSize: '12px', fontWeight: 600, color: '#475569' }}>
+                        CAP CDS Namespace
+                      </label>
+                      <input
+                        type="text"
+                        readOnly
+                        value={`fiorix.${capSlug}`}
+                        style={{ width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid #CBD5E1', fontSize: '13px', marginTop: '4px', boxSizing: 'border-box', backgroundColor: '#F8FAFC', color: '#334155' }}
+                      />
+                    </div>
+                    <div>
+                      <label style={{ fontSize: '12px', fontWeight: 600, color: '#475569' }}>
+                        Target Persistence
+                      </label>
+                      <input
+                        type="text"
+                        readOnly
+                        value="SQLite (Local) / SAP HANA HDI"
+                        style={{ width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid #CBD5E1', fontSize: '13px', marginTop: '4px', boxSizing: 'border-box', backgroundColor: '#F8FAFC', color: '#334155' }}
+                      />
+                    </div>
                   </div>
+                ) : (
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
+                    <div>
+                      <label style={{ fontSize: '12px', fontWeight: 600, color: '#475569' }}>
+                        Root Active Table <span style={{ fontWeight: 400, color: '#94A3B8' }}>({rootTable.length}/16)</span>
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={16}
+                        placeholder="e.g. ZCR01_ROOT"
+                        value={rootTable}
+                        onChange={(e) => {
+                          setRootTable(e.target.value.toUpperCase().slice(0, 16));
+                          setIsDirty(true);
+                        }}
+                        style={{ width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid #CBD5E1', fontSize: '13px', marginTop: '4px', boxSizing: 'border-box' }}
+                      />
+                    </div>
 
-                  <div>
-                    <label style={{ fontSize: '12px', fontWeight: 600, color: '#475569' }}>
-                      Draft Table <span style={{ fontWeight: 400, color: '#94A3B8' }}>{draftEnabled ? `(${draftTable.length}/16)` : '(Disabled)'}</span>
-                    </label>
-                    <input
-                      type="text"
-                      maxLength={16}
-                      disabled={!draftEnabled}
-                      placeholder={draftEnabled ? 'e.g. ZCR01_D' : 'Not used'}
-                      value={draftEnabled ? draftTable : ''}
-                      onChange={(e) => {
-                        setDraftTable(e.target.value.toUpperCase().slice(0, 16));
-                        setIsDirty(true);
-                      }}
-                      style={{
-                        width: '100%',
-                        padding: '8px 10px',
-                        borderRadius: '6px',
-                        border: '1px solid #CBD5E1',
-                        fontSize: '13px',
-                        marginTop: '4px',
-                        boxSizing: 'border-box',
-                        backgroundColor: !draftEnabled ? '#F1F5F9' : '#FFFFFF',
-                        color: !draftEnabled ? '#94A3B8' : '#0F172A'
-                      }}
-                    />
+                    <div>
+                      <label style={{ fontSize: '12px', fontWeight: 600, color: '#475569' }}>
+                        Draft Table <span style={{ fontWeight: 400, color: '#94A3B8' }}>{draftEnabled ? `(${draftTable.length}/16)` : '(Disabled)'}</span>
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={16}
+                        disabled={!draftEnabled}
+                        placeholder={draftEnabled ? 'e.g. ZCR01_D' : 'Not used'}
+                        value={draftEnabled ? draftTable : ''}
+                        onChange={(e) => {
+                          setDraftTable(e.target.value.toUpperCase().slice(0, 16));
+                          setIsDirty(true);
+                        }}
+                        style={{
+                          width: '100%',
+                          padding: '8px 10px',
+                          borderRadius: '6px',
+                          border: '1px solid #CBD5E1',
+                          fontSize: '13px',
+                          marginTop: '4px',
+                          boxSizing: 'border-box',
+                          backgroundColor: !draftEnabled ? '#F1F5F9' : '#FFFFFF',
+                          color: !draftEnabled ? '#94A3B8' : '#0F172A'
+                        }}
+                      />
+                    </div>
                   </div>
-                </div>
+                )}
 
                 <div style={{ marginTop: '12px', display: 'flex', alignItems: 'center', gap: '8px' }}>
                   <input
@@ -566,23 +644,33 @@ export const ArchitectureDesigner: React.FC<ArchitectureDesignerProps> = ({
                       cursor: profileOverride === 'MANAGED_RAP_NON_DRAFT' ? 'not-allowed' : 'pointer'
                     }}
                   >
-                    Enable Draft Persistence (for unsaved Fiori Object Page edits)
+                    {isCapProject
+                      ? 'Enable Draft Persistence (@odata.draft.enabled for Fiori Object Page)'
+                      : 'Enable Draft Persistence (for unsaved Fiori Object Page edits)'}
                   </label>
                 </div>
 
                 {architecture?.childEntities && architecture.childEntities.length > 0 && (
                   <div style={{ marginTop: '14px', paddingTop: '12px', borderTop: '1px solid #E2E8F0' }}>
                     <div style={{ fontSize: '12px', fontWeight: 700, color: '#334155', marginBottom: '6px' }}>
-                      Child Entity Tables ({architecture.childEntities.length})
+                      {isCapProject
+                        ? `CAP Child Entities (${architecture.childEntities.length})`
+                        : `Child Entity Tables (${architecture.childEntities.length})`}
                     </div>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '12px', color: '#475569' }}>
                       {architecture.childEntities.map((c) => (
                         <div key={c.entityId} style={{ display: 'flex', justifyContent: 'space-between', backgroundColor: '#F8FAFC', padding: '6px 10px', borderRadius: '4px' }}>
                           <span>{c.businessName || c.name}</span>
-                          <span>
-                            Active: <code>{c.tableName}</code>
-                            {draftEnabled && c.draftTableName ? <> · Draft: <code>{c.draftTableName}</code></> : null}
-                          </span>
+                          {isCapProject ? (
+                            <span>
+                              CDS Entity: <code>{c.name}</code>
+                            </span>
+                          ) : (
+                            <span>
+                              Active: <code>{c.tableName}</code>
+                              {draftEnabled && c.draftTableName ? <> · Draft: <code>{c.draftTableName}</code></> : null}
+                            </span>
+                          )}
                         </div>
                       ))}
                     </div>
@@ -600,18 +688,28 @@ export const ArchitectureDesigner: React.FC<ArchitectureDesignerProps> = ({
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '10px' }}>
               <Layers size={16} color="#0066FF" />
               <h3 style={{ fontSize: '14.5px', fontWeight: 700, color: '#0F172A', margin: 0 }}>
-                What Stage 3 Will Generate
+                {isCapProject ? 'What Build Will Generate' : 'What Stage 3 Will Generate'}
               </h3>
             </div>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
-              {[
-                'CDS Interface & Projection Views',
-                'Metadata Extension (.ddlx.asddlxs)',
-                'DCL Access Control',
-                ...(isReadOnly ? [] : ['Transparent Active Table', 'Behavior Definition (BDEF)', 'Behavior Pool Class']),
-                ...(!isReadOnly && draftEnabled ? ['Draft Table'] : []),
-                `${serviceProtocol === 'ODATA_V2_UI' ? 'OData V2' : 'OData V4'} Service & Fiori App`
-              ].map((item) => (
+              {(isCapProject
+                ? [
+                    'db/schema.cds (Domain CDS)',
+                    'srv/service.cds (OData V4 Service)',
+                    ...(isReadOnly ? [] : ['srv/service.js (Node.js Handlers)']),
+                    ...(!isReadOnly && draftEnabled ? ['@odata.draft.enabled'] : []),
+                    'app/annotations.cds (Fiori UI)',
+                    'package.json & Quality Suite'
+                  ]
+                : [
+                    'CDS Interface & Projection Views',
+                    'Metadata Extension (.ddlx.asddlxs)',
+                    'DCL Access Control',
+                    ...(isReadOnly ? [] : ['Transparent Active Table', 'Behavior Definition (BDEF)', 'Behavior Pool Class']),
+                    ...(!isReadOnly && draftEnabled ? ['Draft Table'] : []),
+                    `${serviceProtocol === 'ODATA_V2_UI' ? 'OData V2' : 'OData V4'} Service & Fiori App`
+                  ]
+              ).map((item) => (
                 <span
                   key={item}
                   style={{
@@ -629,40 +727,65 @@ export const ArchitectureDesigner: React.FC<ArchitectureDesignerProps> = ({
             </div>
           </div>
 
-          {/* ABAP Cloud Naming Blueprint */}
+          {/* Naming / Project Blueprint */}
           <div style={{ backgroundColor: '#FFFFFF', padding: '18px 20px', borderRadius: '8px', border: '1px solid #E2E8F0' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '10px' }}>
               <FileCode2 size={16} color="#0284C7" />
               <h3 style={{ fontSize: '14.5px', fontWeight: 700, color: '#0F172A', margin: 0 }}>
-                ABAP Cloud Naming Blueprint
+                {isCapProject ? 'CAP Project & Service Blueprint' : 'ABAP Cloud Naming Blueprint'}
               </h3>
             </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '12px', color: '#475569' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <strong>Interface View:</strong> <code>{naming.interfaceView}</code>
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <strong>Projection View:</strong> <code>{naming.projectionView}</code>
-              </div>
-              {naming.behaviorPool && (
+            {isCapProject ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '12px', color: '#475569' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <strong>Behavior Pool:</strong> <code>{naming.behaviorPool}</code>
+                  <strong>Namespace:</strong> <code>fiorix.{capSlug}</code>
                 </div>
-              )}
-              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <strong>Service Binding:</strong> <code>{naming.serviceBinding}</code>
+                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                  <strong>Domain CDS:</strong> <code>db/schema.cds</code>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                  <strong>Service CDS:</strong> <code>srv/service.cds</code>
+                </div>
+                {!isReadOnly && (
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                    <strong>Handlers:</strong> <code>srv/service.js</code>
+                  </div>
+                )}
+                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                  <strong>OData Endpoint:</strong> <code>/odata/v4/{capSlug}</code>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                  <strong>Fiori Annotations:</strong> <code>app/annotations.cds</code>
+                </div>
               </div>
-              {naming.persistenceTable && (
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '12px', color: '#475569' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <strong>Active Table:</strong> <code>{naming.persistenceTable}</code>
+                  <strong>Interface View:</strong> <code>{naming.interfaceView}</code>
                 </div>
-              )}
-              {naming.draftTable && (
                 <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <strong>Draft Table:</strong> <code>{naming.draftTable}</code>
+                  <strong>Projection View:</strong> <code>{naming.projectionView}</code>
                 </div>
-              )}
-            </div>
+                {naming.behaviorPool && (
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                    <strong>Behavior Pool:</strong> <code>{naming.behaviorPool}</code>
+                  </div>
+                )}
+                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                  <strong>Service Binding:</strong> <code>{naming.serviceBinding}</code>
+                </div>
+                {naming.persistenceTable && (
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                    <strong>Active Table:</strong> <code>{naming.persistenceTable}</code>
+                  </div>
+                )}
+                {naming.draftTable && (
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                    <strong>Draft Table:</strong> <code>{naming.draftTable}</code>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Collapsible Advanced Runtime & Clean Core Details */}
@@ -727,7 +850,9 @@ export const ArchitectureDesigner: React.FC<ArchitectureDesignerProps> = ({
                   </div>
                   <div style={{ fontSize: '12px', color: '#475569', lineHeight: 1.55 }}>
                     <div style={{ fontWeight: 700, color: '#065F46', marginBottom: '4px' }}>
-                      Tier 2 — On-Stack ABAP Cloud ({architecture?.cleanCoreImplications?.tier || 'TIER_2_DEV_EXT'})
+                      {isCapProject
+                        ? 'Side-by-Side SAP BTP CAP (Clean Core Tier 1)'
+                        : `Tier 2 — On-Stack ABAP Cloud (${architecture?.cleanCoreImplications?.tier || 'TIER_2_DEV_EXT'})`}
                     </div>
                     <ul style={{ margin: '4px 0 0', paddingLeft: '18px' }}>
                       {(architecture?.cleanCoreImplications?.notes || []).map((n, i) => (

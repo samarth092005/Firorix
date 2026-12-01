@@ -99,6 +99,16 @@ export const ReviewExportView: React.FC<ReviewExportViewProps> = ({
   const hasBlockingErrors = (readiness?.errors || []).length > 0;
   const hasWarnings = (readiness?.warnings || []).length > 0;
   const canProceed = readiness?.canExport || (hasWarnings && acknowledgedWarnings && !hasBlockingErrors);
+  const registryArtifacts = Array.isArray(project.artifactRegistry?.artifacts)
+    ? project.artifactRegistry.artifacts
+    : Object.values(project.artifactRegistry?.artifacts || {});
+  const hasAbapArtifacts = registryArtifacts.some((a: any) =>
+    ['DDL_SOURCE', 'CDS_INTERFACE_VIEW', 'CDS_PROJECTION_VIEW', 'RAP_BEHAVIOR_DEFINITION', 'RAP_SERVICE_DEFINITION'].includes(a?.artifactType)
+  );
+  const hasFioriArtifacts = registryArtifacts.some((a: any) =>
+    String(a?.artifactType || '').startsWith('FIORI_') || String(a?.filePath || '').startsWith('webapp/')
+  );
+  const hasLocalRunner = hasFioriArtifacts || registryArtifacts.some((a: any) => String(a?.filePath || '').includes('START_APP'));
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px', padding: '4px 0' }}>
@@ -140,12 +150,18 @@ export const ReviewExportView: React.FC<ReviewExportViewProps> = ({
           <p style={{ margin: '4px 0 0 0', fontSize: '13px', color: '#64748B' }}>
             Final readiness verification, SAP connectivity setup, and standalone Customer ZIP packaging.
           </p>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginTop: '8px', fontSize: '12px', fontWeight: 600, color: '#15803D', flexWrap: 'wrap' }}>
-            <span>ABAP RAP Core ✓</span>
-            <span>·</span>
-            <span>Fiori UI5 App ✓</span>
-            <span>·</span>
-            <span>1-Click Local Runner (START_APP.bat) ✓</span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginTop: '8px', fontSize: '12px', fontWeight: 600, flexWrap: 'wrap' }}>
+            <span style={{ color: hasAbapArtifacts ? '#15803D' : '#94A3B8' }}>
+              ABAP RAP Core {hasAbapArtifacts ? '✓' : '· Pending Build'}
+            </span>
+            <span style={{ color: '#CBD5E1' }}>·</span>
+            <span style={{ color: hasFioriArtifacts ? '#15803D' : '#94A3B8' }}>
+              Fiori UI5 App {hasFioriArtifacts ? '✓' : '· Pending Build'}
+            </span>
+            <span style={{ color: '#CBD5E1' }}>·</span>
+            <span style={{ color: hasLocalRunner ? '#15803D' : '#94A3B8' }}>
+              1-Click Local Runner (START_APP.bat) {hasLocalRunner ? '✓' : '· Pending Build'}
+            </span>
           </div>
         </div>
 

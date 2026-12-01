@@ -2,7 +2,7 @@ import { createServer } from '../src/server.js';
 import DatabasePool from '../src/infrastructure/db/pool.js';
 
 async function testApi() {
-  console.log('[API-TEST] Starting local server test against Neon...');
+  console.log('[API-TEST] Starting local server test against configured database...');
   
   const server = createServer({ useDatabase: true });
   const TEST_PORT = 4055;

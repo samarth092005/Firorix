@@ -9,7 +9,7 @@
  * Target Landscape:
  * - SAP S/4HANA 2023 Private Edition (System: S21, Client: 200)
  * - BTP Destination: S21 (BasicAuthentication, OnPremise proxy)
- * - Cloud Connector Target URL: http://kbl_fiori:8000
+ * - Cloud Connector Target URL: configured dynamically via BTP Destination / SAP_VIRTUAL_HOST
  *
  * INVARIANTS:
  * - Keeps SAP credentials out of application code, responses, and logs.
@@ -660,6 +660,7 @@ export class BtpDestinationAdapter {
       // handle execution error cleanly
       return this.handleExecutionError(err, path, sanitizedReqHeaders, {
         destination: targetDestination?.name || this.destinationName,
+        destinationUrl: targetDestination?.url || null,
         sapClient: String(this.sapClient).trim(),
         authentication: targetDestination?.authentication || null,
         proxyType: targetDestination?.proxyType || null,
@@ -735,11 +736,12 @@ export class BtpDestinationAdapter {
     // 5. Gateway HTTP 502 / 503 / 504: Upstream / Cloud Connector / Proxy failures
     if (httpStatus === 502 || httpStatus === 503 || httpStatus === 504) {
       this.lastFailureTime = Date.now();
+      const targetHint = safeRequestContext?.destinationUrl || process.env.SAP_VIRTUAL_HOST || 'OnPremise virtual host';
       return {
         success: false,
         statusCode: 'CONNECTIVITY_FAILED',
         httpStatus,
-        errorMessage: `Upstream Gateway connectivity failure (HTTP ${httpStatus}) from destination "${this.destinationName}". Verify Cloud Connector registration and virtual host route (http://kbl_fiori:8000).`,
+        errorMessage: `Upstream Gateway connectivity failure (HTTP ${httpStatus}) from destination "${this.destinationName}". Verify Cloud Connector registration and virtual host route (${targetHint}).`,
         details: { path, destination: this.destinationName, upstreamStatus: httpStatus }
       };
     }
@@ -754,11 +756,11 @@ export class BtpDestinationAdapter {
         this.destinationName === 'S21_FIORI' ||
         this.destinationName === (process.env.SAP_DESTINATION_NAME || 'S21') ||
         String(safeRequestContext?.proxyType || '').toLowerCase() === 'onpremise' ||
-        destUrlHint.includes('virtual') ||
-        destUrlHint.includes('kbl_fiori')
+        destUrlHint.includes('virtual')
       );
+      const targetHostHint = destUrlHint || process.env.SAP_VIRTUAL_HOST || 'configured OnPremise virtual host';
       const remediation = isVirtualHost
-        ? 'Target URL (http://kbl_fiori:8000) is an OnPremise virtual host mapped in SAP Cloud Connector. For local developer execution, an active tunnel to the BTP Connectivity proxy (e.g., port 20003) or corporate VPN line-of-sight is required.'
+        ? `Target URL (${targetHostHint}) is an OnPremise virtual host mapped in SAP Cloud Connector. For local developer execution, an active tunnel to the BTP Connectivity proxy (e.g., port 20003) or corporate VPN line-of-sight is required.`
         : 'Verify host name resolution and network line-of-sight.';
 
       return {

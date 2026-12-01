@@ -44,42 +44,73 @@ export const BuildWorkspaceView: React.FC<BuildWorkspaceViewProps> = ({
     warningCount?: number;
   }>({ abap: 'idle', fiori: 'idle', validation: 'idle' });
 
+  const isCapMode = (project as any).targetArchitecture === 'CAP' || (project as any).targetArchitecture === 'SAP_CAP';
+
   const handleGenerateFullStack = async () => {
     setIsFullStackBuilding(true);
     setBuildError(null);
     setBuildProgress({ abap: 'running', fiori: 'idle', validation: 'idle' });
     try {
-      const abapRes = await frontendGenerationProjectService.generateAbap(project.projectId, {
-        forceOverwrite: true
-      });
-      setBuildProgress((p) => ({
-        ...p,
-        abap: 'done',
-        abapCount: abapRes.totalGenerated,
-        fiori: 'running'
-      }));
+      if (isCapMode) {
+        await frontendGenerationProjectService.deriveDomainModel(project.projectId);
+        await frontendGenerationProjectService.generateCapCds(project.projectId);
+        const capRes = await frontendGenerationProjectService.generateCapBackend(project.projectId);
+        setBuildProgress((p) => ({
+          ...p,
+          abap: 'done',
+          abapCount: capRes.artifacts?.length || 0,
+          fiori: 'running'
+        }));
 
-      const fioriRes = await frontendGenerationProjectService.generateFiori(project.projectId, {
-        ...(project.requirementsSpec?.uiPreferences || {}),
-        appId: `com.fiorify.custom.${project.projectId.toLowerCase().replace(/[^a-z0-9]/g, '')}`,
-        pageTitle: project.projectName,
-        forceOverwrite: true
-      });
-      setBuildProgress((p) => ({
-        ...p,
-        fiori: 'done',
-        fioriCount: fioriRes.totalGenerated,
-        validation: 'running'
-      }));
+        const fioriRes = await frontendGenerationProjectService.generateCapFiori(project.projectId);
+        setBuildProgress((p) => ({
+          ...p,
+          fiori: 'done',
+          fioriCount: fioriRes.artifacts?.length || 0,
+          validation: 'running'
+        }));
 
-      const valRes = await frontendGenerationProjectService.validateGeneration(project.projectId);
-      setBuildProgress((p) => ({
-        ...p,
-        validation: 'done',
-        validationStatus: valRes.validationReport?.status || 'VALID',
-        errorCount: valRes.validationReport?.errorsCount ?? 0,
-        warningCount: valRes.validationReport?.warningsCount ?? 0
-      }));
+        const qeRes = await frontendGenerationProjectService.runQualitySuite(project.projectId);
+        setBuildProgress((p) => ({
+          ...p,
+          validation: 'done',
+          validationStatus: qeRes.qualityReport?.overallStatus || 'PASSED',
+          errorCount: qeRes.qualityReport?.failed ?? 0,
+          warningCount: qeRes.qualityReport?.skipped ?? 0
+        }));
+      } else {
+        const abapRes = await frontendGenerationProjectService.generateAbap(project.projectId, {
+          forceOverwrite: true
+        });
+        setBuildProgress((p) => ({
+          ...p,
+          abap: 'done',
+          abapCount: abapRes.totalGenerated,
+          fiori: 'running'
+        }));
+
+        const fioriRes = await frontendGenerationProjectService.generateFiori(project.projectId, {
+          ...(project.requirementsSpec?.uiPreferences || {}),
+          appId: `com.fiorify.custom.${project.projectId.toLowerCase().replace(/[^a-z0-9]/g, '')}`,
+          pageTitle: project.projectName,
+          forceOverwrite: true
+        });
+        setBuildProgress((p) => ({
+          ...p,
+          fiori: 'done',
+          fioriCount: fioriRes.totalGenerated,
+          validation: 'running'
+        }));
+
+        const valRes = await frontendGenerationProjectService.validateGeneration(project.projectId);
+        setBuildProgress((p) => ({
+          ...p,
+          validation: 'done',
+          validationStatus: valRes.validationReport?.status || 'VALID',
+          errorCount: valRes.validationReport?.errorsCount ?? 0,
+          warningCount: valRes.validationReport?.warningsCount ?? 0
+        }));
+      }
       setAbapApproved(true);
       setFioriApproved(true);
 
@@ -108,6 +139,7 @@ export const BuildWorkspaceView: React.FC<BuildWorkspaceViewProps> = ({
   const abapCount = artifacts.filter(
     (a) =>
       a.language === 'ABAP' ||
+      (String(a.artifactType || '').startsWith('CAP_') && !String(a.filePath || '').startsWith('app/')) ||
       String(a.artifactType || '').startsWith('RAP_') ||
       String(a.artifactType || '').startsWith('CDS_') ||
       a.artifactType === 'DDL_SOURCE' ||
@@ -115,10 +147,10 @@ export const BuildWorkspaceView: React.FC<BuildWorkspaceViewProps> = ({
   ).length;
   const fioriCount = artifacts.filter(
     (a) =>
+      (String(a.filePath || '').startsWith('app/') && a.filePath !== 'app/.gitkeep') ||
       String(a.filePath || '').startsWith('webapp/') ||
       String(a.filePath || '').includes('ui5.yaml') ||
-      a.objectName === 'README_FIORI' ||
-      a.filePath === 'package.json'
+      a.objectName === 'README_FIORI'
   ).length;
 
   const runs: any[] = (project.artifactRegistry as any)?.generationRuns || [];
@@ -148,7 +180,7 @@ export const BuildWorkspaceView: React.FC<BuildWorkspaceViewProps> = ({
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13.5px', fontWeight: 700, color: '#0F172A' }}>
             <Code2 size={16} color="#0066FF" />
-            <span>1. ABAP RAP Core</span>
+            <span>{isCapMode ? '1. CAP Backend (CDS + Node.js)' : '1. ABAP RAP Core'}</span>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <button

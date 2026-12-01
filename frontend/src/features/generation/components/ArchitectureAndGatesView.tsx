@@ -61,7 +61,11 @@ export const ArchitectureAndGatesView: React.FC<ArchitectureAndGatesViewProps> =
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13.5px', fontWeight: 700, color: '#0F172A' }}>
             <Cpu size={16} color="#0066FF" />
-            <span>1. RAP Pattern &amp; Naming Blueprint</span>
+            <span>
+              {(project as any).targetArchitecture === 'CAP' || (project as any).targetArchitecture === 'SAP_CAP'
+                ? '1. CAP Architecture & Service Blueprint'
+                : '1. RAP Pattern & Naming Blueprint'}
+            </span>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <button
@@ -198,7 +202,7 @@ export const ArchitectureAndGatesView: React.FC<ArchitectureAndGatesViewProps> =
             Architecture &amp; 13-Gate Readiness
           </h2>
           <p style={{ margin: '3px 0 0', fontSize: '13px', color: '#64748B' }}>
-            Select a card to expand, review, and approve before building ABAP &amp; Fiori code.
+            Select a card to expand, review, and approve before building {((project as any).targetArchitecture === 'CAP' || (project as any).targetArchitecture === 'SAP_CAP') ? 'CAP & Fiori' : 'ABAP & Fiori'} code.
           </p>
         </div>
 
@@ -261,26 +265,38 @@ export const ArchitectureAndGatesView: React.FC<ArchitectureAndGatesViewProps> =
 
           <div>
             <h3 style={{ margin: '0 0 6px', fontSize: '16px', fontWeight: 700, color: '#0F172A' }}>
-              1. RAP Pattern &amp; Naming Blueprint
+              {(project as any).targetArchitecture === 'CAP' || (project as any).targetArchitecture === 'SAP_CAP'
+                ? '1. CAP Architecture & Service Blueprint'
+                : '1. RAP Pattern & Naming Blueprint'}
             </h3>
             <p style={{ margin: '0 0 10px', fontSize: '13px', color: '#64748B', lineHeight: 1.5 }}>
               Pattern:{' '}
               <strong>
-                {({
-                  MANAGED_RAP_DRAFT: 'Managed RAP + Draft',
-                  MANAGED_RAP: 'Managed RAP (No Draft)',
-                  UNMANAGED_RAP: 'Unmanaged RAP',
-                  READ_ONLY_QUERY: 'Read-Only Analytical Query'
-                } as Record<string, string>)[project.architectureSpec?.selectedProfile || 'MANAGED_RAP_DRAFT'] ||
-                  project.architectureSpec?.selectedProfile ||
-                  'Managed RAP + Draft'}
+                {((project as any).targetArchitecture === 'CAP' || (project as any).targetArchitecture === 'SAP_CAP')
+                  ? 'SAP CAP Node.js + CDS (OData V4)'
+                  : ({
+                      MANAGED_RAP_DRAFT: 'Managed RAP + Draft',
+                      MANAGED_RAP: 'Managed RAP (No Draft)',
+                      UNMANAGED_RAP: 'Unmanaged RAP',
+                      READ_ONLY_QUERY: 'Read-Only Analytical Query'
+                    } as Record<string, string>)[project.architectureSpec?.selectedProfile || 'MANAGED_RAP_DRAFT'] ||
+                    project.architectureSpec?.selectedProfile ||
+                    'Managed RAP + Draft'}
               </strong>
             </p>
-            <ul style={{ margin: 0, paddingLeft: '16px', fontSize: '12.5px', color: '#475569', lineHeight: 1.6 }}>
-              <li>Interface &amp; Projection CDS: <code>{project.architectureSpec?.namingBlueprint?.interfaceView || 'ZI_*'}</code> / <code>{project.architectureSpec?.namingBlueprint?.projectionView || 'ZC_*'}</code></li>
-              <li>Service Binding: <code>{project.architectureSpec?.namingBlueprint?.serviceBinding || 'ZUI_*_O4'}</code> (OData V4 UI)</li>
-              <li>Clean Core ABAP Cloud tier-1 compliance</li>
-            </ul>
+            {((project as any).targetArchitecture === 'CAP' || (project as any).targetArchitecture === 'SAP_CAP') ? (
+              <ul style={{ margin: 0, paddingLeft: '16px', fontSize: '12.5px', color: '#475569', lineHeight: 1.6 }}>
+                <li>Domain &amp; Service CDS: <code>db/schema.cds</code> / <code>srv/service.cds</code></li>
+                <li>Runtime &amp; OData V4: <code>@sap/cds</code> Node.js handlers (<code>srv/service.js</code>)</li>
+                <li>Clean Core SAP CAP &amp; Fiori Elements V4 compliance</li>
+              </ul>
+            ) : (
+              <ul style={{ margin: 0, paddingLeft: '16px', fontSize: '12.5px', color: '#475569', lineHeight: 1.6 }}>
+                <li>Interface &amp; Projection CDS: <code>{project.architectureSpec?.namingBlueprint?.interfaceView || 'ZI_*'}</code> / <code>{project.architectureSpec?.namingBlueprint?.projectionView || 'ZC_*'}</code></li>
+                <li>Service Binding: <code>{project.architectureSpec?.namingBlueprint?.serviceBinding || 'ZUI_*_O4'}</code> (OData V4 UI)</li>
+                <li>Clean Core ABAP Cloud tier-1 compliance</li>
+              </ul>
+            )}
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', fontWeight: 600, color: '#0066FF' }}>

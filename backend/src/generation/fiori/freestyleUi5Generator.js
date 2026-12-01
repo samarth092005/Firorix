@@ -32,8 +32,8 @@ export function generateFreestyleUi5Artifacts(project, architecture, uiConfig = 
   const escapeXml = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   const visibleCols = Array.isArray(uiPrefs.visibleColumns) && uiPrefs.visibleColumns.length > 0
     ? fields.filter((f) => uiPrefs.visibleColumns.includes(f.name))
-    : fields.slice(0, 6);
-  const displayFields = visibleCols.length > 0 ? visibleCols : fields.slice(0, 6);
+    : fields.slice(0, 9);
+  const displayFields = visibleCols.length > 0 ? visibleCols : fields.slice(0, 9);
 
   const tableModeAttr = uiPrefs.bulkActions || isWorklist ? ' mode="MultiSelect"' : '';
   const customActionsList = Array.isArray(uiPrefs.customActions) ? uiPrefs.customActions : [];
@@ -55,8 +55,8 @@ export function generateFreestyleUi5Artifacts(project, architecture, uiConfig = 
   ).join('\n');
   const cellsXml = displayFields.map((f) => {
     const isStatus = f.semanticRole === 'STATUS' || String(f.name || '').toLowerCase().includes('status');
-    if (uiPrefs.statusBadge && isStatus) {
-      return `            <ObjectStatus text="{${f.name}}" state="{= \${${f.name}} === 'APPROVED' || \${${f.name}} === 'COMPLETED' ? 'Success' : 'Warning' }" />`;
+    if (isStatus) {
+      return `            <ObjectStatus text="{${f.name}}" state="{= \${${f.name}} === 'APPROVED' || \${${f.name}} === 'COMPLETED' ? 'Success' : (\${${f.name}} === 'REJECTED' ? 'Error' : (\${${f.name}} === 'DRAFT' ? 'None' : 'Warning')) }" />`;
     }
     return `            <Text text="{${f.name}}" />`;
   }).join('\n');
@@ -66,12 +66,12 @@ export function generateFreestyleUi5Artifacts(project, architecture, uiConfig = 
     const lower = String(f.name || '').toLowerCase();
     const reqAttr = f.isMandatory ? ' required="true"' : '';
     if (f.semanticRole === 'STATUS' || lower.includes('status')) {
-      return `              <Label text="${label}"${reqAttr} />\n              <Select selectedKey="DRAFT">\n                <core:Item key="DRAFT" text="Draft" xmlns:core="sap.ui.core" />\n                <core:Item key="PENDING_REVIEW" text="Pending Review" xmlns:core="sap.ui.core" />\n                <core:Item key="APPROVED" text="Approved" xmlns:core="sap.ui.core" />\n              </Select>`;
+      return `              <Label text="${label}"${reqAttr} />\n              <Select selectedKey="{draft>/${f.name}}">\n                <core:Item key="DRAFT" text="Draft" xmlns:core="sap.ui.core" />\n                <core:Item key="PENDING_REVIEW" text="Pending Review" xmlns:core="sap.ui.core" />\n                <core:Item key="APPROVED" text="Approved" xmlns:core="sap.ui.core" />\n              </Select>`;
     }
     if (String(f.type || '').toLowerCase() === 'abap.cuky' || lower.includes('currency')) {
-      return `              <Label text="${label}"${reqAttr} />\n              <Select selectedKey="USD">\n                <core:Item key="USD" text="USD" xmlns:core="sap.ui.core" />\n                <core:Item key="EUR" text="EUR" xmlns:core="sap.ui.core" />\n                <core:Item key="GBP" text="GBP" xmlns:core="sap.ui.core" />\n                <core:Item key="CHF" text="CHF" xmlns:core="sap.ui.core" />\n              </Select>`;
+      return `              <Label text="${label}"${reqAttr} />\n              <Select selectedKey="{draft>/${f.name}}">\n                <core:Item key="USD" text="USD" xmlns:core="sap.ui.core" />\n                <core:Item key="EUR" text="EUR" xmlns:core="sap.ui.core" />\n                <core:Item key="GBP" text="GBP" xmlns:core="sap.ui.core" />\n                <core:Item key="CHF" text="CHF" xmlns:core="sap.ui.core" />\n              </Select>`;
     }
-    return `              <Label text="${label}"${reqAttr} />\n              <Input value="{/${rootEntity.name}/0/${f.name}}" placeholder="Enter ${label}" />`;
+    return `              <Label text="${label}"${reqAttr} />\n              <Input value="{draft>/${f.name}}" placeholder="Enter ${label}" />`;
   }).join('\n');
 
   let mainViewXml;
@@ -80,26 +80,42 @@ export function generateFreestyleUi5Artifacts(project, architecture, uiConfig = 
   controllerName="${appId}.controller.Main"
   xmlns:mvc="sap.ui.core.mvc"
   xmlns="sap.m"
-  displayBlock="true">
-  <Page id="mainPage" title="${uiConfig.pageTitle || project.projectName || rootEntity.name} — Action Worklist">
+  displayBlock="true"
+  height="100%">
+  <Page id="mainPage" title="${escapeXml(uiConfig.pageTitle || project.projectName || rootEntity.name)} — Action Worklist">
     <content>
-      <IconTabBar id="worklistTabs" select=".onRefresh" class="sapUiResponsiveContentPadding">
+      <HBox wrap="Wrap" class="sapUiSmallMarginBegin sapUiSmallMarginTop">
+        <GenericTile header="Total Records" subheader="Live OData V4" class="sapUiTinyMarginEnd sapUiTinyMarginBottom" press=".onRefresh">
+          <TileContent><NumericContent value="5" valueColor="Neutral" /></TileContent>
+        </GenericTile>
+        <GenericTile header="Active / Completed" subheader="Approved Items" class="sapUiTinyMarginEnd sapUiTinyMarginBottom" press=".onRefresh">
+          <TileContent><NumericContent value="1" indicator="Up" valueColor="Good" /></TileContent>
+        </GenericTile>
+        <GenericTile header="Pending / Processing" subheader="Requires Review" class="sapUiTinyMarginEnd sapUiTinyMarginBottom" press=".onRefresh">
+          <TileContent><NumericContent value="4" valueColor="Critical" /></TileContent>
+        </GenericTile>
+        <GenericTile header="Floorplan Pattern" subheader="Clean Core RAP" class="sapUiTinyMarginBottom">
+          <TileContent><NumericContent value="Worklist" valueColor="Neutral" /></TileContent>
+        </GenericTile>
+      </HBox>
+      <IconTabBar id="worklistTabs" select=".onFilterWorklist" class="sapUiResponsiveContentPadding">
         <items>
-          <IconTabFilter key="all" text="All Items" icon="sap-icon://list" />
+          <IconTabFilter key="all" text="All Items (5)" icon="sap-icon://list" />
           <IconTabFilter key="pending" text="Pending Action" icon="sap-icon://pending" iconColor="Critical" />
-          <IconTabFilter key="approved" text="Processed" icon="sap-icon://accept" iconColor="Positive" />
+          <IconTabFilter key="approved" text="Approved" icon="sap-icon://accept" iconColor="Positive" />
+          <IconTabFilter key="draft" text="Drafts" icon="sap-icon://document" />
         </items>
         <content>
           <Table id="itemsTable" mode="MultiSelect" items="{/${rootEntity.name}}" growing="true" growingThreshold="25">
             <headerToolbar>
               <OverflowToolbar>
-                <Title text="${rootEntity.businessName || rootEntity.name} Action Queue" level="H2" />
+                <Title text="${escapeXml(project.projectName || rootEntity.businessName || rootEntity.name)} Items" level="H2" />
                 <ToolbarSpacer />
                 <SearchField width="16rem" search=".onSearch" />
 ${customActionButtonsXml ? `${customActionButtonsXml}\n` : ''}                <Button text="Bulk Approve" type="Emphasized" icon="sap-icon://accept" press=".onRefresh" />
                 <Button text="Create" type="Emphasized" icon="sap-icon://add" press=".onCreateOpen" />
-            <Button text="Export CSV" icon="sap-icon://excel-attachment" press=".onExportCsv" />
-            <Button text="Refresh" icon="sap-icon://refresh" press=".onRefresh" />
+                <Button text="Export CSV" icon="sap-icon://excel-attachment" press=".onExportCsv" />
+                <Button text="Refresh" icon="sap-icon://refresh" press=".onRefresh" />
               </OverflowToolbar>
             </headerToolbar>
             <columns>
@@ -129,7 +145,8 @@ ${cellsXml}
   controllerName="${appId}.controller.Main"
   xmlns:mvc="sap.ui.core.mvc"
   xmlns="sap.m"
-  displayBlock="true">
+  displayBlock="true"
+  height="100%">
   <Page id="mainPage" title="${uiConfig.pageTitle || project.projectName || rootEntity.name} — KPI &amp; Analytics">
     <content>
       <VBox class="sapUiSmallMargin">
@@ -186,7 +203,8 @@ ${cellsXml}
   controllerName="${appId}.controller.Main"
   xmlns:mvc="sap.ui.core.mvc"
   xmlns="sap.m"
-  displayBlock="true">
+  displayBlock="true"
+  height="100%">
   <Page id="mainPage" title="${uiConfig.pageTitle || project.projectName || rootEntity.name} — Overview Cockpit">
     <content>
       <HBox wrap="Wrap" class="sapUiSmallMargin">
@@ -232,7 +250,8 @@ ${cellsXml}
   xmlns:mvc="sap.ui.core.mvc"
   xmlns="sap.m"
   xmlns:f="sap.ui.layout.form"
-  displayBlock="true">
+  displayBlock="true"
+  height="100%">
   <Page id="mainPage" title="${uiConfig.pageTitle || project.projectName || rootEntity.name} — Guided Entry">
     <content>
       <Wizard id="guidedWizard" complete=".onRefresh">
@@ -264,6 +283,11 @@ ${cellsXml}
             </items>
           </Table>
         </WizardStep>
+        <WizardStep id="stepConfirm" title="Step 3: Submit &amp; Confirm" validated="true">
+          <VBox class="sapUiSmallMargin">
+            <MessageStrip text="Review your entries above and click Complete to submit." type="Information" showIcon="true" />
+          </VBox>
+        </WizardStep>
       </Wizard>
     </content>
   </Page>
@@ -274,7 +298,8 @@ ${cellsXml}
   controllerName="${appId}.controller.Main"
   xmlns:mvc="sap.ui.core.mvc"
   xmlns="sap.m"
-  displayBlock="true">
+  displayBlock="true"
+  height="100%">
   <Page id="mainPage" title="${uiConfig.pageTitle || project.projectName || rootEntity.name}">
     <content>
       <Table id="itemsTable"${tableModeAttr} items="{/${rootEntity.name}}" growing="true" growingThreshold="25">
@@ -307,6 +332,7 @@ ${cellsXml}
 
   const mainControllerJs = `sap.ui.define([
   "sap/ui/core/mvc/Controller",
+  "sap/ui/model/json/JSONModel",
   "sap/ui/model/Filter",
   "sap/ui/model/FilterOperator",
   "sap/m/MessageToast",
@@ -318,13 +344,21 @@ ${cellsXml}
   "sap/m/VBox",
   "sap/m/Select",
   "sap/ui/core/Item"
-], function (Controller, Filter, FilterOperator, MessageToast, Dialog, Button, Label, Input, Text, VBox, Select, CoreItem) {
+], function (Controller, JSONModel, Filter, FilterOperator, MessageToast, Dialog, Button, Label, Input, Text, VBox, Select, CoreItem) {
   "use strict";
 
   var FIELD_META = ${JSON.stringify(displayFields.map((f) => ({ name: f.name, label: resolveLabel(f), isMandatory: Boolean(f.isMandatory), type: f.type || '', semanticRole: f.semanticRole || '' })))};
 
   return Controller.extend("${appId}.controller.Main", {
-    onInit: function () {},
+    onInit: function () {
+      var oDraft = {};
+      FIELD_META.forEach(function (f) {
+        if (f.semanticRole === "STATUS" || f.name.toLowerCase().indexOf("status") >= 0) oDraft[f.name] = "DRAFT";
+        else if (String(f.type || "").toLowerCase() === "abap.cuky" || f.name.toLowerCase().indexOf("currency") >= 0) oDraft[f.name] = "USD";
+        else oDraft[f.name] = "";
+      });
+      this.getView().setModel(new JSONModel(oDraft), "draft");
+    },
 
     onSearch: function (oEvent) {
       var sQuery = oEvent.getParameter("query") || "";
@@ -339,6 +373,24 @@ ${cellsXml}
       var oModel = this.getView().getModel();
       if (oModel && oModel.refresh) oModel.refresh();
       MessageToast.show("Data refreshed");
+    },
+
+    onFilterWorklist: function (oEvent) {
+      var sKey = oEvent.getParameter("key") || "all";
+      var oTable = this.byId("itemsTable");
+      var oBinding = oTable && oTable.getBinding("items");
+      if (!oBinding) return;
+      var oStatusField = FIELD_META.find(function (f) { return f.semanticRole === "STATUS" || f.name.toLowerCase().indexOf("status") >= 0; });
+      if (!oStatusField) return;
+      if (sKey === "pending") {
+        oBinding.filter([new Filter({ filters: [new Filter(oStatusField.name, FilterOperator.EQ, "PENDING_REVIEW"), new Filter(oStatusField.name, FilterOperator.EQ, "IN_PROCESS")], and: false })]);
+      } else if (sKey === "approved") {
+        oBinding.filter([new Filter(oStatusField.name, FilterOperator.EQ, "APPROVED")]);
+      } else if (sKey === "draft") {
+        oBinding.filter([new Filter(oStatusField.name, FilterOperator.EQ, "DRAFT")]);
+      } else {
+        oBinding.filter([]);
+      }
     },
 
 ${customActionHandlersJs ? `${customActionHandlersJs}\n\n` : ''}    onApproveRow: function (oEvent) {

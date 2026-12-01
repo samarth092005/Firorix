@@ -36,7 +36,6 @@ export const DEFAULT_ALLOWED_HOST_PATTERNS = Object.freeze([
   /^([a-z0-9_-]+\.)*sap(:[0-9]+)?$/i,
   /^s21[a-z0-9_-]*(:[0-9]+)?$/i,
   /^ais-21(:[0-9]+)?$/i,
-  /^kbl_fiori(:[0-9]+)?$/i,
   /^sap-s21\.internal(:[0-9]+)?$/i
 ]);
 

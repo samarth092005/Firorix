@@ -95,11 +95,14 @@ export const RequirementsDesigner: React.FC<RequirementsDesignerProps> = ({
       let category: GenerationRequirement['category'] = 'VALIDATION';
       let ruleSpec: Record<string, any> = { ruleType: ruleTypeChoice, targetField: fieldName };
 
+      const isCap = ((project as any).targetArchitecture === 'CAP' || (project as any).targetArchitecture === 'SAP_CAP');
       if (ruleTypeChoice === 'FIELD_VALIDATION') {
         category = 'VALIDATION';
         const opLabel = ruleOperator === 'POSITIVE' ? '> 0' : ruleOperator === 'MAX_VALUE' ? `<= ${ruleValueInput || '10000'}` : 'Mandatory';
         title = `Validate ${fieldName} (${opLabel})`;
-        description = `Enforce RAP validation on save for ${fieldName}: ${opLabel}.`;
+        description = isCap
+          ? `Enforce CAP validation on save for ${fieldName}: ${opLabel}.`
+          : `Enforce RAP validation on save for ${fieldName}: ${opLabel}.`;
         ruleSpec = {
           ruleType: 'FIELD_VALIDATION',
           targetField: fieldName,
@@ -112,7 +115,9 @@ export const RequirementsDesigner: React.FC<RequirementsDesignerProps> = ({
         const actLabel = ruleValueInput.trim() || 'Approve';
         const targetSt = /reject/i.test(actLabel) ? 'REJECTED' : /post/i.test(actLabel) ? 'POSTED' : /close|complete/i.test(actLabel) ? 'COMPLETED' : 'APPROVED';
         title = `Action: ${actLabel}`;
-        description = `Execute RAP instance action "${actLabel}" updating ${fieldName} to ${targetSt}.`;
+        description = isCap
+          ? `Execute CAP bound action "${actLabel}" updating ${fieldName} to ${targetSt}.`
+          : `Execute RAP instance action "${actLabel}" updating ${fieldName} to ${targetSt}.`;
         ruleSpec = { ruleType: 'WORKFLOW_ACTION', targetField: fieldName, targetValue: targetSt };
       } else if (ruleTypeChoice === 'VALUE_HELP_BINDING') {
         category = 'UI_INTERACTION';
@@ -135,7 +140,9 @@ export const RequirementsDesigner: React.FC<RequirementsDesignerProps> = ({
         category = 'DETERMINATION';
         const defVal = ruleValueInput.trim() || 'DRAFT';
         title = `Derive Default ${fieldName} = ${defVal}`;
-        description = `Set default value "${defVal}" on ${fieldName} via RAP determination on modify.`;
+        description = isCap
+          ? `Set default value "${defVal}" on ${fieldName} via CAP before-create/update handler.`
+          : `Set default value "${defVal}" on ${fieldName} via RAP determination on modify.`;
         ruleSpec = { ruleType: 'DERIVATION_DETERMINATION', targetField: fieldName, targetValue: defVal };
       }
 
@@ -145,12 +152,20 @@ export const RequirementsDesigner: React.FC<RequirementsDesignerProps> = ({
         category,
         priority: 'MUST_HAVE',
         status: 'CONFIRMED',
-        acceptanceCriteria: [`Verified in BDEF/EML or CDS projection for ${fieldName}.`],
+        acceptanceCriteria: [
+          isCap
+            ? `Verified in CAP service handler or CDS projection for ${fieldName}.`
+            : `Verified in BDEF/EML or CDS projection for ${fieldName}.`
+        ],
         ruleSpec
       });
       await loadRequirements();
       setRuleValueInput('');
-      setActionSuccess(`Added executable rule "${title}" (generates real ABAP/CDS code).`);
+      setActionSuccess(
+        isCap
+          ? `Added executable rule "${title}" (generates CAP handler & CDS code).`
+          : `Added executable rule "${title}" (generates real ABAP/CDS code).`
+      );
     } catch (err: any) {
       setError(err?.message || 'Failed to add executable business rule.');
     } finally {
@@ -314,7 +329,11 @@ export const RequirementsDesigner: React.FC<RequirementsDesignerProps> = ({
         description: 'Provide detailed functional description and business requirements.',
         category: 'BUSINESS_RULE',
         priority: 'MUST_HAVE',
-        acceptanceCriteria: ['Requirement behavior is verified in RAP unit tests.']
+        acceptanceCriteria: [
+          ((project as any).targetArchitecture === 'CAP' || (project as any).targetArchitecture === 'SAP_CAP')
+            ? 'Requirement behavior is verified in CAP unit tests.'
+            : 'Requirement behavior is verified in RAP unit tests.'
+        ]
       };
       const res = await defaultFrontendGenerationProjectService.createRequirement(project.projectId, payload);
       await loadRequirements();
@@ -678,10 +697,14 @@ export const RequirementsDesigner: React.FC<RequirementsDesignerProps> = ({
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
             <span style={{ fontSize: '13px', fontWeight: 700, color: '#0F172A' }}>
-              ⚙️ Executable Business Rule Builder (Deterministic RAP / CDS)
+              {((project as any).targetArchitecture === 'CAP' || (project as any).targetArchitecture === 'SAP_CAP')
+                ? '⚙️ Executable Business Rule Builder (Deterministic CAP / CDS)'
+                : '⚙️ Executable Business Rule Builder (Deterministic RAP / CDS)'}
             </span>
             <span style={{ fontSize: '11px', color: '#475569' }}>
-              Directly compiles into BDEF validations, ABAP EML, or CDS @Consumption.valueHelpDefinition
+              {((project as any).targetArchitecture === 'CAP' || (project as any).targetArchitecture === 'SAP_CAP')
+                ? 'Directly compiles into CAP service handlers, CDS validations, or @Common.ValueList annotations'
+                : 'Directly compiles into BDEF validations, ABAP EML, or CDS @Consumption.valueHelpDefinition'}
             </span>
           </div>
           <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
@@ -690,8 +713,12 @@ export const RequirementsDesigner: React.FC<RequirementsDesignerProps> = ({
               onChange={(e) => setRuleTypeChoice(e.target.value as any)}
               style={{ padding: '7px 10px', borderRadius: '6px', border: '1px solid #CBD5E1', fontSize: '12.5px', backgroundColor: '#F8FAFC' }}
             >
-              <option value="FIELD_VALIDATION">Field Validation (BDEF + EML)</option>
-              <option value="WORKFLOW_ACTION">Workflow Action (BDEF + EML)</option>
+              <option value="FIELD_VALIDATION">
+                {((project as any).targetArchitecture === 'CAP' || (project as any).targetArchitecture === 'SAP_CAP') ? 'Field Validation (CAP + CDS)' : 'Field Validation (BDEF + EML)'}
+              </option>
+              <option value="WORKFLOW_ACTION">
+                {((project as any).targetArchitecture === 'CAP' || (project as any).targetArchitecture === 'SAP_CAP') ? 'Workflow Action (CAP + CDS)' : 'Workflow Action (BDEF + EML)'}
+              </option>
               <option value="VALUE_HELP_BINDING">SAP C1 Value Help (CDS)</option>
               <option value="DERIVATION_DETERMINATION">Auto-Derivation (Determination)</option>
             </select>
@@ -831,7 +858,11 @@ export const RequirementsDesigner: React.FC<RequirementsDesignerProps> = ({
                 {requirements.length} requirement(s) · {requirements.filter((r) => r.status === 'CONFIRMED').length} confirmed. Review rules, actions, and validations.
               </p>
               <ul style={{ margin: 0, paddingLeft: '16px', fontSize: '12.5px', color: '#475569', lineHeight: 1.6 }}>
-                <li>Validations, determinations &amp; custom RAP actions</li>
+                <li>
+                  {((project as any).targetArchitecture === 'CAP' || (project as any).targetArchitecture === 'SAP_CAP')
+                    ? 'Validations, determinations & custom CAP actions'
+                    : 'Validations, determinations & custom RAP actions'}
+                </li>
                 <li>Import or sync discovery gaps from SAP T-Code analysis</li>
                 <li>Confirm all scope items to unlock CDS data modeling</li>
               </ul>
@@ -895,7 +926,11 @@ export const RequirementsDesigner: React.FC<RequirementsDesignerProps> = ({
               <ul style={{ margin: 0, paddingLeft: '16px', fontSize: '12.5px', color: '#475569', lineHeight: 1.6 }}>
                 <li>Interactive wireframe layout &amp; section ordering</li>
                 <li>KPI badges, status highlights &amp; bulk table actions</li>
-                <li>Live custom action triggers mapped to RAP backend</li>
+                <li>
+                  {((project as any).targetArchitecture === 'CAP' || (project as any).targetArchitecture === 'SAP_CAP')
+                    ? 'Live custom action triggers mapped to CAP OData V4 backend'
+                    : 'Live custom action triggers mapped to RAP backend'}
+                </li>
               </ul>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', fontWeight: 600, color: '#0066FF' }}>
@@ -989,11 +1024,18 @@ export const RequirementsDesigner: React.FC<RequirementsDesignerProps> = ({
             <button
               type="button"
               onClick={async () => {
-                if (requirements.some((r) => r.status === 'DRAFT')) {
-                  await handleConfirmAllRequirements();
+                try {
+                  if (requirements.some((r) => r.status === 'DRAFT' || r.status === 'HUMAN_EDITED' || r.status === 'IN_REVIEW')) {
+                    await handleConfirmAllRequirements();
+                  }
+                  const res = await defaultFrontendGenerationProjectService.approveRequirementsSpec(project.projectId);
+                  onProjectUpdated({ ...project, requirementsSpec: res.requirementsSpec });
+                  setActionSuccess('Requirements Specification approved and persisted on server.');
+                  setFunctionalApproved(true);
+                  setActiveReqCard(null);
+                } catch (err: any) {
+                  setError(err?.message || 'Failed to approve requirements specification.');
                 }
-                setFunctionalApproved(true);
-                setActiveReqCard(null);
               }}
               style={{
                 display: 'inline-flex',

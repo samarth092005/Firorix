@@ -15,6 +15,12 @@ import { defaultDomainKnowledgeRegistry } from './domainKnowledgeRegistry.js';
 import { EVIDENCE_CLASSIFICATIONS } from '../requirements/requirementsContract.js';
 import { semanticArchetypeEngine } from '../datamodel/semanticArchetypeEngine.js';
 
+function toCleanCapEntityName(rawName) {
+  const clean = String(rawName || 'Entity').replace(/[^A-Za-z0-9_]/g, '');
+  const stripped = clean.replace(/^(Z_I_|Z_C_|ZI_|ZC_|Z_)/i, '') || clean;
+  return stripped.charAt(0).toUpperCase() + stripped.slice(1);
+}
+
 export class DomainIntelligenceEngine {
   constructor(options = {}) {
     this.registry = options.registry || defaultDomainKnowledgeRegistry;
@@ -102,8 +108,14 @@ export class DomainIntelligenceEngine {
       (r) => r.status === 'NEEDS_CLARIFICATION' || r.evidenceClassification === EVIDENCE_CLASSIFICATIONS.UNKNOWN
     );
 
-    // 1. Authoritative path: Domain Knowledge Registry + Approved Requirements + Data Requirements
-    if (domainPack) {
+    const dmEntities = Array.isArray(project.dataModelSpec?.entities) ? project.dataModelSpec.entities : [];
+    const dmHasFields = dmEntities.some((e) => Array.isArray(e.fields) && e.fields.length > 0);
+    const domainPackHasFields = Boolean(
+      domainPack?.entities?.some((e) => Array.isArray(e.attributes) && e.attributes.length > 0)
+    );
+
+    // 1. Authoritative path: Domain Knowledge Registry (when it has real attributes)
+    if (domainPack && domainPackHasFields) {
       for (const ent of domainPack.entities) {
         const matchingReqs = activeReqs.filter((r) => {
           const text = `${r.title} ${r.description} ${(r.relatedCapabilities || []).join(' ')}`.toLowerCase();
@@ -143,6 +155,61 @@ export class DomainIntelligenceEngine {
 
       businessRules.push(...(domainPack.businessRules || []));
       constraints.push(...(domainPack.constraints || []));
+    } else if (dmHasFields) {
+      // 1b. Tab 2 / Screenshot AI / SE11 / S21 OData Data Model Spec -> CAP Domain Model
+      const idToCapName = new Map();
+      for (const dmEnt of dmEntities) {
+        const capName = toCleanCapEntityName(dmEnt.name);
+        if (dmEnt.entityId) idToCapName.set(dmEnt.entityId, capName);
+        if (dmEnt.name) idToCapName.set(dmEnt.name, capName);
+
+        const fields = Array.isArray(dmEnt.fields) ? dmEnt.fields : [];
+        const entProvenance =
+          dmEnt.source === 'SAP_ODATA' || dmEnt.source === 'SE11'
+            ? EVIDENCE_CLASSIFICATIONS.VERIFIED
+            : dmEnt.source === 'AI_VISION' || dmEnt.source === 'USER'
+              ? EVIDENCE_CLASSIFICATIONS.CUSTOMER_PROVIDED
+              : EVIDENCE_CLASSIFICATIONS.INFERRED;
+
+        const attrs = fields.map((f) => ({
+          name: f.name,
+          label: f.label || f.name,
+          type: f.type || 'String',
+          length: f.length || undefined,
+          isKey: Boolean(f.isKey || f.semanticRole === 'KEY'),
+          mandatory: Boolean(f.isMandatory),
+          semanticRole: f.semanticRole || 'GENERAL',
+          provenance: entProvenance,
+          sourceRequirementIds: reqIdsAll.slice(0, 3)
+        }));
+
+        const keyNames = attrs.filter((a) => a.isKey).map((a) => a.name);
+        entities.push({
+          name: capName,
+          role: dmEnt.entityType === 'ROOT' || dmEnt.isRoot ? 'PRIMARY' : 'CHILD',
+          identifiers: keyNames.length > 0 ? keyNames : ['ID'],
+          provenance: entProvenance,
+          sourceRequirementIds: reqIdsAll.slice(0, 3),
+          evidenceRefs: dmEnt.source ? [dmEnt.source] : ['DataModelDesigner'],
+          attributes: attrs
+        });
+      }
+
+      const dmRels = Array.isArray(project.dataModelSpec?.relationships) ? project.dataModelSpec.relationships : [];
+      for (const rel of dmRels) {
+        const fromName = idToCapName.get(rel.sourceEntityId) || idToCapName.get(rel.from) || toCleanCapEntityName(rel.from || rel.sourceEntityId);
+        const toName = idToCapName.get(rel.targetEntityId) || idToCapName.get(rel.to) || toCleanCapEntityName(rel.to || rel.targetEntityId);
+        if (!fromName || !toName) continue;
+        relationships.push({
+          name: String(rel.name || `${toName}s`).replace(/^_+/, '') || `${toName}s`,
+          from: fromName,
+          to: toName,
+          type: rel.relationshipType === 'ASSOCIATION' ? 'ASSOCIATION' : 'COMPOSITION',
+          cardinality: String(rel.cardinality || '0..*').replace(/[\[\]]/g, ''),
+          provenance: EVIDENCE_CLASSIFICATIONS.CUSTOMER_PROVIDED,
+          sourceRequirementIds: reqIdsAll.slice(0, 2)
+        });
+      }
     } else if (Array.isArray(dataReqs.candidateEntities) && dataReqs.candidateEntities.length > 0) {
       // 2. Custom / Unregistered Domain: Build strictly from candidateEntities & customer dataRequirements
       const hasCustomerTables = dataReqs.candidateEntities.some(

@@ -872,6 +872,70 @@ export class FrontendGenerationProjectService {
   }
 
   /**
+   * Sprint 3A: Derives Domain Model Specification from approved requirements.
+   */
+  async deriveDomainModel(projectId: string): Promise<any> {
+    const res = await authFetch(`${API_PROJECTS}/${encodeURIComponent(projectId)}/domain-model/derive`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({})
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.errorMessage || `Domain model derivation failed (HTTP ${res.status})`);
+    }
+    return data;
+  }
+
+  /**
+   * Sprint 3B+3C: Generates & compiles SAP CAP db/schema.cds.
+   */
+  async generateCapCds(projectId: string, options: any = {}): Promise<any> {
+    const res = await authFetch(`${API_PROJECTS}/${encodeURIComponent(projectId)}/cds/generate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(options)
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.errorMessage || `CAP CDS generation failed (HTTP ${res.status})`);
+    }
+    return data;
+  }
+
+  /**
+   * Sprint 4: Generates & validates runnable SAP CAP backend project.
+   */
+  async generateCapBackend(projectId: string, options: any = {}): Promise<any> {
+    const res = await authFetch(`${API_PROJECTS}/${encodeURIComponent(projectId)}/cap/generate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(options)
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.errorMessage || `CAP backend generation failed (HTTP ${res.status})`);
+    }
+    return data;
+  }
+
+  /**
+   * Sprint 6F: Runs Security, E2E, and Performance Quality Suite.
+   */
+  async runQualitySuite(projectId: string, options: any = {}): Promise<any> {
+    const res = await authFetch(`${API_PROJECTS}/${encodeURIComponent(projectId)}/quality/run`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(options)
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.errorMessage || `Quality suite execution failed (HTTP ${res.status})`);
+    }
+    return data;
+  }
+
+  /**
    * Retrieves all generated artifacts from the shared registry.
    */
   async getArtifacts(projectId: string): Promise<{ count: number; artifacts: GeneratedArtifact[]; version: number }> {

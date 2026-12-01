@@ -39,11 +39,27 @@ interface DataModelDesignerProps {
   onNavigateView: (view: StudioInternalView) => void;
 }
 
+function toCapCdsType(ddicType?: string, length?: number): string {
+  const t = String(ddicType || '').toLowerCase();
+  if (!t) return 'String';
+  if (t.includes('uuid')) return 'UUID';
+  if (t.includes('dats') || t === 'date') return 'Date';
+  if (t.includes('tims') || t === 'time') return 'Time';
+  if (t.includes('utclong') || t.includes('timestamp')) return 'Timestamp';
+  if (t.includes('curr') || t.includes('dec') || t.includes('quan')) return 'Decimal(15,2)';
+  if (t.includes('int')) return 'Integer';
+  if (t.includes('bool') || t === 'abap_bool') return 'Boolean';
+  if (t.includes('cuky')) return 'String(5)';
+  if (t.includes('char') || t.includes('string')) return length ? `String(${length})` : 'String';
+  return ddicType || 'String';
+}
+
 export const DataModelDesigner: React.FC<DataModelDesignerProps> = ({
   project,
   onProjectUpdated,
   onNavigateView
 }) => {
+  const isCapProject = (project as any).targetArchitecture === 'CAP' || (project as any).targetArchitecture === 'SAP_CAP';
   const [dataModel, setDataModel] = useState<DataModelSpec>({
     specVersion: 1,
     entities: [],
@@ -606,6 +622,27 @@ export const DataModelDesigner: React.FC<DataModelDesignerProps> = ({
     }
   };
 
+  const [isDerivingCap, setIsDerivingCap] = useState<boolean>(false);
+
+  const handleDeriveCapCds = async () => {
+    setIsDerivingCap(true);
+    setError(null);
+    setSuccessMsg(null);
+    try {
+      await defaultFrontendGenerationProjectService.deriveDomainModel(project.projectId);
+      const cdsRes = await defaultFrontendGenerationProjectService.generateCapCds(project.projectId);
+      const updated = await defaultFrontendGenerationProjectService.getProject(project.projectId);
+      onProjectUpdated(updated);
+      setSuccessMsg(
+        `CAP Domain & db/schema.cds compiled (${cdsRes.validation?.status || 'VALID'}, compiler ${cdsRes.validation?.compilerVersion || '@sap/cds'}).`
+      );
+    } catch (err: any) {
+      setError(err.message || 'CAP Domain / CDS derivation failed');
+    } finally {
+      setIsDerivingCap(false);
+    }
+  };
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', gap: '16px' }}>
       {/* Top Banner & Validation Controls */}
@@ -626,7 +663,9 @@ export const DataModelDesigner: React.FC<DataModelDesignerProps> = ({
           <Database size={24} color="#0284c7" />
           <div>
             <div style={{ fontWeight: 600, color: '#1e293b' }}>
-              CDS Data Model Designer (RAP Managed BO Hierarchy)
+              {!isCapProject
+                ? 'CDS Data Model Designer (RAP Managed BO Hierarchy)'
+                : 'SAP CAP Domain & CDS Model Designer'}
             </div>
             <div style={{ fontSize: '12px', color: '#64748b' }}>
               {validationReport
@@ -637,6 +676,28 @@ export const DataModelDesigner: React.FC<DataModelDesignerProps> = ({
         </div>
 
         <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+          <button
+            type="button"
+            onClick={handleDeriveCapCds}
+            disabled={isDerivingCap}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              padding: '8px 14px',
+              background: '#0284C7',
+              color: '#fff',
+              border: 'none',
+              borderRadius: '6px',
+              fontSize: '13px',
+              fontWeight: 600,
+              cursor: isDerivingCap ? 'not-allowed' : 'pointer'
+            }}
+            title="Derive Sprint 3 CAP Domain Model & compile db/schema.cds via @sap/cds"
+          >
+            <Layers size={16} /> {isDerivingCap ? 'Compiling CAP CDS...' : 'Generate CAP CDS'}
+          </button>
+
           <button
             onClick={handleSuggestDataModel}
             disabled={isSuggesting}
@@ -756,15 +817,17 @@ export const DataModelDesigner: React.FC<DataModelDesignerProps> = ({
               >
                 + Entity
               </button>
-              <button
-                onClick={() => {
-                  setCdsModalOpen(true);
-                  handleSearchCds();
-                }}
-                style={{ padding: '4px 8px', background: '#f1f5f9', color: '#334155', border: '1px solid #cbd5e1', borderRadius: '4px', fontSize: '11px', cursor: 'pointer' }}
-              >
-                + SAP CDS
-              </button>
+              {!isCapProject && (
+                <button
+                  onClick={() => {
+                    setCdsModalOpen(true);
+                    handleSearchCds();
+                  }}
+                  style={{ padding: '4px 8px', background: '#f1f5f9', color: '#334155', border: '1px solid #cbd5e1', borderRadius: '4px', fontSize: '11px', cursor: 'pointer' }}
+                >
+                  + SAP CDS
+                </button>
+              )}
             </div>
           </div>
 
@@ -810,7 +873,9 @@ export const DataModelDesigner: React.FC<DataModelDesignerProps> = ({
                     </div>
 
                     <div style={{ fontSize: '11px', color: '#64748b', marginTop: '4px' }}>
-                      {ent.fields?.length || 0} fields • CDS: {ent.cdsViewName || `ZI_${String(ent.name || 'ENTITY').replace(/^(Z_I_|Z_C_|ZI_|ZC_|Z_)/i, '').toUpperCase()}`}
+                      {isCapProject
+                        ? `${ent.fields?.length || 0} fields • CAP Entity: ${ent.name}`
+                        : `${ent.fields?.length || 0} fields • CDS: ${ent.cdsViewName || `ZI_${String(ent.name || 'ENTITY').replace(/^(Z_I_|Z_C_|ZI_|ZC_|Z_)/i, '').toUpperCase()}`}`}
                     </div>
                   </div>
                 );
@@ -890,12 +955,20 @@ export const DataModelDesigner: React.FC<DataModelDesignerProps> = ({
                     {selectedEntity.name}
                   </div>
                   <div style={{ fontSize: '12px', color: '#64748b' }}>
-                    CDS View:{' '}
-                    <code>
-                      {selectedEntity.cdsViewName ||
-                        `ZI_${String(selectedEntity.name || 'ENTITY').replace(/^(Z_I_|Z_C_|ZI_|ZC_|Z_)/i, '').toUpperCase()}`}
-                    </code>{' '}
-                    • Database Table: <code>{selectedEntity.tableName}</code>
+                    {isCapProject ? (
+                      <>
+                        CAP Entity: <code>{selectedEntity.name}</code> • Aspect: <code>managed</code>
+                      </>
+                    ) : (
+                      <>
+                        CDS View:{' '}
+                        <code>
+                          {selectedEntity.cdsViewName ||
+                            `ZI_${String(selectedEntity.name || 'ENTITY').replace(/^(Z_I_|Z_C_|ZI_|ZC_|Z_)/i, '').toUpperCase()}`}
+                        </code>{' '}
+                        • Database Table: <code>{selectedEntity.tableName}</code>
+                      </>
+                    )}
                   </div>
                 </div>
 
@@ -915,9 +988,9 @@ export const DataModelDesigner: React.FC<DataModelDesignerProps> = ({
                       fontWeight: 600,
                       cursor: 'pointer'
                     }}
-                    title="Paste SE11 table columns or CSV fields for custom Z* T-codes"
+                    title="Paste schema columns or CSV fields"
                   >
-                    Import SE11 / CSV
+                    {isCapProject ? 'Import Schema / CSV' : 'Import SE11 / CSV'}
                   </button>
 
                   <button
@@ -951,7 +1024,7 @@ export const DataModelDesigner: React.FC<DataModelDesignerProps> = ({
               {/* Fields Table */}
               <div>
                 <div style={{ fontWeight: 600, fontSize: '13px', color: '#334155', marginBottom: '8px' }}>
-                  Entity Fields & Data Dictionary
+                  {isCapProject ? 'CAP Entity Fields & CDS Types' : 'Entity Fields & Data Dictionary'}
                 </div>
                 <div style={{ overflowX: 'auto', width: '100%' }}>
                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px' }}>
@@ -959,7 +1032,7 @@ export const DataModelDesigner: React.FC<DataModelDesignerProps> = ({
                     <tr style={{ background: '#f8fafc', borderBottom: '1px solid #cbd5e1', textAlign: 'left' }}>
                       <th style={{ padding: '8px' }}>Field Name</th>
                       <th style={{ padding: '8px' }}>Label</th>
-                      <th style={{ padding: '8px' }}>DDIC Type</th>
+                      <th style={{ padding: '8px' }}>{isCapProject ? 'CDS Type' : 'DDIC Type'}</th>
                       <th style={{ padding: '8px' }}>Length</th>
                       <th style={{ padding: '8px' }}>Key</th>
                       <th style={{ padding: '8px' }}>Mandatory</th>
@@ -973,7 +1046,9 @@ export const DataModelDesigner: React.FC<DataModelDesignerProps> = ({
                       <tr key={f.fieldId} style={{ borderBottom: '1px solid #e2e8f0' }}>
                         <td style={{ padding: '8px', fontWeight: 600 }}>{f.name}</td>
                         <td style={{ padding: '8px', color: '#475569' }}>{f.label}</td>
-                        <td style={{ padding: '8px', fontFamily: 'monospace', color: '#0284c7' }}>{f.type}</td>
+                        <td style={{ padding: '8px', fontFamily: 'monospace', color: '#0284c7' }}>
+                          {isCapProject ? toCapCdsType(f.type, f.length) : f.type}
+                        </td>
                         <td style={{ padding: '8px' }}>{f.length || '-'}</td>
                         <td style={{ padding: '8px' }}>{f.isKey || f.semanticRole === 'KEY' ? <Key size={14} color="#f59e0b" /> : '-'}</td>
                         <td style={{ padding: '8px' }}>{f.isMandatory ? '✓' : '-'}</td>

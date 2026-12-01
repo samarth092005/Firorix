@@ -452,7 +452,7 @@ export const DiscoveryVerificationModal: React.FC<DiscoveryVerificationModalProp
                       Transaction Intelligence: {(metadata as any).intelligence.businessDomain}
                     </span>
                     <span style={{ fontSize: '11px', fontWeight: 700, color: '#1D4ED8', backgroundColor: '#DBEAFE', padding: '2px 8px', borderRadius: '10px' }}>
-                      {(metadata as any).intelligence.existenceState}
+                      {(metadata as any).intelligence.classificationSource || (metadata as any).intelligence.existenceState}
                     </span>
                   </div>
                   {(metadata as any).intelligence.capabilities?.length > 0 && (

@@ -77,7 +77,7 @@ describe('Fiorify Sprint 5.2 — Local BTP & Destination Adapter Unit Tests', ()
 
   it('correctly categorizes local ENOTFOUND virtual host error as CONNECTIVITY_FAILED with remediation', async () => {
     const mockSdkExecute = async () => {
-      const err = new Error('getaddrinfo ENOTFOUND kbl_fiori');
+      const err = new Error('getaddrinfo ENOTFOUND sap-s21-virtual');
       err.code = 'ENOTFOUND';
       throw err;
     };
@@ -87,7 +87,7 @@ describe('Fiorify Sprint 5.2 — Local BTP & Destination Adapter Unit Tests', ()
       sapClient: '200',
       sdkGetDestination: async () => ({
         name: 'S21',
-        url: 'http://kbl_fiori:8000',
+        url: 'http://sap-s21-virtual:8000',
         proxyType: 'OnPremise'
       }),
       sdkExecuteHttpRequest: mockSdkExecute
@@ -100,7 +100,7 @@ describe('Fiorify Sprint 5.2 — Local BTP & Destination Adapter Unit Tests', ()
     assert.strictEqual(result.success, false);
     assert.strictEqual(result.statusCode, 'CONNECTIVITY_FAILED');
     assert.strictEqual(result.httpStatus, 502);
-    assert.ok(result.errorMessage.includes('kbl_fiori:8000'));
+    assert.ok(result.errorMessage.includes('sap-s21-virtual:8000'));
     assert.ok(result.errorMessage.includes('OnPremise virtual host mapped in SAP Cloud Connector'));
     assert.ok(result.errorMessage.includes('tunnel to the BTP Connectivity proxy'));
   });

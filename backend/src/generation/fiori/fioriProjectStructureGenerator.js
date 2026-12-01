@@ -13,9 +13,12 @@ import { formatCdsViewName } from '../abap/cdsViewEntityGenerator.js';
 function buildSampleMockRows(entity, count = 5) {
   const rows = [];
   const fields = entity.fields || [];
-  const statuses = ['APPROVED', 'PENDING_REVIEW', 'IN_PROCESS', 'DRAFT'];
+  const statuses = ['PENDING_REVIEW', 'IN_PROCESS', 'DRAFT', 'APPROVED', 'PENDING_REVIEW'];
   const suppliers = ['Acme Industrial Parts GmbH', 'Apex Logistics Corp', 'Titan Components SE', 'Precision Tools Ltd'];
-  const currencies = ['USD', 'EUR', 'GBP', 'CHF'];
+  const requesters = ['Sarah Jenkins', 'David Mueller', 'Elena Rostova', 'Kenji Sato', 'Maria Garcia'];
+  const departments = ['Sales Operations', 'Global Procurement', 'Supply Chain Ops', 'Finance & Controlling', 'Enterprise IT'];
+  const priorities = ['HIGH', 'MEDIUM', 'LOW', 'CRITICAL', 'HIGH'];
+  const currencies = ['USD', 'GBP', 'CHF', 'EUR', 'USD'];
   const plants = ['1000', '1100', '2000', '3000'];
   const companies = ['1010', '1710', '2010', '3010'];
   for (let i = 1; i <= count; i++) {
@@ -25,11 +28,17 @@ function buildSampleMockRows(entity, count = 5) {
       const lower = name.toLowerCase();
       const t = String(f.type || '').toLowerCase();
       if (t === 'sysuuid_x16') {
-        row[name] = `00000000-0000-0000-0000-${String(i).padStart(12, '0')}`;
+        row[name] = `MOCK-${1000 + i}`;
       } else if (t === 'abap.boolean') {
         row[name] = i % 2 === 1;
       } else if (f.semanticRole === 'STATUS' || lower.includes('status')) {
         row[name] = statuses[(i - 1) % statuses.length];
+      } else if (lower.includes('requester') || lower.includes('createdby') || lower.includes('owner')) {
+        row[name] = requesters[(i - 1) % requesters.length];
+      } else if (lower.includes('department') || lower.includes('orgunit') || lower.includes('costcenter')) {
+        row[name] = departments[(i - 1) % departments.length];
+      } else if (lower.includes('priority')) {
+        row[name] = priorities[(i - 1) % priorities.length];
       } else if (lower.includes('suppliername') || lower.includes('vendorname')) {
         row[name] = suppliers[(i - 1) % suppliers.length];
       } else if (lower.includes('supplier') || lower.includes('vendor') || lower.includes('lifnr')) {
@@ -48,10 +57,10 @@ function buildSampleMockRows(entity, count = 5) {
         row[name] = currencies[(i - 1) % currencies.length];
       } else if (t === 'abap.unit' || lower.includes('unit') || lower.includes('meins')) {
         row[name] = 'EA';
-      } else if (f.isKey) {
-        row[name] = `${String(entity.name || 'REC').slice(0, 4).toUpperCase()}-${String(1000 + i)}`;
+      } else if (f.isKey || lower.includes('docnumber') || lower.includes('documentnumber')) {
+        row[name] = `DOC-${202600 + i}`;
       } else {
-        row[name] = `${f.label || name} ${i}`;
+        row[name] = `${f.label || name} #${i}`;
       }
     }
     rows.push(row);
@@ -123,11 +132,14 @@ export function generateFioriProjectScaffolding(project, architecture, uiConfig 
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>${appTitle}</title>
   <style>
-    html, body, #content, [data-sap-ui-component] {
+    html, body, #content, .sapUiView, [data-sap-ui-component], [id$="-uiarea"] {
       height: 100% !important;
       width: 100% !important;
       margin: 0;
       padding: 0;
+    }
+    .sapUiView, .sapMPage {
+      height: 100vh !important;
     }
   </style>
   <script
@@ -526,14 +538,14 @@ server.listen(PORT, '127.0.0.1', () => {
 
   const startJs = `const http = require('node:http');
 const https = require('node:https');
+const net = require('node:net');
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 
 const WEBAPP_DIR = path.join(__dirname, 'webapp');
 const UI_PORT = Number(process.env.PORT || 8080);
-const MOCK_PORT = 4004;
-const UI5_CDN_BASE = 'https://ui5.sap.com/${TARGET_UI5_VERSION_S4HANA2023}';
+const UI5_CDN_BASE = 'https://ui5.sap.com';
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -546,92 +558,116 @@ const MIME_TYPES = {
   '.png': 'image/png'
 };
 
-const mock = spawn(process.execPath, [path.join(__dirname, 'mockserver.js')], {
-  stdio: 'inherit',
-  env: { ...process.env, MOCK_PORT: String(MOCK_PORT) }
-});
-
-const server = http.createServer((req, res) => {
-  const urlPath = (req.url || '/').split('?')[0];
-
-  // 1. Proxy OData & LREP calls to zero-dependency mockserver.js
-  if (urlPath.startsWith('/sap/')) {
-    const proxyReq = http.request(
-      { hostname: '127.0.0.1', port: MOCK_PORT, path: req.url, method: req.method, headers: req.headers },
-      (proxyRes) => {
-        res.writeHead(proxyRes.statusCode || 200, proxyRes.headers);
-        proxyRes.pipe(res);
-      }
-    );
-    proxyReq.on('error', (err) => {
-      res.writeHead(502, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ error: 'Mock server unavailable: ' + err.message }));
+function findFreePort(preferredPort = 0) {
+  return new Promise((resolve) => {
+    const probe = net.createServer();
+    probe.unref();
+    probe.on('error', () => {
+      const fallback = net.createServer();
+      fallback.unref();
+      fallback.listen(0, '127.0.0.1', () => {
+        const port = fallback.address().port;
+        fallback.close(() => resolve(port));
+      });
     });
-    req.pipe(proxyReq);
-    return;
-  }
+    probe.listen(preferredPort, '127.0.0.1', () => {
+      const port = probe.address().port;
+      probe.close(() => resolve(port));
+    });
+  });
+}
 
-  // 2. Serve local webapp file if it exists
-  const cleanRel = urlPath === '/' ? 'index.html' : urlPath.replace(/^\\/+/, '');
-  const localFile = path.resolve(WEBAPP_DIR, cleanRel);
-  if (localFile.startsWith(WEBAPP_DIR) && fs.existsSync(localFile) && fs.statSync(localFile).isFile()) {
-    const ext = path.extname(localFile).toLowerCase();
-    res.writeHead(200, { 'Content-Type': MIME_TYPES[ext] || 'application/octet-stream' });
-    fs.createReadStream(localFile).pipe(res);
-    return;
-  }
+(async () => {
+  const MOCK_PORT = await findFreePort(Number(process.env.MOCK_PORT || 0));
+  const ACTUAL_UI_PORT = await findFreePort(UI_PORT);
 
-  // 3. Proxy /resources/* and /test-resources/* to SAPUI5 CDN (following redirects)
-  if (urlPath.startsWith('/resources/') || urlPath.startsWith('/test-resources/')) {
-    const fetchWithRedirect = (targetUrl, depth = 0) => {
-      if (depth > 4) {
-        res.writeHead(502, { 'Content-Type': 'text/plain' });
-        res.end('Too many redirects from UI5 CDN');
-        return;
-      }
-      https.get(targetUrl, (cdnRes) => {
-        if ([301, 302, 307, 308].includes(cdnRes.statusCode) && cdnRes.headers.location) {
-          const nextUrl = cdnRes.headers.location.startsWith('http')
-            ? cdnRes.headers.location
-            : new URL(cdnRes.headers.location, targetUrl).toString();
-          cdnRes.resume();
-          fetchWithRedirect(nextUrl, depth + 1);
+  const mock = spawn(process.execPath, [path.join(__dirname, 'mockserver.js')], {
+    stdio: 'inherit',
+    env: { ...process.env, MOCK_PORT: String(MOCK_PORT) }
+  });
+
+  const server = http.createServer((req, res) => {
+    const urlPath = (req.url || '/').split('?')[0];
+
+    // 1. Proxy OData & LREP calls to zero-dependency mockserver.js
+    if (urlPath.startsWith('/sap/')) {
+      const proxyReq = http.request(
+        { hostname: '127.0.0.1', port: MOCK_PORT, path: req.url, method: req.method, headers: req.headers },
+        (proxyRes) => {
+          res.writeHead(proxyRes.statusCode || 200, proxyRes.headers);
+          proxyRes.pipe(res);
+        }
+      );
+      proxyReq.on('error', (err) => {
+        res.writeHead(502, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Mock server unavailable: ' + err.message }));
+      });
+      req.pipe(proxyReq);
+      return;
+    }
+
+    // 2. Serve local webapp file if it exists
+    const cleanRel = urlPath === '/' ? 'index.html' : urlPath.replace(/^\\/+/, '');
+    const localFile = path.resolve(WEBAPP_DIR, cleanRel);
+    if (localFile.startsWith(WEBAPP_DIR) && fs.existsSync(localFile) && fs.statSync(localFile).isFile()) {
+      const ext = path.extname(localFile).toLowerCase();
+      res.writeHead(200, { 'Content-Type': MIME_TYPES[ext] || 'application/octet-stream' });
+      fs.createReadStream(localFile).pipe(res);
+      return;
+    }
+
+    // 3. Proxy /resources/* and /test-resources/* to SAPUI5 CDN (following redirects)
+    if (urlPath.startsWith('/resources/') || urlPath.startsWith('/test-resources/')) {
+      const fetchWithRedirect = (targetUrl, depth = 0) => {
+        if (depth > 4) {
+          res.writeHead(502, { 'Content-Type': 'text/plain' });
+          res.end('Too many redirects from UI5 CDN');
           return;
         }
-        res.writeHead(cdnRes.statusCode || 200, cdnRes.headers);
-        cdnRes.pipe(res);
-      }).on('error', (err) => {
-        res.writeHead(502, { 'Content-Type': 'text/plain' });
-        res.end('Failed to load UI5 resource from CDN: ' + err.message);
-      });
-    };
-    fetchWithRedirect(UI5_CDN_BASE + req.url);
-    return;
-  }
+        https.get(targetUrl, (cdnRes) => {
+          if ([301, 302, 307, 308].includes(cdnRes.statusCode) && cdnRes.headers.location) {
+            const nextUrl = cdnRes.headers.location.startsWith('http')
+              ? cdnRes.headers.location
+              : new URL(cdnRes.headers.location, targetUrl).toString();
+            cdnRes.resume();
+            fetchWithRedirect(nextUrl, depth + 1);
+            return;
+          }
+          res.writeHead(cdnRes.statusCode || 200, cdnRes.headers);
+          cdnRes.pipe(res);
+        }).on('error', (err) => {
+          res.writeHead(502, { 'Content-Type': 'text/plain' });
+          res.end('Failed to load UI5 resource from CDN: ' + err.message);
+        });
+      };
+      fetchWithRedirect(UI5_CDN_BASE + req.url);
+      return;
+    }
 
-  res.writeHead(404, { 'Content-Type': 'text/plain' });
-  res.end('Not Found: ' + urlPath);
-});
+    res.writeHead(404, { 'Content-Type': 'text/plain' });
+    res.end('Not Found: ' + urlPath);
+  });
 
-server.listen(UI_PORT, '127.0.0.1', () => {
-  const url = 'http://127.0.0.1:' + UI_PORT + '/index.html';
-  console.log('[Fiorify Local App] Ready in <2s at ' + url);
-  if (!process.env.NO_OPEN && !process.env.VCAP_APPLICATION) {
-    try {
-      const { exec } = require('child_process');
-      const cmd = process.platform === 'win32'
-        ? 'start "" "' + url + '"'
-        : process.platform === 'darwin'
-          ? 'open "' + url + '"'
-          : 'xdg-open "' + url + '"';
-      exec(cmd, () => {});
-    } catch {}
-  }
-});
+  server.listen(ACTUAL_UI_PORT, '127.0.0.1', () => {
+    const url = 'http://127.0.0.1:' + ACTUAL_UI_PORT + '/index.html';
+    console.log('[Fiorify Local App] Ready in <2s at ' + url + ' (mock OData on :' + MOCK_PORT + ')');
+    if (!process.env.NO_OPEN && !process.env.VCAP_APPLICATION) {
+      try {
+        const { exec } = require('child_process');
+        const cmd = process.platform === 'win32'
+          ? 'start "" "' + url + '"'
+          : process.platform === 'darwin'
+            ? 'open "' + url + '"'
+            : 'xdg-open "' + url + '"';
+        exec(cmd, () => {});
+      } catch {}
+    }
+  });
 
-const cleanup = () => { try { mock.kill(); } catch {} try { server.close(); } catch {} process.exit(0); };
-process.on('SIGINT', cleanup);
-process.on('SIGTERM', cleanup);
+  const cleanup = () => { try { mock.kill(); } catch {} try { server.close(); } catch {} process.exit(0); };
+  process.on('SIGINT', cleanup);
+  process.on('SIGTERM', cleanup);
+})();
 `;
 
   const localSetupMd = `# Local Setup & Hosting Guide (${appTitle})
