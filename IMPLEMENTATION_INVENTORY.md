@@ -9,7 +9,7 @@ repository is LIVE_VERIFIED as of `f4cd4c9`.** Earlier reports in `docs/`
 describe staging deployments and S21 probes. They have not been re-verified
 in this development cycle and are not relied on here.
 
-Last full review: 2026-12-01, branch `test-04` (updated after Sprint 5).
+Last full review: 2026-12-01, branch `test-04` (updated after Milestone 6–10).
 
 ## Transaction intelligence
 
@@ -33,24 +33,28 @@ Last full review: 2026-12-01, branch `test-04` (updated after Sprint 5).
 | Evidence storage abstraction | PARTIALLY_IMPLEMENTED | `infrastructure/db/artifactStorage.js` | Local filesystem only; durable object storage still needed for CF |
 | Requirements workspace (CRUD, lifecycle, confirm/approve, 12 capture areas, coverage) | TEST_VERIFIED (local) | `generation/requirements/*`, `EvidenceWorkspacePanel.tsx` | `generationStudioMilestone2To4` 14/14, Sprint 2/3A suites; governed statuses only via confirm/approve |
 | Requirement ↔ evidence links | TEST_VERIFIED (local) | `evidenceService.normalizeRequirementEvidenceLinks` | Typed, validated per project; withdrawn evidence rejected |
-| Screenshot interpretation (vision) | IMPLEMENTED_UNVERIFIED | `services/ai/aiArchitectService.js` (Gemini 2.5 Flash) | Requires API key; **sends customer screenshots to Google** — needs explicit consent control |
-| Native DOCX/PDF/XLSX parsing for evidence | NOT_IMPLEMENTED | (`xlsx` used for catalogue import only) | — |
-| OCR fallback, SAP GUI Scripting, multi-screen mapping | NOT_IMPLEMENTED | — | — |
+| Screenshot interpretation (vision) | TEST_VERIFIED (mock provider) / external IMPLEMENTED_UNVERIFIED | `generation/evidence/providers.js` | Provider interface; Gemini only with FIORIX_EXTERNAL_AI_ENABLED=true AND recorded project consent; transmissions logged. Real Gemini calls not exercised. |
+| Native DOCX/PDF/XLSX/CSV extraction → findings | TEST_VERIFIED (local) | `generation/evidence/extraction/*`, `evidenceIntelligenceService.js` | `sprint6EvidenceIntelligence` 13/13 on realistic fixtures |
+| OCR fallback (local Tesseract, optional) | TEST_VERIFIED (local) | `providers.js` | Only for image-only PDF pages / screenshots, when configured |
+| Multi-screen map, conflicts, correlation, finding review | TEST_VERIFIED (local) | `evidenceIntelligenceService.js` | Hypotheses labelled; conflicts kept side by side |
+| SAP GUI Scripting import | NOT_IMPLEMENTED | — | Deferred: needs customer opt-in and a defined export format |
 
 ## Specification, design, generation
 
 | Capability | Status | Main code | Verification / evidence |
 |---|---|---|---|
-| Specification versioning and approval | PARTIALLY_IMPLEMENTED | `generation/projects/specificationVersioningService.js`, migration 006 | `s7GenerationSpecificationEngine` 6/7 (PostgreSQL lane) |
-| Canonical application specification (one contract for standard + custom) | NOT_IMPLEMENTED | — | Requirements, data model and architecture specs are separate documents |
-| Data model designer / semantic model | PARTIALLY_IMPLEMENTED | `generation/datamodel/*` | Tests predate the requirements-approval gate |
+| Project snapshot versioning (legacy) | PARTIALLY_IMPLEMENTED | `generation/projects/specificationVersioningService.js`, migration 006 | `s7GenerationSpecificationEngine` 6/7 (PostgreSQL lane) |
+| Canonical application specification (standard + custom, versioned, approved) | TEST_VERIFIED (local, file + PostgreSQL) | `generation/specification/*` | `sprint7CanonicalSpecification` 8/8, `sprint7And8PostgresPipeline` 1/1 |
+| Application design + semantic model from approved spec | TEST_VERIFIED (local) | `generation/design/applicationDesignService.js` | `sprint8ApplicationDesign` 10/10; legacy data model designer unchanged |
 | Architecture decision engine | IMPLEMENTED_UNVERIFIED | `generation/architecture/*` | — |
 | CDS generation (validated by `@sap/cds` compiler) | TEST_VERIFIED (local) | `generation/cap/capCdsGenerator.js`, `capCdsValidator.js` | `sprint3BCapCdsGeneration` |
-| CAP Node.js backend generation (validated by starting `cds.serve`) | TEST_VERIFIED (local) | `generation/cap/*` | `sprint4CapBackendGeneration` |
+| CAP Node.js backend generation, spec-driven (real DB, rules, actions, auth, modes) | TEST_VERIFIED (local, separate process, SQLite) | `generation/cap/specDrivenCapGenerator.js`, `templates/*`, `capProcessRunner.js` | `sprint9And10CapPipeline` 15/15; generated suite 23/23; demo 14/14. HANA not verified. |
+| CAP backend generation, legacy heuristic path | PARTIALLY_IMPLEMENTED | `generation/cap/*` | Writes went to an in-memory store (no DB); kept only for projects without an approved spec |
 | SAPUI5 / Fiori elements project generation | PARTIALLY_IMPLEMENTED | `generation/fiori/*` | `sprint5CapFioriGeneration` passes. Generated app is **not** what the preview shows. |
 | Legacy RAP / ABAP generation | PARTIALLY_IMPLEMENTED | `generation/abap/*` | 3 failing generator tests; not the default target |
 | Preview | PARTIALLY_IMPLEMENTED — **not genuine** | `generation/preview/*` | Serves `fioriHorizonTemplate.js` (hand-built HTML) + mock OData. See `AUDIT/GENERATED_FIORI_APPLICATION_GAP_REPORT.md`. Must be replaced. |
-| Mock/demo data | PARTIALLY_IMPLEMENTED | `preview/mockOData*`, `semanticArchetypeEngine.js` | Mock rows belong to the HTML preview, not to the generated CAP project |
+| Mock/demo data in the generated project | TEST_VERIFIED (local) | `specDrivenCapGenerator.js` (db/data) | Customer sample rows validated against rules + labelled generated rows; persisted in SQLite |
+| Preview mock data (legacy HTML preview) | PARTIALLY_IMPLEMENTED | `preview/mockOData*` | To be retired with the genuine preview |
 | ZIP export | IMPLEMENTED_UNVERIFIED | `generation/export/exportManager.js`, `zipArchiver.js` | `gen08ReviewAndExport` 4/5. Independent extract-and-run not verified. |
 | Regeneration / version compare | PARTIALLY_IMPLEMENTED | `generationProjectRoutes.js` (`/versions/compare`) | — |
 
@@ -78,3 +82,4 @@ Last full review: 2026-12-01, branch `test-04` (updated after Sprint 5).
   To be reviewed in Sprint 15.
 
 - Generic project PATCH and generic requirement create/update could write governed state (approval). Fixed in Sprint 5.
+- Fixed in Milestone 6–10: composition join on shared single key; PostgreSQL repository dropping domainModelSpec/reports/assessmentContext; generated backends without database.

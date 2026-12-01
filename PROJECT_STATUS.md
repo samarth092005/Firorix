@@ -7,8 +7,8 @@
 | Repository | `samarth092005/Firorix` |
 | Integration branch | `test-04` (created from `test-03` @ `7e3600d` on 2026-12-01) |
 | Protected | `test-03` (`7e3600d`), `test-02`, `main` — not modified |
-| Current sprint | Sprint 6 — Evidence Intelligence (next) |
-| Last completed | Sprint 5 — Custom Evidence Intake & Requirements Workspace (PASS) |
+| Current sprint | Milestone 11–12 — Genuine Fiori frontend & real preview (next) |
+| Last completed | Milestone 6–10 — Application Intelligence & Backend Engineering Pipeline (PASS) |
 
 Companion records: `MASTER_PRODUCT_ROADMAP.md`, `IMPLEMENTATION_INVENTORY.md`,
 `ARCHITECTURE.md`, `TESTING_BASELINE.md`.
@@ -54,6 +54,19 @@ UI panel. Closed two governance gaps (generic PATCH could forge approvals).
 SQLite lane 841/858, PostgreSQL lane 82/90, frontend 222/222 — no new
 failures. Verification: LOCAL.
 
+## Milestone 6–10 — Application Intelligence & Backend Engineering Pipeline: **PASS**
+
+Report: `docs/reports/MILESTONE_06_10_APPLICATION_INTELLIGENCE_AND_BACKEND_REPORT.md`;
+end-to-end run: `docs/reports/MILESTONE_06_10_PIPELINE_DEMO.md` (14/14).
+Checkpoints `32060f7` (G6), `16baef3` (G7), `f2e6e4d` (G8), `432e337` (G9–10).
+SQLite lane 887/904, PostgreSQL lane 83/91, frontend 222/222, generated app
+tests 23/23. Verification: LOCAL / MOCK MODE.
+
+Configuration introduced: `FIORIX_EXTERNAL_AI_ENABLED` (default off),
+`FIORIX_VISION_PROVIDER` (none|gemini|fixture), `FIORIX_OCR_PROVIDER`
+(none|tesseract), `FIORIX_ALLOW_MOCK_PROVIDERS` (tests only). Generated apps:
+`FIORIX_APP_MODE` (mock|connected).
+
 ## Decisions taken (flag for the user)
 
 1. **GOV-003 tightened**: admins must use the audited override to approve
@@ -61,11 +74,13 @@ failures. Verification: LOCAL.
 2. **Governed fields locked (Sprint 5)**: the generic project PATCH may
    only change descriptive fields and `requirementsSpec.uiPreferences`;
    requirement CONFIRMED/APPROVED only via the confirm/approve actions.
+4. **External AI is off by default (Milestone 6–10)**: evidence goes to an
+   external provider only with the platform flag AND recorded project consent.
 3. **BUILD_NEW for standard T-codes is unreachable** until a complete
    catalogue source exists. This was already true before (30 records), but
    it is now explicit. The Sprint 4 autonomous analysis is reachable only
    with an injected complete catalogue.
-4. Two demo passwords were named in
+5. Two demo passwords were named in
    `docs/reports/MILESTONE_3_ACCEPTANCE_CLOSURE_REPORT.md`. Redacted; still
    in git history. Rotate them if they were ever used on a real environment.
 
@@ -97,9 +112,9 @@ were likely modified by earlier local test runs and will conflict.
 
 ## Exact next action
 
-Sprint 6 — Evidence Intelligence. **Blocked on a consent decision** before any
-customer evidence is sent to an external AI provider (Gemini is wired today).
-Work that does not need the decision: native DOCX/XLSX/CSV/searchable-PDF
-extraction into schema-validated findings with source locations
-(`processingStatus` → EXTRACTED), image-only PDF detection, extraction
-routing, and a consent gate (default off) in front of any external vision/OCR.
+Milestone 11–12: generate the SAPUI5/Fiori elements app from
+`project.applicationDesign` into the spec-driven CAP project (`app/`), add the
+required annotations, then replace `generation/preview/fioriHorizonTemplate.js`
+with a preview that runs the generated project via `capProcessRunner` and
+serves its `app/`. Prove preview/export parity via `/fiorix/status` sourceHash.
+Also open: FioriX UI for findings review, spec approval and design review.

@@ -37,6 +37,11 @@ Tests can no longer modify tracked files under `backend/data/`.
 | Sprint 5, SQLite lane | `npm run test:backend` | 858 tests, **841 pass, 17 fail** (9 files, all pre-existing) |
 | Sprint 5, PostgreSQL lane | `npm run test:backend:postgres` | 90 tests, **82 pass, 8 fail** (4 files, all pre-existing) |
 | Sprint 5, frontend | `vitest run` | 222 / 222 |
+| Milestone 6–10, SQLite lane | `npm run test:backend` | 904 tests, **887 pass, 17 fail** (9 files, all pre-existing) |
+| Milestone 6–10, PostgreSQL lane | `npm run test:backend:postgres` | 91 tests, **83 pass, 8 fail** (4 files, all pre-existing) |
+| Milestone 6–10, frontend | `vitest run` | 222 / 222 |
+| Milestone 6–10, generated app | `npm test` inside the generated project | 23 / 23 |
+| Milestone 6–10, end-to-end demo | `node backend/scripts/demo-pipeline.mjs` | 14 / 14 steps |
 
 **130 vs 17.** The 130 figure cannot be reproduced from a recorded command.
 Several combinations of the discovery and governance suites add up to exactly
