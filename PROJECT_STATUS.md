@@ -74,10 +74,10 @@ Report: `docs/reports/MILESTONE_11_14_FIORI_APPLICATION_ENGINEERING_REPORT.md`; 
 
 | Gate | Scope | Status | Checkpoint |
 |---|---|---|---|
-| 11 | SAPUI5 app generated from approved spec + design; FioriX review screens | PASS (LOCAL) | see git log `feat(sprint-11)` |
-| 12 | Real runtime preview of the generated app; isolation; parity | PASS (LOCAL) | see git log `feat(sprint-12)` |
-| 13 | Generated-application testing (browser E2E) | PASS (LOCAL) | see git log `test(sprint-13)` |
-| 14 | Regeneration, CAP-native ZIP export, clean-folder execution | PASS (LOCAL) | see git log `feat(sprint-14)` |
+| 11 | SAPUI5 app generated from approved spec + design; FioriX review screens | PASS (LOCAL) | `8365dd6` |
+| 12 | Real runtime preview of the generated app; isolation; parity | PASS (LOCAL) | `03c995e` |
+| 13 | Generated-application testing (browser E2E) | PASS (LOCAL) | `032240b` |
+| 14 | Regeneration, CAP-native ZIP export, clean-folder execution | PASS (LOCAL) | `5d653da` |
 
 Gate 11 evidence: `backend/test/sprint11Ui5Generation.test.js` 12/12; frontend
 230/230 (8 new); regression suites for CDS/CAP/Fiori/spec/design/evidence 74/75

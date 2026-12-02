@@ -14,7 +14,7 @@ fictitious customer evidence and approved specification from Milestone 6–10.
 | 11 | `8365dd6` | SAPUI5 generation from the approved spec + design; FioriX review screens; runtime/release modules |
 | 12 | `03c995e` | Genuine preview: generated app runs in FioriX; isolation, failures, connection states |
 | 13 | `032240b` | Browser end-to-end tests of the generated application and of the FioriX workflow |
-| 14 | see `git log` (`feat(sprint-14)`) | Regeneration, CAP-native ZIP export, clean-room execution, documentation |
+| 14 | `5d653da` | Regeneration, CAP-native ZIP export, clean-room execution, documentation |
 
 ## 2. Acceptance gates
 
