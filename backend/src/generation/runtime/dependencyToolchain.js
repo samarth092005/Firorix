@@ -141,7 +141,8 @@ export function uiSourceHash(dir, appSlug) {
   const walk = (d) => {
     for (const e of fs.readdirSync(d, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
       const p = path.join(d, e.name);
-      if (e.isDirectory()) { if (!['dist', 'node_modules', 'test'].includes(e.name)) walk(p); } else {
+      if (['dist', 'node_modules', 'test'].includes(e.name) || e.isSymbolicLink()) continue; // build output / links are not sources
+      if (e.isDirectory()) walk(p); else {
         h.update(path.relative(appDir, p));
         h.update(fs.readFileSync(p));
       }

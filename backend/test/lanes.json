@@ -14,5 +14,8 @@
     "sprint5EvidencePostgres.test.js",
     "sprint7And8PostgresPipeline.test.js"
   ],
-  "live-sap": []
+  "live-sap": [],
+  "generated-app": [
+    "sprint12AppRuntimePreview.test.js"
+  ]
 }

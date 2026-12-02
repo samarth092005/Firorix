@@ -95,9 +95,14 @@ function withTimeout(promise, ms) {
   ]);
 }
 
+/** Original HTTP status of a remote failure (CAP wraps remote errors as 502). */
 function httpStatusOf(err) {
-  return err.statusCode || err.status || (err.reason && err.reason.response && err.reason.response.status) ||
-    (err.response && err.response.status) || null;
+  const nested = (err.reason && err.reason.response && err.reason.response.status) || (err.response && err.response.status) || (err.reason && err.reason.status);
+  if (nested) return nested;
+  const text = `${err.message || ''} ${(err.reason && err.reason.message) || ''}`;
+  if (/\bForbidden\b/.test(text)) return 403;
+  if (/\bUnauthorized\b/.test(text)) return 401;
+  return err.statusCode || err.status || null;
 }
 
 /** Connection state of one configured SAP remote service. Never substitutes mock data. */
@@ -117,7 +122,8 @@ async function probeRemote(name) {
     let detail = 'Service metadata reachable.';
     try {
       const doc = await withTimeout(srv.send({ method: 'GET', path: '/' }), PROBE_TIMEOUT_MS);
-      const first = doc && Array.isArray(doc.value) ? doc.value.find((v) => !v.kind || v.kind === 'EntitySet') : null;
+      const sets = Array.isArray(doc) ? doc : doc && Array.isArray(doc.value) ? doc.value : []; // CAP remote clients unwrap "value"
+      const first = sets.find((v) => !v.kind || v.kind === 'EntitySet') || null;
       if (first) {
         await withTimeout(srv.send({ method: 'GET', path: `/${first.url || first.name}?$top=1` }), PROBE_TIMEOUT_MS);
         verified = true;

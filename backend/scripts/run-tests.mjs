@@ -12,6 +12,11 @@
  *              (and reported as SKIPPED, never as passed) when it is not set.
  *   live-sap — files that need a reachable, authorised SAP system. Never run
  *              automatically; run explicitly with --lane=live-sap.
+ *   generated-app — runs the GENERATED application: npm ci from its lockfile,
+ *              UI5 build, CAP server process, headless Chrome (browser E2E),
+ *              clean-folder ZIP execution. Needs Google Chrome/Chromium
+ *              (CHROME_PATH) and npm registry access on first run; reported
+ *              as SKIPPED (not passed) when Chrome is missing.
  *
  * Every lane gets a fresh temporary FIORIFY_DATA_DIR so tests can never write
  * to tracked files under backend/data or leak state between runs.
@@ -33,7 +38,7 @@ const filters = args.filter((a) => !a.startsWith('--'));
 
 const lanes = JSON.parse(fs.readFileSync(path.join(TEST_DIR, 'lanes.json'), 'utf8'));
 const allFiles = fs.readdirSync(TEST_DIR).filter((f) => f.endsWith('.test.js')).sort();
-const assigned = new Set([...(lanes.postgres || []), ...(lanes['live-sap'] || [])]);
+const assigned = new Set([...(lanes.postgres || []), ...(lanes['live-sap'] || []), ...(lanes['generated-app'] || [])]);
 
 for (const f of assigned) {
   if (!allFiles.includes(f)) {
@@ -45,13 +50,14 @@ for (const f of assigned) {
 const laneFiles = {
   sqlite: allFiles.filter((f) => !assigned.has(f)),
   postgres: lanes.postgres || [],
-  'live-sap': lanes['live-sap'] || []
+  'live-sap': lanes['live-sap'] || [],
+  'generated-app': lanes['generated-app'] || []
 };
 
-const requested = laneArg === 'all' ? ['sqlite', 'postgres'] : [laneArg];
+const requested = laneArg === 'all' ? ['sqlite', 'postgres', 'generated-app'] : [laneArg];
 for (const lane of requested) {
   if (!laneFiles[lane]) {
-    console.error(`[run-tests] Unknown lane "${lane}". Use sqlite, postgres, live-sap or all.`);
+    console.error(`[run-tests] Unknown lane "${lane}". Use sqlite, postgres, generated-app, live-sap or all.`);
     process.exit(2);
   }
 }
@@ -71,6 +77,8 @@ for (const lane of requested) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), `fiorix-test-${lane}-`));
   env.FIORIFY_DATA_DIR = path.join(tmp, 'data');
   env.NODE_ENV = env.NODE_ENV || 'test';
+  // Content-addressed cache for generated-app dependencies, lockfiles and UI5 builds (safe to share across runs).
+  env.FIORIX_RUNTIME_CACHE_DIR = env.FIORIX_RUNTIME_CACHE_DIR || path.join(os.tmpdir(), 'fiorix-runtime-cache');
 
   if (lane === 'sqlite') {
     env.FIORIFY_PERSISTENCE = 'sqlite';
@@ -83,6 +91,17 @@ for (const lane of requested) {
       continue;
     }
     delete env.FIORIFY_PERSISTENCE;
+  } else if (lane === 'generated-app') {
+    const chrome = env.CHROME_PATH || ['/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser'].find((p) => fs.existsSync(p));
+    if (!chrome) {
+      summary.push('generated-app: SKIPPED (no Chrome/Chromium; set CHROME_PATH — not verified)');
+      if (laneArg === 'generated-app') failed = true;
+      continue;
+    }
+    env.CHROME_PATH = chrome;
+    env.FIORIFY_PERSISTENCE = 'sqlite';
+    env.SQLITE_DB_PATH = path.join(tmp, 'fiorify-test.sqlite');
+    delete env.DATABASE_URL;
   } else if (lane === 'live-sap') {
     if (!env.SAP_LIVE_TESTS) {
       summary.push('live-sap: SKIPPED (set SAP_LIVE_TESTS=1 with an authorised SAP destination)');

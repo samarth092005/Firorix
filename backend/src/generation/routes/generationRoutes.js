@@ -16,9 +16,9 @@ import { defaultArchitectureService } from '../architecture/architectureService.
 import { defaultAbapGeneratorEngine } from '../abap/abapGeneratorEngine.js';
 import { defaultFioriGeneratorEngine } from '../fiori/fioriGeneratorEngine.js';
 import { defaultStaticValidationEngine } from '../validation/staticValidationEngine.js';
-import { defaultPreviewManager } from '../preview/previewManager.js';
+import { defaultPreviewManager, PreviewManager } from '../preview/previewManager.js';
 import { defaultPreviewCopilotService } from '../preview/previewCopilotService.js';
-import { defaultExportManager } from '../export/exportManager.js';
+import { defaultExportManager, ExportManager } from '../export/exportManager.js';
 import { buildTraceabilityMatrix } from '../export/traceabilityEngine.js';
 import { defaultToolchainScanner } from '../toolchain/toolchainScanner.js';
 import { generateDeveloperHandoverGuide } from '../toolchain/handoverGuideGenerator.js';
@@ -44,7 +44,7 @@ function sendError(res, err) {
     ? 403
     : err.code === 'PAYLOAD_TOO_LARGE'
     ? 413
-    : err.code === 'ID_CONFLICT'
+    : err.code === 'ID_CONFLICT' || err.code === 'USE_APPLICATION_RUNTIME'
     ? 409
     : 400;
 
@@ -74,8 +74,9 @@ export async function handleGenerationRoutes(req, res, url, context = {}) {
     abapGeneratorEngine = defaultAbapGeneratorEngine,
     fioriGeneratorEngine = defaultFioriGeneratorEngine,
     staticValidationEngine = defaultStaticValidationEngine,
-    previewManager = defaultPreviewManager,
-    exportManager = defaultExportManager,
+    // Bound to the server's project store (tests and multi-store deployments); defaults otherwise.
+    previewManager = projectStore === defaultGenerationProjectStore ? defaultPreviewManager : new PreviewManager(projectStore),
+    exportManager = projectStore === defaultGenerationProjectStore ? defaultExportManager : new ExportManager(projectStore),
     toolchainScanner = defaultToolchainScanner
   } = context;
 

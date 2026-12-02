@@ -72,7 +72,7 @@ Configuration introduced: `FIORIX_EXTERNAL_AI_ENABLED` (default off),
 | Gate | Scope | Status | Checkpoint |
 |---|---|---|---|
 | 11 | SAPUI5 app generated from approved spec + design; FioriX review screens | PASS (LOCAL) | see git log `feat(sprint-11)` |
-| 12 | Real runtime preview of the generated app; isolation; parity | in progress | — |
+| 12 | Real runtime preview of the generated app; isolation; parity | PASS (LOCAL) | see git log `feat(sprint-12)` |
 | 13 | Generated-application testing (browser E2E) | open | — |
 | 14 | Regeneration, CAP-native ZIP export, clean-folder execution | open | — |
 
@@ -83,6 +83,18 @@ Generated app built with UI5 Tooling (OpenUI5 1.136.22 LTS) and exercised in
 headless Chrome against its CAP backend (list, object page, deep create with
 items, edit, submit/reject/approve, stale approval refused, validation messages,
 search/filter, role-dependent controls). Verification: LOCAL / MOCK MODE.
+
+Gate 12 evidence: `backend/test/sprint12AppRuntimePreview.test.js` 16/16 in
+the new `generated-app` lane (real `npm ci` from the generated lockfile, UI5
+build, CAP process, authenticated same-origin proxy, headless Chrome). Covers
+parity (running server recomputes the release fingerprint), restart
+persistence, project and tenant isolation, path traversal, startup failure
+and timeout, crash detection, stop/port release, capacity limit, connected
+mode, and the SAP connection states VERIFIED / AUTHORIZATION_BLOCKED /
+PARTIALLY_AVAILABLE / CONNECTION_FAILED / NOT_CONFIGURED / DISCONNECTED
+against local SAP OData mocks. The synthetic HTML preview now refuses
+spec-driven projects (`USE_APPLICATION_RUNTIME`). Preview/export/security
+regressions: only the 2 known legacy RAP failures. Verification: LOCAL / MOCK.
 
 Design decision recorded in the generated design (`UI-TECHNOLOGY`): the list
 report / object page floorplans are realised as freestyle SAPUI5 (OpenUI5) —
