@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { renderToString } from 'react-dom/server';
 import { isCustomTransaction } from '../components/ApplicationLifecyclePanels';
 import { StudioNavigation } from '../components/StudioNavigation';
+import { WorkspaceShellView } from '../components/WorkspaceShellView';
 import type { GenerationProject } from '../types';
 
 const project = (tcode: string, extra: Record<string, unknown> = {}) =>
@@ -27,5 +28,11 @@ describe('standard transactions keep the original Studio flow; custom Z/Y use th
   it('shows the Specification & Design sub-view for a custom transaction', () => {
     const html = renderToString(<StudioNavigation activeView="architecture" onSelectView={() => {}} hasActiveProject project={project('ZFI_VENDINV')} />);
     expect(html).toContain('Specification &amp; Design');
+  });
+
+  it('renders while the project is still loading (project = null) without crashing', () => {
+    for (const viewId of ['requirements', 'ui-generator', 'preview-validation', 'review-export'] as const) {
+      expect(() => renderToString(<WorkspaceShellView viewId={viewId} project={null} onNavigateView={() => {}} />)).not.toThrow();
+    }
   });
 });

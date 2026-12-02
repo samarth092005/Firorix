@@ -204,7 +204,7 @@ export const WorkspaceShellView: React.FC<WorkspaceShellViewProps> = ({
   // Standard SAP transactions keep the original Studio flow exactly as before.
   // Custom Z*/Y* transactions use the evidence → specification → generated application flow.
   const specDriven = isCustomTransaction(project);
-  const appGenerated = (project as { fioriConfig?: { technology?: string } }).fioriConfig?.technology === 'SAPUI5_FREESTYLE';
+  const appGenerated = (project as { fioriConfig?: { technology?: string } } | null)?.fioriConfig?.technology === 'SAPUI5_FREESTYLE';
   const buildFirst = (
     <div style={{ padding: '22px', backgroundColor: '#FFFFFF', border: '1px solid #E2E8F0', borderRadius: '12px' }} data-testid="build-first-notice">
       <h3 style={{ margin: '0 0 6px', fontSize: '16px', fontWeight: 700, color: '#0F172A' }}>Generate the application first</h3>
