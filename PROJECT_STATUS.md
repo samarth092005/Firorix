@@ -73,7 +73,7 @@ Configuration introduced: `FIORIX_EXTERNAL_AI_ENABLED` (default off),
 |---|---|---|---|
 | 11 | SAPUI5 app generated from approved spec + design; FioriX review screens | PASS (LOCAL) | see git log `feat(sprint-11)` |
 | 12 | Real runtime preview of the generated app; isolation; parity | PASS (LOCAL) | see git log `feat(sprint-12)` |
-| 13 | Generated-application testing (browser E2E) | open | — |
+| 13 | Generated-application testing (browser E2E) | PASS (LOCAL) | see git log `test(sprint-13)` |
 | 14 | Regeneration, CAP-native ZIP export, clean-folder execution | open | — |
 
 Gate 11 evidence: `backend/test/sprint11Ui5Generation.test.js` 12/12; frontend
@@ -95,6 +95,15 @@ PARTIALLY_AVAILABLE / CONNECTION_FAILED / NOT_CONFIGURED / DISCONNECTED
 against local SAP OData mocks. The synthetic HTML preview now refuses
 spec-driven projects (`USE_APPLICATION_RUNTIME`). Preview/export/security
 regressions: only the 2 known legacy RAP failures. Verification: LOCAL / MOCK.
+
+Gate 13 evidence: `backend/test/sprint13GeneratedAppE2E.test.js` 23/23 —
+the 18-step ZFI_VENDINV scenario performed through the generated SAPUI5 UI in
+the FioriX preview (headless Chrome, screenshots per step), error/empty/phone
+states, the generated project's own suites (backend 23/23, browser UI 2/2) and
+the FioriX review workflow in the real FioriX frontend (findings decision,
+specification approval by a second user on behalf of the customer, design,
+build, preview panel). Full lanes after Gate 13: SQLite 899/916 and PostgreSQL
+83/91 — identical failure sets to the baseline; frontend 230/230.
 
 Design decision recorded in the generated design (`UI-TECHNOLOGY`): the list
 report / object page floorplans are realised as freestyle SAPUI5 (OpenUI5) —
