@@ -135,7 +135,18 @@ export class GenerationProjectStore {
     const tempFile = path.join(projectDir, `project.${Date.now()}.${Math.random().toString(36).slice(2)}.tmp`);
 
     await fs.promises.writeFile(tempFile, json, 'utf8');
-    await fs.promises.rename(tempFile, projectFile);
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        await fs.promises.rename(tempFile, projectFile);
+        break;
+      } catch (renameErr) {
+        if ((renameErr.code === 'EPERM' || renameErr.code === 'EBUSY' || renameErr.code === 'EACCES') && attempt < 5) {
+          await new Promise((r) => setTimeout(r, 30 * (attempt + 1)));
+          continue;
+        }
+        throw renameErr;
+      }
+    }
   }
 
   /**
