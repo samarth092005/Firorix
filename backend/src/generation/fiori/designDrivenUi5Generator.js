@@ -837,7 +837,10 @@ ${actionHandlers}
           that.getView().getElementBinding().refresh();
         }).catch(function (oError) {
           that.byId("objectPage").setBusy(false);
-          if (!oError.canceled) { MessageBox.error(oError.message, { title: that.getText("actionFailed", [that.getText("action." + oAction.name)]) }); }
+          if (!oError.canceled) {
+            MessageBox.error(oError.message, { title: that.getText("actionFailed", [that.getText("action." + oAction.name)]) });
+            that.getView().getElementBinding().refresh(); // show the record's current state (e.g. changed by someone else)
+          }
         });
       };
       if (!oAction.parameters.length) {

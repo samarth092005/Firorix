@@ -17,6 +17,7 @@
   "live-sap": [],
   "generated-app": [
     "sprint12AppRuntimePreview.test.js",
-    "sprint13GeneratedAppE2E.test.js"
+    "sprint13GeneratedAppE2E.test.js",
+    "sprint14ExportCleanRoom.test.js"
   ]
 }

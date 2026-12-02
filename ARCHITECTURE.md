@@ -70,19 +70,34 @@ Helper: `infrastructure/config/dataPaths.js`.
   zero-candidate result is `NO_MATCH_PENDING` / `SEARCH_INCOMPLETE` and
   BUILD_NEW stays blocked.
 
-## Generation and preview (current vs target)
+## Generated application, preview and export (Milestone 11–14)
 
-Current: the generators produce CDS (validated with the `@sap/cds`
-compiler), a CAP Node.js project (validated by starting `cds.serve`) and a
-UI5 / Fiori elements project. The preview does **not** run those. It serves
-`generation/preview/fioriHorizonTemplate.js` (hand-built HTML) against an
-in-process mock OData server.
+```
+approved spec ─► design ─► CDS ─► CAP backend ─► SAPUI5 app ─► package-lock.json
+                                   (specDrivenCapGenerator)  (designDrivenUi5Generator)
+                                         │ artifact registry (customer edits preserved)
+                                         ▼
+                      generation release  (inventory + source fingerprint)
+                         │                                  │
+        AppRuntimeManager (preview)                 ExportManager (ZIP)
+        workspace per tenant/project/generation     same release, project-relative paths
+        npm ci from lockfile (shared cache)         + fiorix-generation.json, delivery docs
+        UI5 build (OpenUI5 1.136 LTS)               secret scan, no node_modules/db/dist
+        node server.js on 127.0.0.1:<free port>
+        /fiorix/status must report the release fingerprint (parity)
+        same-origin proxy …/application-runtime/content/* (FioriX session)
+```
 
-Target (Sprint 12): the preview starts the generated CAP project with its
-seeded SQLite database and serves its generated `webapp/`. Export packages
-the same files, proven by a shared build hash.
+The generated project is one npm workspace root: CAP at the root, the SAPUI5
+app in `app/<slug>` (UI5 Tooling, OpenUI5 from npm). `npm run build` compiles
+CDS to `gen/` and builds the UI self-contained; `server.js` serves the built UI
+at `/app/<slug>/` and the OData V4 service, reports mode, database, SAP
+connection state and generation integrity at `/fiorix/status`.
+
+The legacy synthetic preview (`fioriHorizonTemplate.js` + mock OData) remains
+only for projects without an approved application specification.
 
 ## Testing
 
-`backend/scripts/run-tests.mjs` with lanes (sqlite / postgres / live-sap),
+`backend/scripts/run-tests.mjs` with lanes (sqlite / postgres / generated-app / live-sap),
 fresh temp data per lane. See `TESTING_BASELINE.md`.

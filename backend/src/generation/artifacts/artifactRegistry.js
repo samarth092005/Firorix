@@ -82,6 +82,7 @@ export class ArtifactRegistry {
         if (isModified && !forceOverwrite) {
           // Preserve developer's manual edits!
           existing.templateContent = newArt.content; // update underlying template
+          if (newArt.upstreamHashes) existing.upstreamHashes = newArt.upstreamHashes;
           existing.dependencies = newArt.dependencies;
           existing.sourceRequirementIds = newArt.sourceRequirementIds;
           existing.sourceEntityIds = newArt.sourceEntityIds;
@@ -103,6 +104,8 @@ export class ArtifactRegistry {
         existing.version = (existing.version || 1) + 1;
         existing.generatedAt = now;
         existing.dependencies = newArt.dependencies;
+        // Lineage must follow the content: a regenerated file was derived from the NEW upstream inputs.
+        if (newArt.upstreamHashes) existing.upstreamHashes = newArt.upstreamHashes;
         existing.sourceRequirementIds = newArt.sourceRequirementIds || [];
         existing.sourceEntityIds = newArt.sourceEntityIds || [];
         existing.limitations = newArt.limitations;

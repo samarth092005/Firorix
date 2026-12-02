@@ -20,6 +20,29 @@ import { defaultGenerationProjectStore } from '../projects/generationProjectStor
 import { defaultStaticValidationEngine } from '../validation/staticValidationEngine.js';
 import { buildTraceabilityMatrix, renderTraceabilityMarkdown } from './traceabilityEngine.js';
 import { createZipArchive } from './zipArchiver.js';
+import { ApplicationReleaseService, GENERATION_MANIFEST, assertConsistentGeneration } from '../runtime/applicationReleaseService.js';
+
+/** High-risk secret patterns that must never leave FioriX in an export. */
+const SECRET_PATTERNS = [
+  ['PRIVATE_KEY', /-----BEGIN (?:RSA |EC |OPENSSH |ENCRYPTED )?PRIVATE KEY-----/],
+  ['AWS_ACCESS_KEY', /\bAKIA[0-9A-Z]{16}\b/],
+  ['GITHUB_TOKEN', /\bgh[pousr]_[A-Za-z0-9]{30,}\b/],
+  ['SLACK_TOKEN', /\bxox[baprs]-[A-Za-z0-9-]{10,}\b/],
+  ['JWT', /\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/],
+  ['CLIENT_SECRET', /"(?:clientsecret|client_secret)"\s*:\s*"(?!<|\$\{)[^"]{8,}"/i],
+  ['BASIC_AUTH_URL', /https?:\/\/[^\s/:@"']+:[^\s/@"']+@/]
+];
+
+export function scanForSecrets(files) {
+  const hits = [];
+  for (const f of files) {
+    const text = Buffer.isBuffer(f.content) ? f.content.toString('utf8') : String(f.content);
+    for (const [kind, re] of SECRET_PATTERNS) if (re.test(text)) hits.push({ path: f.path, kind });
+  }
+  return hits;
+}
+
+const isSpecDrivenProject = (p) => Boolean(p && p.applicationSpec && p.domainModelSpec?.applicationSemantics);
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -86,6 +109,25 @@ export class ExportManager {
       err.code = 'NOT_FOUND';
       err.statusCode = 404;
       throw err;
+    }
+
+    if (isSpecDrivenProject(project)) {
+      const errors = [];
+      if (!project.capBackendValidationReport?.isValid) errors.push({ code: 'CAP_BACKEND_NOT_VALIDATED', severity: 'ERROR', message: 'The CAP backend must pass validation before export.' });
+      if (project.fioriConfig?.technology !== 'SAPUI5_FREESTYLE') errors.push({ code: 'UI_NOT_GENERATED', severity: 'ERROR', message: 'The SAPUI5 application has not been generated.' });
+      else if (project.fioriValidationReport?.isValid !== true) errors.push({ code: 'UI_NOT_VALIDATED', severity: 'ERROR', message: 'The SAPUI5 application must pass validation before export.' });
+      const artifacts = Object.values(project.artifactRegistry?.artifacts || {});
+      try {
+        assertConsistentGeneration(project);
+      } catch (e) {
+        errors.push({ code: e.code, severity: 'ERROR', message: e.message });
+      }
+      if (!artifacts.some((a) => a.filePath === 'package-lock.json' && a.status !== 'RETIRED')) {
+        errors.push({ code: 'LOCKFILE_MISSING', severity: 'ERROR', message: 'The generated application has no resolved package-lock.json; regenerate it with npm registry access.' });
+      }
+      return errors.length
+        ? { canExport: false, reason: 'VALIDATION_BLOCKING_ERRORS', message: `Project contains ${errors.length} blocking error(s) that must be resolved before export.`, errors, warnings: [] }
+        : { canExport: true, message: 'Generated application passed the export gates.', validationResult: { isValid: true, findings: [] }, warningsCount: 0, errorsCount: 0 };
     }
 
     // 1. Static / CAP validation check
@@ -172,6 +214,7 @@ export class ExportManager {
     }
 
     const project = await this.projectStore.getProject(projectId, user);
+    if (isSpecDrivenProject(project)) return this._packageGeneratedApplication(project, user, options);
     const rawRegistry = project.artifactRegistry?.artifacts || [];
     const rawArtifacts = Array.isArray(rawRegistry) ? rawRegistry : Object.values(rawRegistry);
 
@@ -582,6 +625,212 @@ node start.js
       zipSha256,
       manifest: manifestObj
     };
+  }
+
+
+  /**
+   * Sprint 14: CAP-native ZIP of a generated application (CAP backend + SAPUI5
+   * frontend + lockfile + tests + deployment/security templates), built from
+   * the SAME generation release that the preview runs. Project-relative paths
+   * are preserved; node_modules, databases, build output, logs and .env files
+   * are never part of a release. A secret scan blocks the export on findings.
+   */
+  async _packageGeneratedApplication(project, user, options = {}) {
+    const releases = new ApplicationReleaseService({ projectStore: this.projectStore });
+    const { release, artifacts } = await releases.resolveRelease(project.projectId, user, { reason: 'EXPORT' });
+    const byPath = new Map(artifacts.map((a) => [a.filePath, a]));
+    const slug = release.ui?.appSlug || 'app';
+    const root = `fiorix-${slug}`;
+    const mtime = new Date(release.createdAt);
+    const sourceFiles = release.inventory.map((f) => {
+      const art = byPath.get(f.path);
+      const content = Buffer.from(art.content, 'utf8');
+      if (this._sha256(content) !== f.sha256) {
+        const err = new Error(`${f.path} changed after release ${release.generationId} was recorded.`);
+        err.code = 'RELEASE_SOURCE_CHANGED';
+        err.statusCode = 409;
+        throw err;
+      }
+      return { path: f.path, content, origin: f.origin };
+    });
+    const generationManifest = releases.generationManifest(project, release);
+    const pkg = JSON.parse(byPath.get('package.json').content);
+    const remote = pkg.fiorix?.remoteServices || [];
+    const users = Object.entries(pkg.cds?.requires?.auth?.['[development]']?.users || {});
+    const deliveryDocs = [
+      ['docs/DELIVERY.md', this._deliveryReadme({ project, release, pkg, slug, users, remote })],
+      ['deploy/README.md', this._deployReadme({ pkg, remote })],
+      ['deploy/mta.yaml.template', this._mtaTemplate({ pkg, slug })],
+      ['deploy/destinations.example.json', `${JSON.stringify({
+        _comment: 'Template only. Create these destinations in the SAP BTP subaccount (Connectivity → Destinations). Never store real credentials in this file.',
+        destinations: remote.length ? remote.map((name) => ({
+          Name: (pkg.cds?.requires?.[name]?.['[connected]']?.credentials?.destination) || name,
+          Type: 'HTTP',
+          URL: 'http://<virtual-host>:<port>',
+          ProxyType: 'OnPremise',
+          Authentication: 'PrincipalPropagation',
+          'sap-client': '<client>',
+          usedBy: name
+        })) : []
+      }, null, 2)}\n`]
+    ].map(([p, text]) => ({ path: p, content: Buffer.from(text, 'utf8') }));
+    const all = [...sourceFiles, { path: GENERATION_MANIFEST, content: Buffer.from(`${JSON.stringify(generationManifest, null, 2)}\n`, 'utf8') }, ...deliveryDocs];
+    const secrets = scanForSecrets(all);
+    if (secrets.length) {
+      const err = new Error(`Export blocked: possible secrets found in ${secrets.map((h) => `${h.path} (${h.kind})`).join(', ')}.`);
+      err.code = 'SECRETS_DETECTED';
+      err.statusCode = 400;
+      err.findings = secrets;
+      throw err;
+    }
+    const exportId = `EXP-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
+    const timestamp = new Date().toISOString();
+    const manifestObj = {
+      manifestVersion: '2.0',
+      kind: 'FIORIX_GENERATED_APPLICATION',
+      exportId,
+      exportedAt: timestamp,
+      exportedBy: { userId: user.id || 'admin', name: user.name || null },
+      project: { projectId: project.projectId, projectName: project.projectName, transactionCode: project.sourceTransactionCode || null },
+      generationId: release.generationId,
+      specification: release.specification,
+      design: release.design,
+      ui: release.ui,
+      sourceFingerprint: release.sourceFingerprint,
+      rootFolder: root,
+      run: ['npm ci', 'npm run build', 'npm test', 'npm start'],
+      excluded: ['node_modules', 'SQLite databases (*.sqlite*)', 'build output (app/*/dist, gen/)', 'logs', '.env files', 'customer evidence (not part of the export scope)'],
+      secretsScan: { status: 'PASSED', patterns: SECRET_PATTERNS.map(([k]) => k) },
+      confidentialityNotice: {
+        containsSecrets: false,
+        statement: 'Generated source only. Development users in package.json ([development] profile) are mocked demo users without access to any real system; production uses XSUAA. No customer credentials, tokens or connection secrets are included.'
+      },
+      files: all.map((f) => ({ path: `${root}/${f.path}`, sha256: this._sha256(f.content), sizeBytes: f.content.length, origin: f.origin || 'DELIVERY_DOCUMENT' }))
+    };
+    const entries = [
+      ...all.map((f) => ({ path: `${root}/${f.path}`, content: f.content, mtime })),
+      { path: `${root}/fiorix-export-manifest.json`, content: Buffer.from(JSON.stringify(manifestObj, null, 2), 'utf8'), mtime }
+    ];
+    const zipBuffer = createZipArchive(entries);
+    const zipSha256 = this._sha256(zipBuffer);
+    const filename = `FioriX_${project.projectId}_${release.generationId}_${Date.now()}.zip`;
+    const exportStorageDir = path.resolve(this.projectStore.storageDir || DEFAULT_STORAGE_DIR, project.projectId, 'exports');
+    fs.mkdirSync(exportStorageDir, { recursive: true });
+    fs.writeFileSync(path.resolve(exportStorageDir, filename), zipBuffer);
+    fs.writeFileSync(path.resolve(exportStorageDir, `${filename}.manifest.json`), JSON.stringify(manifestObj, null, 2));
+    const exportRecord = {
+      exportId, filename, timestamp, exportedBy: user.name || user.id, sizeBytes: zipBuffer.length, zipSha256,
+      generationId: release.generationId, sourceFingerprint: release.sourceFingerprint, specificationVersion: release.specification?.version || null,
+      artifactCount: all.length
+    };
+    await this.projectStore.updateProject(project.projectId, { exportHistory: [exportRecord, ...(project.exportHistory || [])], isEngineOperation: true }, user);
+    return { exportId, filename, fullPath: path.resolve(exportStorageDir, filename), zipBuffer, sizeBytes: zipBuffer.length, zipSha256, manifest: manifestObj };
+  }
+
+  _deliveryReadme({ project, release, pkg, slug, users, remote }) {
+    return [
+      `# ${project.projectName || pkg.fiorix?.serviceName} — delivery notes`,
+      '',
+      `Generated by FioriX. Generation \`${release.generationId}\` from approved specification \`${release.specification?.specId}\` v${release.specification?.version}.`,
+      `Source fingerprint: \`${release.sourceFingerprint}\` (recomputed by the running server at \`GET /fiorix/status\` → \`generation\`).`,
+      '',
+      '## Run it',
+      '',
+      '```bash',
+      'npm ci            # Node.js 20+; installs backend + SAPUI5 tooling from package-lock.json',
+      'npm run build     # CDS → gen/ (CSN, EDMX), handler check, SAPUI5 self-contained build',
+      'npm test          # generated backend tests (own temporary database)',
+      'npm run test:ui   # generated browser test (needs Chrome/Chromium; CHROME_PATH)',
+      'npm start         # http://localhost:4004/  (mock mode; demo database created and seeded on first start)',
+      '```',
+      '',
+      `The SAPUI5 application is \`app/${slug}\` and is served by the CAP server at \`/app/${slug}/\`; \`/\` redirects there.`,
+      `The OData V4 service is \`${pkg.fiorix?.servicePath}\`.`,
+      '',
+      '## Modes',
+      '',
+      '- `mock` (default): local SQLite file `db/fiorix-demo.sqlite`, seeded from `db/data`; data persists across restarts; `npm run reset-demo-data` re-seeds.',
+      '- `connected` (`npm run start:connected`): additionally uses the SAP services configured for the `connected` profile. Failures are reported (`/fiorix/status` → `connection.state`), never replaced by mock data.',
+      '',
+      '## Development users (mock mode only)',
+      '',
+      '| User | Roles |',
+      '|---|---|',
+      ...users.map(([u, v]) => `| ${u} | ${(v.roles || []).join(', ') || '(read only)'} |`),
+      '',
+      'Passwords for these mocked users are in `package.json` (`cds.requires.auth.[development]`). They exist only in the development profile; production uses XSUAA (`xs-security.json`).',
+      '',
+      '## SAP connectivity',
+      '',
+      remote.length ? `Remote services: ${remote.join(', ')}. Destination templates: \`deploy/destinations.example.json\`; see \`deploy/README.md\`.` : 'This application calls no SAP services; its own database is the system of record. `deploy/README.md` explains how to add connectivity.',
+      '',
+      '## Not verified by FioriX',
+      '',
+      '- Cloud Foundry / HANA deployment (templates only).',
+      '- Live SAP connectivity.',
+      ''
+    ].join('\n');
+  }
+
+  _deployReadme({ pkg, remote }) {
+    return [
+      '# Deployment templates (not verified by FioriX)',
+      '',
+      '- `mta.yaml.template` — starting point for an MTA with the CAP service, an HDI container and XSUAA. Rename to `mta.yaml`, review, then `mbt build` and `cf deploy`.',
+      '- `../xs-security.json` — XSUAA scopes and role templates for the application roles.',
+      '- `destinations.example.json` — BTP destination entries for the SAP services used in `connected` mode (placeholders only).',
+      '',
+      'Production database: add `@cap-js/hana` and bind an HDI container; the CDS model is HANA-compatible.',
+      `Service: ${pkg.fiorix?.serviceName} at ${pkg.fiorix?.servicePath}.`,
+      remote.length ? `Remote services requiring destinations: ${remote.join(', ')}.` : 'No remote SAP services are used.',
+      '',
+      'SAP Cloud Connector: on-premise systems are reached through destinations with `ProxyType: OnPremise` and a Connectivity service binding.',
+      ''
+    ].join('\n');
+  }
+
+  _mtaTemplate({ pkg, slug }) {
+    const id = String(pkg.name || `fiorix-${slug}`).replace(/[^a-z0-9-]/g, '-');
+    return `# TEMPLATE — review before use. Not deployed or verified by FioriX.
+_schema-version: "3.1"
+ID: ${id}
+version: 1.0.0
+parameters:
+  enable-parallel-deployments: true
+build-parameters:
+  before-all:
+    - builder: custom
+      commands:
+        - npm ci
+        - npm run build
+modules:
+  - name: ${id}-srv
+    type: nodejs
+    path: .
+    parameters:
+      buildpack: nodejs_buildpack
+    build-parameters:
+      ignore: ["node_modules/", "db/*.sqlite*"]
+    provides:
+      - name: srv-api
+        properties:
+          srv-url: \${default-url}
+    requires:
+      - name: ${id}-db
+      - name: ${id}-auth
+resources:
+  - name: ${id}-db
+    type: com.sap.xs.hdi-container
+    parameters:
+      service: hana
+      service-plan: hdi-shared
+  - name: ${id}-auth
+    type: org.cloudfoundry.managed-service
+    parameters:
+      service: xsuaa
+      service-plan: application
+      path: ./xs-security.json
+`;
   }
 
   /**

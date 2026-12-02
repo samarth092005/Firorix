@@ -1,0 +1,35 @@
+/**
+ * FioriX generated backend build (npm run build:backend).
+ *
+ * 1. Compiles the CDS model (db + srv) with the project's @sap/cds compiler.
+ * 2. Writes the deployable model to gen/: gen/srv/csn.json and one OData V4
+ *    EDMX document per service (the service metadata the UI binds to).
+ * 3. Loads the service implementation and business-rule modules so syntax or
+ *    missing-module errors fail the build instead of the first request.
+ * Exits non-zero on any error. Needs no SAP system and no network.
+ */
+'use strict';
+
+const fs = require('node:fs');
+const path = require('node:path');
+
+process.chdir(path.join(__dirname, '..'));
+const cds = require('@sap/cds');
+
+(async () => {
+  const csn = await cds.load(['db', 'srv']);
+  const linked = cds.linked(cds.compile.for.nodejs(csn));
+  fs.mkdirSync('gen/srv', { recursive: true });
+  fs.writeFileSync('gen/srv/csn.json', JSON.stringify(cds.compile.for.nodejs(csn), null, 2));
+  const services = Object.values(linked.definitions).filter((d) => d.kind === 'service');
+  for (const s of services) {
+    const edmx = cds.compile.to.edmx(csn, { service: s.name, odataVersion: 'v4' });
+    fs.writeFileSync(path.join('gen/srv', `${s.name}.edmx`), edmx);
+  }
+  for (const m of ['./srv/service.js', './srv/lib/businessRules.js']) require(path.resolve(m));
+  const entities = Object.values(linked.definitions).filter((d) => d.kind === 'entity' && !d.name.startsWith('cds.'));
+  console.log(`[FioriX] backend build OK: ${services.length} service(s) (${services.map((s) => s.name).join(', ')}), ${entities.length} entities → gen/srv`);
+})().catch((err) => {
+  console.error('[FioriX] backend build FAILED:', err.message || err);
+  process.exit(1);
+});

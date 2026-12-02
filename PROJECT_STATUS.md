@@ -7,8 +7,8 @@
 | Repository | `samarth092005/Firorix` |
 | Integration branch | `test-04` (created from `test-03` @ `7e3600d` on 2026-12-01) |
 | Protected | `test-03` (`7e3600d`), `test-02`, `main` — not modified |
-| Current sprint | Milestone 11–14 — Fiori Application Engineering & Delivery (in progress) |
-| Last completed | Milestone 6–10 — Application Intelligence & Backend Engineering Pipeline (PASS) |
+| Current sprint | — (Milestone 11–14 complete; Sprint 15 not started, awaiting direction) |
+| Last completed | Milestone 11–14 — Fiori Application Engineering & Delivery (PASS, LOCAL / MOCK) |
 
 Companion records: `MASTER_PRODUCT_ROADMAP.md`, `IMPLEMENTATION_INVENTORY.md`,
 `ARCHITECTURE.md`, `TESTING_BASELINE.md`.
@@ -67,14 +67,17 @@ Configuration introduced: `FIORIX_EXTERNAL_AI_ENABLED` (default off),
 (none|tesseract), `FIORIX_ALLOW_MOCK_PROVIDERS` (tests only). Generated apps:
 `FIORIX_APP_MODE` (mock|connected).
 
-## Milestone 11–14 — Fiori Application Engineering & Delivery: **IN PROGRESS**
+## Milestone 11–14 — Fiori Application Engineering & Delivery: **PASS**
+
+Report: `docs/reports/MILESTONE_11_14_FIORI_APPLICATION_ENGINEERING_REPORT.md`; screenshots
+`docs/reports/milestone-11-14/`.
 
 | Gate | Scope | Status | Checkpoint |
 |---|---|---|---|
 | 11 | SAPUI5 app generated from approved spec + design; FioriX review screens | PASS (LOCAL) | see git log `feat(sprint-11)` |
 | 12 | Real runtime preview of the generated app; isolation; parity | PASS (LOCAL) | see git log `feat(sprint-12)` |
 | 13 | Generated-application testing (browser E2E) | PASS (LOCAL) | see git log `test(sprint-13)` |
-| 14 | Regeneration, CAP-native ZIP export, clean-folder execution | open | — |
+| 14 | Regeneration, CAP-native ZIP export, clean-folder execution | PASS (LOCAL) | see git log `feat(sprint-14)` |
 
 Gate 11 evidence: `backend/test/sprint11Ui5Generation.test.js` 12/12; frontend
 230/230 (8 new); regression suites for CDS/CAP/Fiori/spec/design/evidence 74/75
@@ -105,6 +108,20 @@ specification approval by a second user on behalf of the customer, design,
 build, preview panel). Full lanes after Gate 13: SQLite 899/916 and PostgreSQL
 83/91 — identical failure sets to the baseline; frontend 230/230.
 
+Gate 14 evidence: `backend/test/sprint14ExportCleanRoom.test.js` 14/14 —
+regeneration from spec v2 with a preserved customer edit and change set,
+preview follows the new generation, inconsistent generations refused, planted
+secret blocks the export, and the 18-step clean-room run: ZIP extracted to an
+empty folder, `npm ci`, CDS/CAP build, UI5 build, generated tests 23/23 + 2/2,
+seeded start, browser CRUD + submit/approve, restart persistence, fingerprint
+identical to the preview. Final lanes: generated-app 53/53, SQLite 899/916,
+PostgreSQL 83/91 (baseline sets), frontend 230/230, syntax 311/311.
+
+Found and fixed: artifact lineage (`upstreamHashes`) was not updated on
+regeneration, so CAP generation after a spec change failed with
+`STALE_CDS_ARTIFACT`; legacy preview/export routes ignored the server's
+project store.
+
 Design decision recorded in the generated design (`UI-TECHNOLOGY`): the list
 report / object page floorplans are realised as freestyle SAPUI5 (OpenUI5) —
 Fiori elements V4 editing on CAP needs draft-enabled entities and `sap.fe` ships
@@ -134,7 +151,7 @@ only with licensed SAPUI5.
 | Cloud Foundry deployment: no CF CLI or credentials in the agent workspace | User |
 | Staging manifest uses SQLite in the container — data is lost when the container is replaced; no database service bound | User decision: bind PostgreSQL/HANA for staging |
 | Live SAP (S21) authorisation | Customer Basis |
-| External AI processing of customer evidence (Gemini) | User/customer consent policy before Sprint 6 |
+| External AI processing of customer evidence (Gemini): off by default, consent-gated (Milestone 6–10) | Customer consent policy before enabling |
 | Complete Fiori Apps Library source | Product decision |
 
 ## Deployment notes (for Sprint D)
@@ -155,9 +172,7 @@ were likely modified by earlier local test runs and will conflict.
 
 ## Exact next action
 
-Milestone 11–12: generate the SAPUI5/Fiori elements app from
-`project.applicationDesign` into the spec-driven CAP project (`app/`), add the
-required annotations, then replace `generation/preview/fioriHorizonTemplate.js`
-with a preview that runs the generated project via `capProcessRunner` and
-serves its `app/`. Prove preview/export parity via `/fiorix/status` sourceHash.
-Also open: FioriX UI for findings review, spec approval and design review.
+Await the next directive (Sprint 15 — security and hardening — is planned in
+the Milestone 11–14 report §16 but not started). Open items: CF deployment
+(blocked on CF access and a staging database service), live SAP verification
+(S21 authorisation), local machine synchronisation (user action).

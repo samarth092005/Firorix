@@ -28,7 +28,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { getRuntimeDataDir } from '../../infrastructure/config/dataPaths.js';
-import { ApplicationReleaseService } from './applicationReleaseService.js';
+import { ApplicationReleaseService, assertConsistentGeneration } from './applicationReleaseService.js';
 import { buildUi, ensureDependencies } from './dependencyToolchain.js';
 
 export const RUNTIME_STATUSES = Object.freeze({
@@ -152,6 +152,7 @@ export class AppRuntimeManager {
     if (!project.applicationSpec || !project.domainModelSpec?.applicationSemantics) {
       throw err('RUNTIME_NOT_SUPPORTED', 'Only applications generated from an approved application specification can be run. Generate the application first.');
     }
+    assertConsistentGeneration(project);
     const { release, artifacts } = await this.releases.resolveRelease(projectId, user, { reason: 'PREVIEW' });
     if (!release.ui) throw err('UI_NOT_GENERATED', 'The SAPUI5 application has not been generated for this project yet.');
     const key = this._key(project.tenantId, project.projectId);

@@ -30,6 +30,7 @@ export function isExcludedFromSource(filePath) {
     || p === GENERATION_MANIFEST
     || p.split('/').includes('node_modules')
     || /(^|\/)dist\//.test(p)
+    || /^gen\//.test(p)
     || /\.sqlite(-\w+)?$/.test(p)
     || /(^|\/)\.env$/.test(p)
     || /\.log$/.test(p)
@@ -85,6 +86,24 @@ function sourceRefs(project, artifacts) {
     design: design || (project.applicationDesign?.current ? { version: project.applicationDesign.current.version, contentHash: project.applicationDesign.current.contentHash } : null),
     ui: ui ? { appSlug: ui.filePath.split('/')[1], ...(ui5 || {}) } : null
   };
+}
+
+/**
+ * The CAP backend and the SAPUI5 app of a release must come from the same
+ * approved specification; otherwise preview/export would mix generations.
+ */
+export function assertConsistentGeneration(project) {
+  const pkg = Object.values(project.artifactRegistry?.artifacts || {}).find((a) => a.filePath === 'package.json' && a.status !== 'RETIRED');
+  let capSpec = null;
+  try { capSpec = pkg ? JSON.parse(pkg.content).fiorix?.sourceSpec || null : null; } catch { capSpec = null; }
+  const uiSpec = project.fioriConfig?.sourceSpec || null;
+  if (capSpec && uiSpec && capSpec.contentHash !== uiSpec.contentHash) {
+    const e = new Error(`The CAP backend was generated from specification v${capSpec.version} but the SAPUI5 app from v${uiSpec.version}. Regenerate the application so both come from the same approved specification.`);
+    e.code = 'INCONSISTENT_GENERATION';
+    e.details = { capSpecification: capSpec, uiSpecification: uiSpec };
+    throw e;
+  }
+  return { capSpec, uiSpec };
 }
 
 export class ApplicationReleaseService {

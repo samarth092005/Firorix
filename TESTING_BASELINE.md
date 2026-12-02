@@ -8,13 +8,14 @@ reproduced in a Linux workspace with Node 22.23 and PostgreSQL 16.
 
 | Lane | Command | Needs | Notes |
 |---|---|---|---|
-| Backend syntax | `npm run check:backend` | — | 279 files |
+| Backend syntax | `npm run check:backend` | — | 311 files |
 | Frontend typecheck | `npm run typecheck` | — | `tsc --noEmit` |
 | Frontend unit | `npm run test:frontend` | — | vitest |
 | Frontend build | `npm run build` | — | vite |
 | Backend SQLite (default) | `npm run test:backend` | — | Every file not assigned to another lane |
 | Backend PostgreSQL | `DATABASE_URL=postgres://… npm run test:backend:postgres` | Disposable PostgreSQL database | Files listed in `backend/test/lanes.json` |
 | Backend all | `npm run test:backend:all` | Optional `DATABASE_URL` | PostgreSQL lane reported **SKIPPED** (never passed) without it |
+| Generated application | `node backend/scripts/run-tests.mjs --lane=generated-app` | Google Chrome/Chromium (`CHROME_PATH`), npm registry access on first run | Runs the GENERATED app: `npm ci` from its lockfile, UI5 build, CAP process, headless Chrome E2E, clean-folder ZIP execution. SKIPPED (not passed) without Chrome. `FIORIX_SCREENSHOT_DIR=<dir>` keeps screenshots. |
 | Live SAP | `SAP_LIVE_TESTS=1 node backend/scripts/run-tests.mjs --lane=live-sap` | Authorised SAP destination | Empty today; nothing is live-verified |
 
 Single files or name filters: `node backend/scripts/run-tests.mjs <name-fragment> …`.
@@ -42,6 +43,11 @@ Tests can no longer modify tracked files under `backend/data/`.
 | Milestone 6–10, frontend | `vitest run` | 222 / 222 |
 | Milestone 6–10, generated app | `npm test` inside the generated project | 23 / 23 |
 | Milestone 6–10, end-to-end demo | `node backend/scripts/demo-pipeline.mjs` | 14 / 14 steps |
+| Milestone 11–14, SQLite lane | `npm run test:backend` | 916 tests, **899 pass, 17 fail** (same 9 files as before; +12 new `sprint11Ui5Generation`) |
+| Milestone 11–14, PostgreSQL lane | `npm run test:backend:postgres` | 91 tests, **83 pass, 8 fail** (same 4 files) |
+| Milestone 11–14, frontend | `vitest run` | 230 / 230 (+8 `applicationLifecycle`) |
+| Milestone 11–14, generated-app lane | `--lane=generated-app` | 53 tests, **53 pass, 0 fail, 0 skipped** (3 files) |
+| Milestone 11–14, generated project | `npm test` / `npm run test:ui` inside the exported project | 23 / 23 backend, 2 / 2 browser UI |
 
 **130 vs 17.** The 130 figure cannot be reproduced from a recorded command.
 Several combinations of the discovery and governance suites add up to exactly
@@ -60,6 +66,12 @@ unverified. The authoritative numbers are the lane results above.
 | Root `package-lock.json` out of sync | `npm ci` failed | Lockfile resynced |
 | Admin self-approval exemption | GOV-003 failures; separation-of-duties defect | Exemption removed |
 | Demo passwords named in a doc report | SEC-SCAN failure | Redacted |
+
+Generated-app lane coverage: `sprint12AppRuntimePreview` (runtime, proxy,
+parity, isolation, failures, connection states), `sprint13GeneratedAppE2E`
+(18-step business scenario in the browser, generated suites, FioriX review
+workflow), `sprint14ExportCleanRoom` (regeneration, secret scan, 18-step
+clean-room ZIP execution).
 
 ## Remaining failures — SQLite lane (21 reported by node, 20 leaf tests, 10 files)
 

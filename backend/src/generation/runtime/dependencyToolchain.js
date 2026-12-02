@@ -66,7 +66,18 @@ async function once(key, fn) {
  */
 export async function resolveLockfile(packageFiles) {
   const files = [...packageFiles].sort((a, b) => a.path.localeCompare(b.path));
-  const cacheKey = sha256(files.map((f) => `${f.path}\n${f.content}`).join('\n'));
+  // Only fields that influence dependency resolution form the cache key (metadata such as the
+  // source specification hash does not), so projects with the same dependency set share a lockfile.
+  const RESOLUTION_FIELDS = ['name', 'version', 'dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies', 'workspaces', 'overrides', 'engines'];
+  const relevant = (content) => {
+    try {
+      const j = JSON.parse(content);
+      return JSON.stringify(Object.fromEntries(RESOLUTION_FIELDS.filter((k) => j[k] !== undefined).map((k) => [k, j[k]])));
+    } catch {
+      return content;
+    }
+  };
+  const cacheKey = sha256(files.map((f) => `${f.path}\n${relevant(f.content)}`).join('\n'));
   const cacheFile = path.join(runtimeCacheDir(), 'lockfiles', `${cacheKey}.json`);
   if (fs.existsSync(cacheFile)) return { status: 'RESOLVED', content: fs.readFileSync(cacheFile, 'utf8'), cacheKey, fromCache: true };
   return once(`lock:${cacheKey}`, async () => {

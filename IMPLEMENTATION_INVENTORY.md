@@ -50,13 +50,19 @@ Last full review: 2026-12-01, branch `test-04` (updated after Milestone 6–10).
 | CDS generation (validated by `@sap/cds` compiler) | TEST_VERIFIED (local) | `generation/cap/capCdsGenerator.js`, `capCdsValidator.js` | `sprint3BCapCdsGeneration` |
 | CAP Node.js backend generation, spec-driven (real DB, rules, actions, auth, modes) | TEST_VERIFIED (local, separate process, SQLite) | `generation/cap/specDrivenCapGenerator.js`, `templates/*`, `capProcessRunner.js` | `sprint9And10CapPipeline` 15/15; generated suite 23/23; demo 14/14. HANA not verified. |
 | CAP backend generation, legacy heuristic path | PARTIALLY_IMPLEMENTED | `generation/cap/*` | Writes went to an in-memory store (no DB); kept only for projects without an approved spec |
-| SAPUI5 / Fiori elements project generation | PARTIALLY_IMPLEMENTED | `generation/fiori/*` | `sprint5CapFioriGeneration` passes. Generated app is **not** what the preview shows. |
+| SAPUI5 application generation from approved spec + design (freestyle OpenUI5 1.136 LTS; list report / object page / child detail; actions, validation, roles) | TEST_VERIFIED (local, real UI5 build + headless Chrome) | `generation/fiori/designDrivenUi5Generator.js`, `designDrivenUi5Validator.js`, `capFioriContractExtractor.extractFromDesign` | `sprint11Ui5Generation` 12/12; browser E2E `sprint13GeneratedAppE2E` 23/23 |
+| SAPUI5 / Fiori elements generation, legacy heuristic path | PARTIALLY_IMPLEMENTED | `generation/fiori/capFioriAppGenerator.js` and others | `sprint5CapFioriGeneration` passes; used only for projects without an approved application specification |
 | Legacy RAP / ABAP generation | PARTIALLY_IMPLEMENTED | `generation/abap/*` | 3 failing generator tests; not the default target |
-| Preview | PARTIALLY_IMPLEMENTED — **not genuine** | `generation/preview/*` | Serves `fioriHorizonTemplate.js` (hand-built HTML) + mock OData. See `AUDIT/GENERATED_FIORI_APPLICATION_GAP_REPORT.md`. Must be replaced. |
+| Preview of generated applications (runs the generated CAP + SAPUI5 project) | TEST_VERIFIED (local) | `generation/runtime/appRuntimeManager.js`, `dependencyToolchain.js`, `routes/applicationRoutes.js` (proxy) | `sprint12AppRuntimePreview` 16/16: parity, restart persistence, project/tenant isolation, failures, capacity, connection states |
+| Legacy synthetic HTML preview | PARTIALLY_IMPLEMENTED (legacy only) | `generation/preview/*` (`fioriHorizonTemplate.js`) | Refuses spec-driven projects (`USE_APPLICATION_RUNTIME`); kept for legacy projects only |
 | Mock/demo data in the generated project | TEST_VERIFIED (local) | `specDrivenCapGenerator.js` (db/data) | Customer sample rows validated against rules + labelled generated rows; persisted in SQLite |
-| Preview mock data (legacy HTML preview) | PARTIALLY_IMPLEMENTED | `preview/mockOData*` | To be retired with the genuine preview |
-| ZIP export | IMPLEMENTED_UNVERIFIED | `generation/export/exportManager.js`, `zipArchiver.js` | `gen08ReviewAndExport` 4/5. Independent extract-and-run not verified. |
-| Regeneration / version compare | PARTIALLY_IMPLEMENTED | `generationProjectRoutes.js` (`/versions/compare`) | — |
+| Preview mock data (legacy HTML preview) | PARTIALLY_IMPLEMENTED (legacy only) | `preview/mockOData*` | Not used for spec-driven applications |
+| ZIP export of generated applications (CAP-native, same release as preview, secret scan) | TEST_VERIFIED (local clean-room) | `generation/export/exportManager.js` (`_packageGeneratedApplication`) | `sprint14ExportCleanRoom` 14/14: extract → npm ci → build → tests → seed → browser CRUD → restart → fingerprint = preview |
+| ZIP export, legacy ABAP/RAP layout | IMPLEMENTED_UNVERIFIED | `generation/export/exportManager.js` | `gen08ReviewAndExport` 4/5 |
+| Generation releases: inventory, source fingerprint, change sets, customer edits preserved and reported, before/after compare | TEST_VERIFIED (local; JSON + PostgreSQL persistence field) | `generation/runtime/applicationReleaseService.js`, `artifacts/artifactRegistry.js` | `sprint11` (manual edit preserved), `sprint14` (spec v1 → v2 regeneration) |
+| SAP connection state of generated apps (NOT_CONFIGURED / DISCONNECTED / CONNECTION_FAILED / CONNECTED / AUTHORIZATION_BLOCKED / PARTIALLY_AVAILABLE / VERIFIED) | TEST_VERIFIED (against local SAP OData mocks) | `cap/templates/server.js.txt` | `sprint12` connection-state tests; **no live SAP** |
+| FioriX review screens: findings, specification approval, design, build, runtime preview, export | TEST_VERIFIED (vitest + real browser) | `frontend/src/features/generation/components/ApplicationLifecyclePanels.tsx` | `applicationLifecycle.test.tsx` 8/8; `sprint13` FioriX workflow 4/4 |
+| Regeneration / version compare (legacy project snapshots) | PARTIALLY_IMPLEMENTED | `generationProjectRoutes.js` (`/versions/compare`) | — |
 
 ## Platform
 
@@ -67,7 +73,7 @@ Last full review: 2026-12-01, branch `test-04` (updated after Milestone 6–10).
 | SAP connectivity (BTP destination, Cloud Connector, preflight) | IMPLEMENTED_UNVERIFIED | `infrastructure/connectivity/*`, `adapters/btpDestinationAdapter.js` | 6 failing connectivity tests; no live run |
 | Test isolation and lanes | TEST_VERIFIED | `backend/scripts/run-tests.mjs`, `infrastructure/config/dataPaths.js` | Tracked data unchanged after full runs |
 | Cloud Foundry deployment | IMPLEMENTED_UNVERIFIED | `manifest.yml`, `manifest.fiorify-staging.yml`, `xs-security.json` | No CF CLI or credentials in this workspace |
-| Frontend (React + Vite) | TEST_VERIFIED | `frontend/src` | vitest 218/218, typecheck, build |
+| Frontend (React + Vite) | TEST_VERIFIED | `frontend/src` | vitest 230/230, typecheck, build |
 
 ## Known data and code inconsistencies
 
