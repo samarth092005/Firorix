@@ -27,6 +27,12 @@ import { PERMISSIONS } from '../../services/authService.js';
 import http from 'node:http';
 import { readJsonBody } from '../../api/index.js';
 import { setSessionCookie } from '../../infrastructure/security/sessionCookie.js';
+import {
+  MAX_REQUEST_BODY_BYTES,
+  createPreviewRateLimiter,
+  sanitizeWebappPath,
+  verifyPreviewCsrf
+} from '../preview/previewSecurity.js';
 import { getDefaultAppRuntimeManager } from '../runtime/appRuntimeManager.js';
 import { ApplicationReleaseService } from '../runtime/applicationReleaseService.js';
 import { ApplicationSpecService } from '../specification/applicationSpecService.js';
@@ -64,8 +70,34 @@ const FRAME_HEADERS = {
   'content-security-policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'self'"
 };
 
+const checkPreviewRateLimit = createPreviewRateLimiter();
+
 /** Same-origin proxy to the project's running generated application. */
 async function proxyToRuntime(req, res, projectId, subPath, search, user, runtimes) {
+  try {
+    verifyPreviewCsrf(req);
+    sanitizeWebappPath(decodeURIComponent(subPath || '/'));
+  } catch (e) {
+    res.writeHead(e.statusCode || 403, { 'Content-Type': 'application/json', ...FRAME_HEADERS, 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify({ success: false, statusCode: e.code || 'FORBIDDEN', errorMessage: e.message }));
+    return;
+  }
+
+  const rate = checkPreviewRateLimit(`${user?.tenantId || 'DEFAULT'}::${projectId}::${user?.id || 'anon'}`);
+  if (!rate.allowed) {
+    res.writeHead(429, { 'Content-Type': 'application/json', 'Retry-After': String(rate.retryAfterSeconds), ...FRAME_HEADERS });
+    res.end(JSON.stringify({ success: false, statusCode: 'TOO_MANY_REQUESTS', errorMessage: 'Preview runtime rate limit exceeded.', retryAfterSeconds: rate.retryAfterSeconds }));
+    return;
+  }
+
+  const declaredLen = Number(req.headers['content-length']);
+  if (Number.isFinite(declaredLen) && declaredLen > MAX_REQUEST_BODY_BYTES) {
+    req.resume();
+    res.writeHead(413, { 'Content-Type': 'application/json', ...FRAME_HEADERS, 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify({ success: false, statusCode: 'PAYLOAD_TOO_LARGE', errorMessage: `Preview request body exceeds ${MAX_REQUEST_BODY_BYTES} bytes.` }));
+    return;
+  }
+
   let target;
   try {
     target = await runtimes.resolveForProxy(projectId, user);
@@ -92,7 +124,24 @@ async function proxyToRuntime(req, res, projectId, subPath, search, user, runtim
       res.end(`Application runtime communication error: ${e.message}`);
     } else res.destroy();
   });
-  req.pipe(proxyReq);
+  let streamedBytes = 0;
+  req.on('data', (chunk) => {
+    streamedBytes += chunk.length;
+    if (streamedBytes > MAX_REQUEST_BODY_BYTES) {
+      proxyReq.destroy(new Error('Preview request body exceeded size limit.'));
+      if (!res.headersSent) {
+        res.writeHead(413, { 'Content-Type': 'application/json', ...FRAME_HEADERS, 'Cache-Control': 'no-store' });
+        res.end(JSON.stringify({ success: false, statusCode: 'PAYLOAD_TOO_LARGE', errorMessage: `Preview request body exceeds ${MAX_REQUEST_BODY_BYTES} bytes.` }));
+      }
+      req.destroy();
+    } else {
+      proxyReq.write(chunk);
+    }
+  });
+  req.on('end', () => {
+    if (!proxyReq.destroyed) proxyReq.end();
+  });
+  req.on('error', () => proxyReq.destroy());
 }
 
 function send(res, code, body) {
@@ -174,6 +223,7 @@ export async function handleApplicationRoutes(req, res, url, context = {}) {
         return true;
       }
       if (req.method === 'GET' && sub === '') return send(res, 200, await runtimes.status(projectId, user)), true;
+      if (req.method === 'POST') verifyPreviewCsrf(req);
       if (req.method === 'POST' && sub === 'start') {
         const body = await readJsonBody(req).catch(() => ({}));
         const result = await runtimes.start(projectId, user, { mode: body.mode, wait: body.wait === true });

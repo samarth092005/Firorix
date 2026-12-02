@@ -76,7 +76,7 @@ function zipGuard(buffer) {
 function extractDocx(buffer) {
   const guard = zipGuard(buffer);
   if (guard) return guard;
-  const entries = readZipArchive(buffer);
+  const entries = readZipArchive(buffer, { maxUncompressedSize: EXTRACTION_LIMITS.maxUncompressedZipBytes });
   const doc = entries.find((e) => e.path === 'word/document.xml');
   if (!doc) return { status: 'FAILED', reason: 'MISSING_DOCUMENT_XML', blocks: [] };
   const xml = doc.content.toString('utf8');

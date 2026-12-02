@@ -37,7 +37,8 @@ function npmCommand() {
 /** Runs a command; resolves { code, out } (never rejects on non-zero exit). */
 export function run(cmd, args, { cwd, env = {}, timeoutMs = 600000, onLine } = {}) {
   return new Promise((resolve) => {
-    const child = spawn(cmd, args, { cwd, env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
+    const useShell = process.platform === 'win32' && /\.(?:cmd|bat)$/i.test(String(cmd));
+    const child = spawn(cmd, args, { cwd, env: { ...process.env, ...env }, shell: useShell, stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '';
     const add = (d) => {
       const s = String(d);
@@ -200,4 +201,116 @@ export async function buildUi(dir, appSlug, { onLine } = {}) {
     linkDist();
     return { status: 'BUILT', buildKey: key, fromCache: false, durationMs: Date.now() - t0 };
   });
+}
+
+const ALLOWED_DEPENDENCY_PREFIXES = ['@sap/', '@sap-cloud-sdk/', '@cap-js/', '@openui5/', '@ui5/'];
+const ALLOWED_EXACT_DEPENDENCIES = new Set(['express', 'sqlite3', 'better-sqlite3', 'passport', 'xsenv']);
+const UNSAFE_RESOLVED_URL_RE = /^(?:http:|git\+|file:|ssh:|git:)/i;
+
+/**
+ * Validates that generated package.json files only declare allow-listed
+ * runtime/build dependencies and pinned/semver versions (no git/file/http URLs).
+ */
+export function validateGeneratedDependencies(packageFiles = []) {
+  const findings = [];
+  for (const f of packageFiles) {
+    let pkg;
+    try {
+      pkg = typeof f.content === 'string' ? JSON.parse(f.content) : JSON.parse(Buffer.from(f.content).toString('utf8'));
+    } catch {
+      findings.push({ path: f.path, code: 'INVALID_PACKAGE_JSON', message: 'Invalid JSON in package.json.' });
+      continue;
+    }
+    for (const section of ['dependencies', 'devDependencies', 'optionalDependencies']) {
+      const deps = pkg[section] || {};
+      for (const [name, version] of Object.entries(deps)) {
+        const allowed = ALLOWED_EXACT_DEPENDENCIES.has(name) || ALLOWED_DEPENDENCY_PREFIXES.some((p) => name.startsWith(p));
+        if (!allowed) {
+          findings.push({ path: f.path, package: name, code: 'UNAPPROVED_DEPENDENCY', message: `Dependency "${name}" is not in the generated-app allow-list.` });
+        }
+        if (UNSAFE_RESOLVED_URL_RE.test(String(version || '')) || String(version || '').trim() === '*') {
+          findings.push({ path: f.path, package: name, code: 'UNSAFE_VERSION_SPEC', message: `Dependency "${name}" uses unsafe version specifier "${version}".` });
+        }
+      }
+    }
+  }
+  return { valid: findings.length === 0, findings };
+}
+
+/**
+ * Verifies package-lock.json integrity: lockfileVersion >= 2, SHA integrity
+ * hashes present for registry packages, and no non-HTTPS resolved URLs.
+ */
+export function verifyLockfileIntegrity(lockfileContent) {
+  let lock;
+  try {
+    lock = typeof lockfileContent === 'string' ? JSON.parse(lockfileContent) : JSON.parse(Buffer.from(lockfileContent).toString('utf8'));
+  } catch {
+    return { valid: false, packageCount: 0, findings: [{ code: 'INVALID_LOCKFILE_JSON', message: 'package-lock.json is not valid JSON.' }] };
+  }
+  const findings = [];
+  if (!Number.isInteger(lock.lockfileVersion) || lock.lockfileVersion < 2) {
+    findings.push({ code: 'UNSUPPORTED_LOCKFILE_VERSION', message: `Expected lockfileVersion >= 2, got ${lock.lockfileVersion}.` });
+  }
+  const packages = lock.packages || {};
+  let packageCount = 0;
+  for (const [pkgPath, meta] of Object.entries(packages)) {
+    if (!pkgPath || pkgPath === '' || !pkgPath.includes('node_modules/')) continue;
+    if (meta.link) continue;
+    packageCount += 1;
+    if (meta.resolved && UNSAFE_RESOLVED_URL_RE.test(meta.resolved)) {
+      findings.push({ package: pkgPath, code: 'UNSAFE_RESOLVED_URL', message: `Package "${pkgPath}" resolved from non-HTTPS source: ${meta.resolved}` });
+    }
+    if (!meta.integrity || !/^sha(?:256|384|512)-[A-Za-z0-9+/=]+$/.test(meta.integrity)) {
+      findings.push({ package: pkgPath, code: 'MISSING_INTEGRITY_HASH', message: `Package "${pkgPath}" has no valid SRI integrity hash.` });
+    }
+  }
+  return { valid: findings.length === 0, packageCount, findings };
+}
+
+/**
+ * Generates a CycloneDX 1.5 SBOM JSON object from a resolved package-lock.json.
+ */
+export function generateSbom(lockfileContent, metadata = {}) {
+  const lock = typeof lockfileContent === 'string' ? JSON.parse(lockfileContent) : JSON.parse(Buffer.from(lockfileContent).toString('utf8'));
+  const packages = lock.packages || {};
+  const seen = new Set();
+  const components = [];
+  for (const [pkgPath, meta] of Object.entries(packages)) {
+    if (!pkgPath || !pkgPath.includes('node_modules/') || meta.link) continue;
+    const idx = pkgPath.lastIndexOf('node_modules/');
+    const name = pkgPath.slice(idx + 'node_modules/'.length);
+    const version = meta.version || '0.0.0';
+    const key = `${name}@${version}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const purl = `pkg:npm/${name.startsWith('@') ? name.replace('/', '%2F') : name}@${version}`;
+    const hashes = [];
+    if (meta.integrity && meta.integrity.includes('-')) {
+      const [alg, b64] = meta.integrity.split('-');
+      hashes.push({ alg: alg.toUpperCase().replace('SHA', 'SHA-'), content: Buffer.from(b64, 'base64').toString('hex') });
+    }
+    components.push({
+      type: 'library',
+      name,
+      version,
+      purl,
+      ...(meta.license ? { licenses: [{ license: { id: meta.license } }] } : {}),
+      ...(hashes.length ? { hashes } : {})
+    });
+  }
+  components.sort((a, b) => a.name.localeCompare(b.name) || a.version.localeCompare(b.version));
+  return {
+    bomFormat: 'CycloneDX',
+    specVersion: '1.5',
+    version: 1,
+    metadata: {
+      component: {
+        type: 'application',
+        name: metadata.name || lock.name || 'fiorix-generated-app',
+        version: metadata.version || lock.version || '1.0.0'
+      }
+    },
+    components
+  };
 }

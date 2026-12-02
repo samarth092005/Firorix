@@ -194,13 +194,26 @@ export function createZipArchive(entries = []) {
   return Buffer.concat([localHeadersBuf, cdBuf, eocd]);
 }
 
+export const ZIP_READ_LIMITS = Object.freeze({
+  maxEntries: 5000,
+  maxUncompressedSize: 100 * 1024 * 1024,
+  maxEntryUncompressedSize: 32 * 1024 * 1024,
+  maxCompressionRatio: 150
+});
+
 /**
- * Extracts and inspects entries from a PKZIP buffer.
+ * Extracts and inspects entries from a PKZIP buffer with ZIP-bomb protection.
  *
  * @param {Buffer} zipBuffer
+ * @param {Object} [limits]
  * @returns {Array<{ path: string, content: Buffer, size: number, uncompressedSize: number }>}
  */
-export function readZipArchive(zipBuffer) {
+export function readZipArchive(zipBuffer, limits = {}) {
+  const maxEntries = limits.maxEntries ?? ZIP_READ_LIMITS.maxEntries;
+  const maxUncompressedSize = limits.maxUncompressedSize ?? ZIP_READ_LIMITS.maxUncompressedSize;
+  const maxEntryUncompressedSize = limits.maxEntryUncompressedSize ?? ZIP_READ_LIMITS.maxEntryUncompressedSize;
+  const maxCompressionRatio = limits.maxCompressionRatio ?? ZIP_READ_LIMITS.maxCompressionRatio;
+
   if (!Buffer.isBuffer(zipBuffer) || zipBuffer.length < 22) {
     throw new Error('Invalid zip buffer.');
   }
@@ -223,12 +236,17 @@ export function readZipArchive(zipBuffer) {
   const cdSize = zipBuffer.readUInt32LE(eocdOffset + 12);
   const cdOffset = zipBuffer.readUInt32LE(eocdOffset + 16);
 
+  if (totalEntries > maxEntries) {
+    throw new Error(`Archive rejected: entry count ${totalEntries} exceeds limit ${maxEntries}.`);
+  }
+
   if (cdOffset + cdSize > eocdOffset) {
     throw new Error('Corrupt archive: Central directory overflows EOCD boundary.');
   }
 
   const entries = [];
   let curOffset = cdOffset;
+  let totalUncompressed = 0;
 
   for (let i = 0; i < totalEntries; i++) {
     if (curOffset + 46 > zipBuffer.length) {
@@ -273,14 +291,28 @@ export function readZipArchive(zipBuffer) {
     }
 
     const compressedData = zipBuffer.subarray(dataStart, dataEnd);
-    let decompressed;
+    if (uncompressedSize > maxEntryUncompressedSize) {
+      throw new Error(`Archive rejected: entry "${cleanPath}" exceeds max size (${uncompressedSize} > ${maxEntryUncompressedSize}).`);
+    }
+    if (totalUncompressed + uncompressedSize > maxUncompressedSize) {
+      throw new Error(`Archive rejected: total uncompressed size exceeds limit (${maxUncompressedSize} bytes).`);
+    }
 
+    let decompressed;
     if (compressionMethod === 0) {
       decompressed = compressedData;
     } else if (compressionMethod === 8) {
-      decompressed = zlib.inflateRawSync(compressedData);
+      decompressed = zlib.inflateRawSync(compressedData, { maxOutputLength: maxEntryUncompressedSize });
     } else {
       throw new Error(`Unsupported compression method: ${compressionMethod} for ${cleanPath}`);
+    }
+
+    if (compressedSize > 0 && decompressed.length > 1024 && (decompressed.length / compressedSize) > maxCompressionRatio) {
+      throw new Error(`Archive rejected: suspicious compression ratio for "${cleanPath}" (ZIP bomb protection).`);
+    }
+    totalUncompressed += decompressed.length;
+    if (totalUncompressed > maxUncompressedSize) {
+      throw new Error(`Archive rejected: actual uncompressed size exceeds limit (${maxUncompressedSize} bytes).`);
     }
 
     if (decompressed.length !== uncompressedSize) {

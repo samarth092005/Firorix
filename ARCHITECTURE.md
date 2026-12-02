@@ -94,8 +94,13 @@ CDS to `gen/` and builds the UI self-contained; `server.js` serves the built UI
 at `/app/<slug>/` and the OData V4 service, reports mode, database, SAP
 connection state and generation integrity at `/fiorix/status`.
 
-The legacy synthetic preview (`fioriHorizonTemplate.js` + mock OData) remains
-only for projects without an approved application specification.
+The legacy synthetic preview (`fioriHorizonTemplate.js` + mock OData) and legacy RAP/ABAP generator (`backend/src/generation/abap/*`) remain retained only for backward compatibility with legacy projects without an approved application specification; both are deprecated for spec-driven projects (`USE_APPLICATION_RUNTIME`).
+
+## Sprint 15 security & isolation boundary
+
+- **Preview runtime**: same-origin proxy enforces `verifyPreviewCsrf` on cookie-authenticated state-changing requests, 1 MB body limit, per-runtime rate limiting, path traversal checks, and secret redaction in runtime logs.
+- **Process isolation (local)**: each generated app runs as its own Node.js child process on `127.0.0.1:<free port>` with a tenant/project-scoped workspace, allow-listed environment, `NODE_OPTIONS=--max-old-space-size=512`, and `FIORIX_OUTBOUND_NETWORK=BLOCKED` in mock mode. This is process/workspace isolation, not OS container/cgroups sandboxing.
+- **Export & dependency governance**: exports include a CycloneDX 1.5 SBOM (`docs/SBOM.cdx.json`), dependency allow-list & lockfile SRI integrity report (`docs/SECURITY_REPORT.json`), expanded secret scanning, forbidden-file blocking (`.env`, `*.sqlite*`, `node_modules/`), and a SHA-256 `manifestDigest` verifiable via `verifyExportArchive`.
 
 ## Testing
 

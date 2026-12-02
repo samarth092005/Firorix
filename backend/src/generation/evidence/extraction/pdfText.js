@@ -14,12 +14,20 @@
 
 import zlib from 'node:zlib';
 
+export const PDF_PARSER_LIMITS = Object.freeze({
+  maxStreamOutputBytes: 16 * 1024 * 1024,
+  maxTotalStreamBytes: 64 * 1024 * 1024,
+  maxObjects: 20000,
+  maxPages: 500
+});
+
 function inflate(buf) {
+  const opts = { maxOutputLength: PDF_PARSER_LIMITS.maxStreamOutputBytes };
   try {
-    return zlib.inflateSync(buf);
+    return zlib.inflateSync(buf, opts);
   } catch {
     try {
-      return zlib.inflateRawSync(buf);
+      return zlib.inflateRawSync(buf, opts);
     } catch {
       return null;
     }
@@ -92,9 +100,11 @@ function parseDict(text) {
 function collectObjects(buffer) {
   const latin = buffer.toString('latin1');
   const objects = new Map();
+  let totalStreamBytes = 0;
   const re = /(\d+)\s+(\d+)\s+obj\b/g;
   let m;
   while ((m = re.exec(latin)) !== null) {
+    if (objects.size >= PDF_PARSER_LIMITS.maxObjects) break;
     const num = Number(m[1]);
     const start = m.index + m[0].length;
     const end = latin.indexOf('endobj', start);
@@ -114,7 +124,10 @@ function collectObjects(buffer) {
         const declared = Number(lenMatch[1]);
         if (dataStart + declared <= buffer.length) dataEnd = dataStart + declared;
       }
-      stream = applyFilters(buffer.subarray(dataStart, dataEnd), dict);
+      if (totalStreamBytes < PDF_PARSER_LIMITS.maxTotalStreamBytes) {
+        stream = applyFilters(buffer.subarray(dataStart, dataEnd), dict);
+        if (stream) totalStreamBytes += stream.length;
+      }
     }
     objects.set(num, { dict: parseDict(dict), stream });
     re.lastIndex = end;
@@ -155,7 +168,7 @@ function orderedPages(objects, latin) {
   const rootRef = (latin.match(/\/Root\s+(\d+)\s+\d+\s+R/) || [])[1];
   const pages = [];
   const visit = (num, depth = 0) => {
-    if (depth > 50) return;
+    if (depth > 50 || pages.length >= PDF_PARSER_LIMITS.maxPages) return;
     const obj = objects.get(num);
     if (!obj) return;
     if (/\/Type\s*\/Pages\b/.test(obj.dict)) {

@@ -28,6 +28,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { getRuntimeDataDir } from '../../infrastructure/config/dataPaths.js';
+import { redactSecretsFromLog } from '../preview/previewSecurity.js';
 import { ApplicationReleaseService, assertConsistentGeneration } from './applicationReleaseService.js';
 import { buildUi, ensureDependencies } from './dependencyToolchain.js';
 
@@ -69,7 +70,8 @@ export class AppRuntimeManager {
     workRoot = null,
     maxRuntimes = Number(process.env.FIORIX_RUNTIME_MAX || 6),
     idleMs = Number(process.env.FIORIX_RUNTIME_IDLE_MS || 20 * 60 * 1000),
-    startTimeoutMs = Number(process.env.FIORIX_RUNTIME_START_TIMEOUT_MS || 90000)
+    startTimeoutMs = Number(process.env.FIORIX_RUNTIME_START_TIMEOUT_MS || 90000),
+    maxOldSpaceMb = Number(process.env.FIORIX_RUNTIME_MAX_OLD_SPACE_MB || 512)
   } = {}) {
     this.projectStore = projectStore;
     this.releases = releaseService || new ApplicationReleaseService({ projectStore });
@@ -77,6 +79,7 @@ export class AppRuntimeManager {
     this.maxRuntimes = maxRuntimes;
     this.idleMs = idleMs;
     this.startTimeoutMs = startTimeoutMs;
+    this.maxOldSpaceMb = maxOldSpaceMb;
     this.runtimes = new Map();
     this.reaper = setInterval(() => this._reap(), 60000);
     this.reaper.unref();
@@ -101,7 +104,7 @@ export class AppRuntimeManager {
   }
 
   _log(rt, line) {
-    rt.log.push(`${new Date().toISOString()} ${line}`);
+    rt.log.push(`${new Date().toISOString()} ${redactSecretsFromLog(line)}`);
     if (rt.log.length > 400) rt.log.splice(0, rt.log.length - 400);
   }
 
@@ -131,6 +134,14 @@ export class AppRuntimeManager {
       appPath: rt.appPath,
       runningStatus: rt.runningStatus || null,
       parity: rt.parity || null,
+      isolationBoundary: {
+        level: 'PROCESS_WORKSPACE',
+        osContainerSandbox: false,
+        loopbackOnly: true,
+        workspaceScopedByTenantAndProject: true,
+        nodeMaxOldSpaceMb: this.maxOldSpaceMb,
+        outboundNetworkPolicy: rt.mode === 'mock' ? 'MOCK_ISOLATED' : 'CONNECTED_DESTINATION_ONLY'
+      },
       restarts: rt.restarts,
       logTail: rt.log.slice(-60)
     };
@@ -241,6 +252,8 @@ export class AppRuntimeManager {
           PORT: String(rt.port),
           HOST: '127.0.0.1',
           FIORIX_APP_MODE: rt.mode,
+          FIORIX_OUTBOUND_NETWORK: rt.mode === 'mock' ? 'BLOCKED' : 'DESTINATION_ONLY',
+          NODE_OPTIONS: `--max-old-space-size=${this.maxOldSpaceMb}`,
           NODE_ENV: 'development',
           CDS_ENV: rt.mode === 'connected' ? 'development,connected' : 'development'
         },

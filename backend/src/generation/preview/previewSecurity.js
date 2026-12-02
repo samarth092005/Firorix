@@ -10,6 +10,96 @@ export const SAFE_PORT_MAX = 4099;
 export const MAX_REQUEST_BODY_BYTES = 1024 * 1024; // 1MB
 export const MAX_QUERY_COMPLEXITY_DEPTH = 5;
 
+const STATE_CHANGING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+
+/**
+ * Validates same-origin / CSRF protection for cookie-authenticated state-changing
+ * preview requests. Requests using explicit Bearer tokens are immune to cookie CSRF.
+ */
+export function verifyPreviewCsrf(req) {
+  const method = String(req?.method || 'GET').toUpperCase();
+  if (!STATE_CHANGING_METHODS.has(method)) return true;
+  if (String(req?.headers?.authorization || '').startsWith('Bearer ')) return true;
+
+  const secFetchSite = String(req?.headers?.['sec-fetch-site'] || '').toLowerCase();
+  if (secFetchSite && secFetchSite !== 'same-origin' && secFetchSite !== 'none') {
+    const err = new Error(`Cross-site state-changing preview request blocked (Sec-Fetch-Site: ${secFetchSite}).`);
+    err.code = 'CSRF_VALIDATION_FAILED';
+    err.statusCode = 403;
+    throw err;
+  }
+
+  const host = String(req?.headers?.host || '').toLowerCase();
+  const origin = req?.headers?.origin;
+  if (origin) {
+    let originHost = '';
+    try {
+      originHost = new URL(String(origin)).host.toLowerCase();
+    } catch {
+      originHost = '';
+    }
+    if (!originHost || (host && originHost !== host)) {
+      const err = new Error(`Cross-origin state-changing preview request blocked (Origin: ${origin}).`);
+      err.code = 'CSRF_VALIDATION_FAILED';
+      err.statusCode = 403;
+      throw err;
+    }
+  }
+
+  const referer = req?.headers?.referer;
+  if (!origin && referer && host) {
+    let refererHost = '';
+    try {
+      refererHost = new URL(String(referer)).host.toLowerCase();
+    } catch {
+      refererHost = '';
+    }
+    if (!refererHost || refererHost !== host) {
+      const err = new Error('Cross-site Referer on state-changing preview request blocked.');
+      err.code = 'CSRF_VALIDATION_FAILED';
+      err.statusCode = 403;
+      throw err;
+    }
+  }
+
+  return true;
+}
+
+/**
+ * Redacts credentials, tokens, and secrets from runtime log lines.
+ */
+export function redactSecretsFromLog(line) {
+  return String(line ?? '')
+    .replace(/\b(Bearer\s+)[A-Za-z0-9._~+/=-]{12,}/gi, '$1[REDACTED]')
+    .replace(/\b(Basic\s+)[A-Za-z0-9+/=]{8,}/gi, '$1[REDACTED]')
+    .replace(/((?:password|passwd|clientsecret|client_secret|apikey|api_key|token|secret)\s*[:=]\s*["']?)[^\s"',;}]{4,}/gi, '$1[REDACTED]')
+    .replace(/(https?:\/\/[^:\s/@]+:)[^@\s/]+(@)/gi, '$1[REDACTED]$2');
+}
+
+/**
+ * Lightweight per-runtime sliding-window rate limiter for preview proxy requests.
+ */
+export function createPreviewRateLimiter({ windowMs = 60_000, maxRequests = Number(process.env.FIORIX_PREVIEW_RATE_LIMIT_MAX || 600) } = {}) {
+  const buckets = new Map();
+  return function checkPreviewRateLimit(key) {
+    const now = Date.now();
+    if (buckets.size > 2000) {
+      for (const [k, v] of buckets) if (now > v.resetAt) buckets.delete(k);
+    }
+    let entry = buckets.get(key);
+    if (!entry || now > entry.resetAt) {
+      entry = { count: 1, resetAt: now + windowMs };
+      buckets.set(key, entry);
+      return { allowed: true, remaining: maxRequests - 1 };
+    }
+    entry.count += 1;
+    if (entry.count > maxRequests) {
+      return { allowed: false, retryAfterSeconds: Math.max(1, Math.ceil((entry.resetAt - now) / 1000)) };
+    }
+    return { allowed: true, remaining: maxRequests - entry.count };
+  };
+}
+
 /**
  * Validates that the request identity has Fiorify Administrator privileges.
  *

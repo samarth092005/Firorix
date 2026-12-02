@@ -19,8 +19,9 @@ import { getRuntimeDataDir } from '../../infrastructure/config/dataPaths.js';
 import { defaultGenerationProjectStore } from '../projects/generationProjectStore.js';
 import { defaultStaticValidationEngine } from '../validation/staticValidationEngine.js';
 import { buildTraceabilityMatrix, renderTraceabilityMarkdown } from './traceabilityEngine.js';
-import { createZipArchive } from './zipArchiver.js';
+import { createZipArchive, readZipArchive } from './zipArchiver.js';
 import { ApplicationReleaseService, GENERATION_MANIFEST, assertConsistentGeneration } from '../runtime/applicationReleaseService.js';
+import { generateSbom, validateGeneratedDependencies, verifyLockfileIntegrity } from '../runtime/dependencyToolchain.js';
 
 /** High-risk secret patterns that must never leave FioriX in an export. */
 const SECRET_PATTERNS = [
@@ -28,10 +29,21 @@ const SECRET_PATTERNS = [
   ['AWS_ACCESS_KEY', /\bAKIA[0-9A-Z]{16}\b/],
   ['GITHUB_TOKEN', /\bgh[pousr]_[A-Za-z0-9]{30,}\b/],
   ['SLACK_TOKEN', /\bxox[baprs]-[A-Za-z0-9-]{10,}\b/],
+  ['GEMINI_API_KEY', /\bAIza[0-9A-Za-z_-]{35,45}\b/],
   ['JWT', /\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/],
+  ['BEARER_TOKEN', /\bBearer\s+[A-Za-z0-9._~+/=-]{20,}\b/],
   ['CLIENT_SECRET', /"(?:clientsecret|client_secret)"\s*:\s*"(?!<|\$\{)[^"]{8,}"/i],
-  ['BASIC_AUTH_URL', /https?:\/\/[^\s/:@"']+:[^\s/@"']+@/]
+  ['SAP_PASSWORD_LITERAL', /"(?:sap_password|sapPassword|db_password|dbPassword)"\s*:\s*"(?!<|\$\{)[^"]{4,}"/i],
+  ['BASIC_AUTH_URL', /https?:\/\/[^\s/:@"']+:[^\s/@"']+@/],
+  ['CONNECTION_STRING_CREDS', /(?:postgres|postgresql|mysql|mongodb|hana):\/\/[^:\s"']+:[^@\s"']+@/i],
+  ['VCAP_SERVICES_CREDS', /"credentials"\s*:\s*\{[^}]{0,400}"(?:password|clientsecret|apikey)"\s*:\s*"(?!<|\$\{)[^"]{4,}"/i]
 ];
+
+const FORBIDDEN_EXPORT_PATH_RE = /(?:^|\/)(?:\.env(?!\.example$)(?:\..*)?|node_modules|dist|\.cds-gen)(?:\/|$)|\.(?:sqlite(?:3)?(?:-wal|-shm|-journal)?|db|log)$/i;
+
+export function isForbiddenExportPath(filePath) {
+  return FORBIDDEN_EXPORT_PATH_RE.test(String(filePath || '').replace(/\\/g, '/'));
+}
 
 export function scanForSecrets(files) {
   const hits = [];
@@ -636,6 +648,12 @@ node start.js
    * are never part of a release. A secret scan blocks the export on findings.
    */
   async _packageGeneratedApplication(project, user, options = {}) {
+    if (options.includeEvidence === true && !options.evidenceExportApprovedBy) {
+      const err = new Error('Exporting customer evidence requires explicit approval (evidenceExportApprovedBy).');
+      err.code = 'EVIDENCE_EXPORT_APPROVAL_REQUIRED';
+      err.statusCode = 403;
+      throw err;
+    }
     const releases = new ApplicationReleaseService({ projectStore: this.projectStore });
     const { release, artifacts } = await releases.resolveRelease(project.projectId, user, { reason: 'EXPORT' });
     const byPath = new Map(artifacts.map((a) => [a.filePath, a]));
@@ -643,6 +661,12 @@ node start.js
     const root = `fiorix-${slug}`;
     const mtime = new Date(release.createdAt);
     const sourceFiles = release.inventory.map((f) => {
+      if (isForbiddenExportPath(f.path)) {
+        const err = new Error(`Export blocked: forbidden runtime/environment/database file "${f.path}" in release inventory.`);
+        err.code = 'FORBIDDEN_EXPORT_FILE';
+        err.statusCode = 400;
+        throw err;
+      }
       const art = byPath.get(f.path);
       const content = Buffer.from(art.content, 'utf8');
       if (this._sha256(content) !== f.sha256) {
@@ -655,6 +679,21 @@ node start.js
     });
     const generationManifest = releases.generationManifest(project, release);
     const pkg = JSON.parse(byPath.get('package.json').content);
+    const packageFiles = sourceFiles.filter((f) => f.path === 'package.json' || /^app\/[^/]+\/package\.json$/.test(f.path));
+    const depCheck = validateGeneratedDependencies(packageFiles);
+    const lockArtifact = byPath.get('package-lock.json');
+    const lockCheck = lockArtifact ? verifyLockfileIntegrity(lockArtifact.content) : { valid: false, packageCount: 0, findings: [{ code: 'LOCKFILE_MISSING', message: 'package-lock.json missing.' }] };
+    const sbom = lockArtifact ? generateSbom(lockArtifact.content, { name: pkg.name, version: pkg.version }) : null;
+    const securityReport = {
+      reportVersion: '1.0',
+      generatedAt: new Date().toISOString(),
+      projectId: project.projectId,
+      generationId: release.generationId,
+      dependencyAllowlist: depCheck,
+      lockfileIntegrity: lockCheck,
+      sbomComponentCount: sbom ? sbom.components.length : 0,
+      secretsScan: { status: 'PENDING', patternsChecked: SECRET_PATTERNS.map(([k]) => k) }
+    };
     const remote = pkg.fiorix?.remoteServices || [];
     const users = Object.entries(pkg.cds?.requires?.auth?.['[development]']?.users || {});
     const deliveryDocs = [
@@ -672,10 +711,11 @@ node start.js
           'sap-client': '<client>',
           usedBy: name
         })) : []
-      }, null, 2)}\n`]
+      }, null, 2)}\n`],
+      ...(sbom ? [['docs/SBOM.cdx.json', `${JSON.stringify(sbom, null, 2)}\n`]] : [])
     ].map(([p, text]) => ({ path: p, content: Buffer.from(text, 'utf8') }));
-    const all = [...sourceFiles, { path: GENERATION_MANIFEST, content: Buffer.from(`${JSON.stringify(generationManifest, null, 2)}\n`, 'utf8') }, ...deliveryDocs];
-    const secrets = scanForSecrets(all);
+    const preScan = [...sourceFiles, { path: GENERATION_MANIFEST, content: Buffer.from(`${JSON.stringify(generationManifest, null, 2)}\n`, 'utf8') }, ...deliveryDocs];
+    const secrets = scanForSecrets(preScan);
     if (secrets.length) {
       const err = new Error(`Export blocked: possible secrets found in ${secrets.map((h) => `${h.path} (${h.kind})`).join(', ')}.`);
       err.code = 'SECRETS_DETECTED';
@@ -683,6 +723,11 @@ node start.js
       err.findings = secrets;
       throw err;
     }
+    securityReport.secretsScan.status = 'PASSED';
+    const all = [
+      ...preScan,
+      { path: 'docs/SECURITY_REPORT.json', content: Buffer.from(`${JSON.stringify(securityReport, null, 2)}\n`, 'utf8') }
+    ];
     const exportId = `EXP-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
     const timestamp = new Date().toISOString();
     const manifestObj = {
@@ -707,6 +752,7 @@ node start.js
       },
       files: all.map((f) => ({ path: `${root}/${f.path}`, sha256: this._sha256(f.content), sizeBytes: f.content.length, origin: f.origin || 'DELIVERY_DOCUMENT' }))
     };
+    manifestObj.manifestDigest = this._sha256(JSON.stringify(manifestObj.files));
     const entries = [
       ...all.map((f) => ({ path: `${root}/${f.path}`, content: f.content, mtime })),
       { path: `${root}/fiorix-export-manifest.json`, content: Buffer.from(JSON.stringify(manifestObj, null, 2), 'utf8'), mtime }
@@ -857,6 +903,37 @@ resources:
 
     return fs.readFileSync(fullZipPath);
   }
+}
+
+/**
+ * Verifies an exported FioriX ZIP archive: checks ZIP bomb limits, path safety,
+ * manifest presence, manifest digest, and SHA-256 of every archived file.
+ */
+export function verifyExportArchive(zipBuffer) {
+  const entries = readZipArchive(zipBuffer);
+  const byPath = new Map(entries.map((e) => [e.path, e]));
+  const manifestEntry = entries.find((e) => /(?:^|\/)fiorix-export-manifest\.json$/.test(e.path));
+  if (!manifestEntry) {
+    return { valid: false, error: 'Missing fiorix-export-manifest.json in archive.' };
+  }
+  const manifest = JSON.parse(manifestEntry.content.toString('utf8'));
+  const computedDigest = crypto.createHash('sha256').update(JSON.stringify(manifest.files || [])).digest('hex');
+  if (manifest.manifestDigest && manifest.manifestDigest !== computedDigest) {
+    return { valid: false, error: 'Export manifest digest mismatch.' };
+  }
+  const mismatches = [];
+  for (const f of manifest.files || []) {
+    const entry = byPath.get(f.path);
+    if (!entry) {
+      mismatches.push({ path: f.path, reason: 'MISSING_FILE' });
+      continue;
+    }
+    const actualSha = crypto.createHash('sha256').update(entry.content).digest('hex');
+    if (actualSha !== f.sha256) {
+      mismatches.push({ path: f.path, reason: 'CHECKSUM_MISMATCH', expected: f.sha256, actual: actualSha });
+    }
+  }
+  return { valid: mismatches.length === 0, fileCount: (manifest.files || []).length, mismatches, manifest };
 }
 
 export const defaultExportManager = new ExportManager();
