@@ -354,7 +354,7 @@ export class PreviewManager {
 
     // Spec-driven applications (Sprints 6–14) are previewed by running the generated
     // application itself (application-runtime), never by this synthetic HTML/mock-OData preview.
-    if (project.applicationSpec && project.domainModelSpec?.applicationSemantics) {
+    if (/^[ZY]/i.test(String(project.sourceTransactionCode || '').trim()) && project.applicationSpec && project.domainModelSpec?.applicationSemantics) {
       const err = new Error('This application is generated from an approved application specification. Use the application runtime preview (POST …/application-runtime/start), which runs the generated CAP backend and SAPUI5 app.');
       err.code = 'USE_APPLICATION_RUNTIME';
       err.statusCode = 409;

@@ -160,7 +160,7 @@ export class FioriGeneratorEngine {
       throw err;
     }
 
-    if (project.applicationSpec && project.domainModelSpec?.applicationSemantics) {
+    if (/^[ZY]/i.test(String(project.sourceTransactionCode || "").trim()) && project.applicationSpec && project.domainModelSpec?.applicationSemantics) {
       return this._generateDesignDrivenUi(project, options, userContext);
     }
 

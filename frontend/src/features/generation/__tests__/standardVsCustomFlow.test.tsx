@@ -1,0 +1,31 @@
+import React from 'react';
+import { describe, expect, it } from 'vitest';
+import { renderToString } from 'react-dom/server';
+import { isCustomTransaction } from '../components/ApplicationLifecyclePanels';
+import { StudioNavigation } from '../components/StudioNavigation';
+import type { GenerationProject } from '../types';
+
+const project = (tcode: string, extra: Record<string, unknown> = {}) =>
+  ({ projectId: `GEN-${tcode}`, projectName: tcode, sourceTransactionCode: tcode, lifecycleStatus: 'DRAFT', ...extra } as unknown as GenerationProject);
+
+describe('standard transactions keep the original Studio flow; custom Z/Y use the new flow', () => {
+  it('classifies only Z*/Y* transactions as custom', () => {
+    expect(isCustomTransaction(project('ZFI_VENDINV'))).toBe(true);
+    expect(isCustomTransaction(project('yhr_leave'))).toBe(true);
+    expect(isCustomTransaction(project('OV04'))).toBe(false);
+    expect(isCustomTransaction(project('ME21N'))).toBe(false);
+    expect(isCustomTransaction(project(''))).toBe(false);
+  });
+
+  it('does not show the Specification & Design sub-view for a standard transaction, even with a spec draft', () => {
+    const html = renderToString(
+      <StudioNavigation activeView="architecture" onSelectView={() => {}} hasActiveProject project={project('OV04', { applicationSpec: { versions: [{ status: 'DRAFT' }] } })} />
+    );
+    expect(html).not.toContain('Specification &amp; Design');
+  });
+
+  it('shows the Specification & Design sub-view for a custom transaction', () => {
+    const html = renderToString(<StudioNavigation activeView="architecture" onSelectView={() => {}} hasActiveProject project={project('ZFI_VENDINV')} />);
+    expect(html).toContain('Specification &amp; Design');
+  });
+});

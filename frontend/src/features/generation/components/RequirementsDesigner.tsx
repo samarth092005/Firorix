@@ -38,6 +38,7 @@ import { defaultFrontendGenerationProjectService } from '../services/generationP
 import { CATEGORY_LABELS, PRIORITY_BADGES, STATUS_CONFIG, EVIDENCE_BADGES } from './requirementConstants';
 import { EvidenceWorkspacePanel } from './EvidenceWorkspacePanel';
 import { FindingsReviewPanel } from './ApplicationLifecyclePanels';
+import { applicationClient } from '../services/applicationService';
 
 interface RequirementsDesignerProps {
   project: GenerationProject;
@@ -60,6 +61,8 @@ export const RequirementsDesigner: React.FC<RequirementsDesignerProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
   const [activeReqCard, setActiveReqCard] = useState<'functional' | 'ui' | null>(null);
+  const [findingsRefreshKey, setFindingsRefreshKey] = useState<number>(0);
+  const [evidenceProcessing, setEvidenceProcessing] = useState<boolean>(false);
   const [functionalApproved, setFunctionalApproved] = useState<boolean>(false);
   const [uiApproved, setUiApproved] = useState<boolean>(false);
   const [customActionInput, setCustomActionInput] = useState<string>('');
@@ -572,12 +575,57 @@ export const RequirementsDesigner: React.FC<RequirementsDesignerProps> = ({
         </div>
       )}
 
-      {/* Sprint 5: customer evidence and requirement coverage workspace */}
-      {activeReqCard === null && (
-        <>
-          <EvidenceWorkspacePanel projectId={project.projectId} onChanged={() => void loadRequirements()} />
-          <FindingsReviewPanel projectId={project.projectId} onChanged={() => void loadRequirements()} />
-        </>
+      {/* Custom Z- / Y- transactions: share material (screenshots, documents, field lists).
+          Standard SAP transactions keep the original requirements page without uploads. */}
+      {isCustomZTcode && activeReqCard === null && (
+        <section aria-labelledby="custom-material-heading" style={{ marginBottom: '16px', padding: '20px 22px', backgroundColor: '#FFFFFF', border: '1px solid #E2E8F0', borderRadius: '12px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px', flexWrap: 'wrap', marginBottom: '12px' }}>
+            <div>
+              <div style={{ fontSize: '11px', fontWeight: 700, letterSpacing: '0.06em', color: '#0066FF', textTransform: 'uppercase' }}>Step 1 · Share your material</div>
+              <h3 id="custom-material-heading" style={{ margin: '4px 0 4px', fontSize: '16px', fontWeight: 700, color: '#0F172A' }}>
+                Upload what describes {project.sourceTransactionCode || 'your transaction'} today
+              </h3>
+              <p style={{ margin: 0, fontSize: '13px', color: '#64748B', maxWidth: '720px' }}>
+                The more complete the material, the better the generated app. Files are processed automatically; review the findings below and accept what is correct.
+              </p>
+            </div>
+            {evidenceProcessing && (
+              <span role="status" style={{ fontSize: '12.5px', fontWeight: 600, color: '#0066FF', backgroundColor: '#EFF6FF', padding: '6px 10px', borderRadius: '999px' }}>
+                Reading your files…
+              </span>
+            )}
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '8px', marginBottom: '14px' }}>
+            {[
+              ['SAP GUI screenshots', 'Every screen and tab of the transaction'],
+              ['Process description', 'Steps, approvals and who does what'],
+              ['Field list (Excel / CSV)', 'Field names, types, mandatory fields'],
+              ['Rules & sample data', 'Checks, limits, example records']
+            ].map(([title, hint]) => (
+              <div key={title} style={{ padding: '10px 12px', border: '1px solid #E2E8F0', borderRadius: '8px', backgroundColor: '#F8FAFC' }}>
+                <div style={{ fontSize: '12.5px', fontWeight: 700, color: '#0F172A' }}>{title}</div>
+                <div style={{ fontSize: '12px', color: '#64748B' }}>{hint}</div>
+              </div>
+            ))}
+          </div>
+          <EvidenceWorkspacePanel
+            projectId={project.projectId}
+            onChanged={() => void loadRequirements()}
+            onUploaded={async () => {
+              setEvidenceProcessing(true);
+              try {
+                await applicationClient.processAll(project.projectId);
+              } catch (err: any) {
+                setError(err?.message || 'The uploaded files could not be processed.');
+              } finally {
+                setEvidenceProcessing(false);
+                setFindingsRefreshKey((k) => k + 1);
+                void loadRequirements();
+              }
+            }}
+          />
+          <FindingsReviewPanel projectId={project.projectId} refreshKey={findingsRefreshKey} onChanged={() => void loadRequirements()} />
+        </section>
       )}
 
       {/* Case 3 Custom Z- / Y- Intent & AI Blueprint Strip (ONLY shown for Z- / Y- T-Codes) */}

@@ -108,14 +108,15 @@ function describeValue(v: Record<string, unknown> | undefined | null): string {
 
 // ------------------------------------------------------------------ findings
 
-export const FindingsReviewPanel: React.FC<{ projectId: string; onChanged?: () => void }> = ({ projectId, onChanged }) => {
+export const FindingsReviewPanel: React.FC<{ projectId: string; onChanged?: () => void; refreshKey?: number }> = ({ projectId, onChanged, refreshKey = 0 }) => {
   const [data, setData] = useState<EvidenceIntelligence | null>(null);
   const [typeFilter, setTypeFilter] = useState('ALL');
-  const [statusFilter, setStatusFilter] = useState('PROPOSED');
+  const [statusFilter, setStatusFilter] = useState('ALL');
+  const [rejecting, setRejecting] = useState<{ findingId: string; reason: string } | null>(null);
   const { busy, error, run } = useAsync();
 
   const load = useCallback(() => run('load', async () => setData(await applicationClient.getIntelligence(projectId))), [projectId, run]);
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { void load(); }, [load, refreshKey]);
 
   const findings = useMemo(() => (data?.findings || []).filter((f) => (typeFilter === 'ALL' || f.type === typeFilter) && (statusFilter === 'ALL' || f.reviewStatus === statusFilter)), [data, typeFilter, statusFilter]);
   const fileName = (evidenceId: string) => data?.processing.find((p) => p.evidenceId === evidenceId)?.originalFilename || evidenceId;
@@ -123,12 +124,20 @@ export const FindingsReviewPanel: React.FC<{ projectId: string; onChanged?: () =
   const decide = async (f: EvidenceFinding, decision: 'ACCEPT' | 'REJECT' | 'RESET') => {
     let reason: string | undefined;
     if (decision === 'REJECT') {
-      reason = window.prompt('Why is this finding rejected? (at least 5 characters)') || undefined;
-      if (!reason) return;
+      if (!rejecting || rejecting.findingId !== f.findingId) { setRejecting({ findingId: f.findingId, reason: '' }); return; }
+      reason = rejecting.reason.trim();
+      if (reason.length < 5) return;
     }
     const ok = await run(`${decision}:${f.findingId}`, () => applicationClient.reviewFinding(projectId, f.evidenceId, f.findingId, { decision, reason }));
+    if (ok !== null) { setRejecting(null); await load(); onChanged?.(); }
+  };
+  const acceptAllHigh = async () => {
+    const targets = (data?.findings || []).filter((f) => f.reviewStatus === 'PROPOSED' && f.confidenceLevel === 'HIGH');
+    if (!targets.length) return;
+    const ok = await run('accept-high', async () => { for (const f of targets) await applicationClient.reviewFinding(projectId, f.evidenceId, f.findingId, { decision: 'ACCEPT' }); return true; });
     if (ok !== null) { await load(); onChanged?.(); }
   };
+  const highProposed = (data?.findings || []).filter((f) => f.reviewStatus === 'PROPOSED' && f.confidenceLevel === 'HIGH').length;
   const promote = async (f: EvidenceFinding) => {
     const ok = await run(`promote:${f.findingId}`, () => applicationClient.promoteFinding(projectId, f.evidenceId, f.findingId));
     if (ok !== null) { await load(); onChanged?.(); }
@@ -162,28 +171,46 @@ export const FindingsReviewPanel: React.FC<{ projectId: string; onChanged?: () =
           <button type="button" style={btn()} disabled={Boolean(busy)} onClick={() => void run('process', async () => { await applicationClient.processAll(projectId); await load(); })}>
             {busy === 'process' ? 'Processing…' : 'Re-process evidence'}
           </button>
+          {highProposed > 0 && (
+            <button type="button" style={btn(true)} disabled={Boolean(busy)} onClick={() => void acceptAllHigh()} data-testid="accept-all-high">
+              {busy === 'accept-high' ? 'Accepting…' : `Accept all high-confidence (${highProposed})`}
+            </button>
+          )}
         </div>
       )}
       {!data && busy === 'load' && <p style={sub}>Loading findings…</p>}
       {data && findings.length === 0 && <p style={sub} data-testid="findings-empty">No findings match the current filters.</p>}
       {findings.length > 0 && (
         <div style={{ maxHeight: 420, overflow: 'auto' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+          <table style={{ width: '100%', borderCollapse: 'collapse', tableLayout: 'fixed' }}>
+            <colgroup><col style={{ width: '13%' }} /><col style={{ width: '32%' }} /><col style={{ width: '20%' }} /><col style={{ width: '11%' }} /><col style={{ width: '10%' }} /><col style={{ width: '14%' }} /></colgroup>
             <thead><tr><th style={th}>Type</th><th style={th}>Finding</th><th style={th}>Source</th><th style={th}>Confidence</th><th style={th}>Status</th><th style={th}>Actions</th></tr></thead>
             <tbody>
               {findings.slice(0, 200).map((f) => (
                 <tr key={f.findingId} data-testid={`finding-${f.findingId}`}>
                   <td style={td}><code style={{ fontSize: 11 }}>{f.type}</code></td>
-                  <td style={td}>{describeValue(f.correctedValue || f.value)}{f.uncertainty ? <div style={{ color: '#92400E', fontSize: 11.5 }}>Uncertain: {f.uncertainty}</div> : null}</td>
+                  <td style={td}>{describeValue(f.correctedValue || f.value)}{typeof f.uncertainty === 'string' && f.uncertainty.trim() ? <div style={{ color: '#92400E', fontSize: 11.5 }}>Uncertain: {f.uncertainty.trim()}</div> : null}</td>
                   <td style={td}>{fileName(f.evidenceId)}<div style={{ color: '#64748B', fontSize: 11 }}>{f.method}{f.location ? ` · ${Object.entries(f.location).map(([k, v]) => `${k} ${String(v)}`).join(', ')}` : ''}</div></td>
                   <td style={td}><Pill tone={f.confidenceLevel === 'HIGH' ? 'GOOD' : f.confidenceLevel === 'MEDIUM' ? 'INFO' : 'WARN'}>{f.confidenceLevel} {Math.round(f.confidence * 100)}%</Pill></td>
                   <td style={td}><Pill tone={statusTone(f.reviewStatus)}>{f.reviewStatus}</Pill>{f.reviewReason ? <div style={{ fontSize: 11, color: '#64748B' }}>{f.reviewReason}</div> : null}</td>
-                  <td style={{ ...td, whiteSpace: 'nowrap' }}>
+                  <td style={{ ...td, wordBreak: 'break-word' }}>
                     {f.reviewStatus === 'PROPOSED' && (
-                      <>
-                        <button type="button" style={btn(true)} disabled={Boolean(busy)} onClick={() => void decide(f, 'ACCEPT')}>Accept</button>{' '}
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                        <button type="button" style={btn(true)} disabled={Boolean(busy)} onClick={() => void decide(f, 'ACCEPT')}>Accept</button>
                         <button type="button" style={btn(false, true)} disabled={Boolean(busy)} onClick={() => void decide(f, 'REJECT')}>Reject</button>
-                      </>
+                      </div>
+                    )}
+                    {rejecting?.findingId === f.findingId && (
+                      <div style={{ marginTop: 6, display: 'flex', flexDirection: 'column', gap: 4 }}>
+                        <input autoFocus aria-label="Rejection reason" placeholder="Why is this wrong? (min. 5 characters)" value={rejecting.reason}
+                          onChange={(e) => setRejecting({ findingId: f.findingId, reason: e.target.value })}
+                          onKeyDown={(e) => { if (e.key === 'Enter') void decide(f, 'REJECT'); if (e.key === 'Escape') setRejecting(null); }}
+                          style={{ fontSize: 12, padding: '4px 6px', border: '1px solid #CBD5E1', borderRadius: 6 }} />
+                        <div style={{ display: 'flex', gap: 4 }}>
+                          <button type="button" style={btn(false, true)} disabled={Boolean(busy) || rejecting.reason.trim().length < 5} onClick={() => void decide(f, 'REJECT')}>Confirm reject</button>
+                          <button type="button" style={btn()} onClick={() => setRejecting(null)}>Cancel</button>
+                        </div>
+                      </div>
                     )}
                     {f.reviewStatus !== 'PROPOSED' && <button type="button" style={btn()} disabled={Boolean(busy)} onClick={() => void decide(f, 'RESET')}>Undo</button>}{' '}
                     {(f.reviewStatus === 'ACCEPTED' || f.reviewStatus === 'CORRECTED') && !f.promotedRequirementId && (
@@ -573,6 +600,13 @@ export const SpecificationDesignView: React.FC<{ projectId: string; onChanged?: 
 );
 
 /** True when the project follows the spec-driven pipeline (Sprints 6–14). */
+/** Custom (Z- / Y-) transactions use the evidence + specification + generated-application flow.
+ *  Standard SAP transactions keep the original Studio flow unchanged. */
+export function isCustomTransaction(project: unknown): boolean {
+  const p = project as { sourceTransactionCode?: string } | null;
+  return /^[ZY]/i.test(String(p?.sourceTransactionCode || '').trim());
+}
+
 export function isSpecDrivenProject(project: unknown): boolean {
   const p = project as { applicationSpec?: { versions?: unknown[]; current?: unknown } } | null;
   return Boolean(p?.applicationSpec && (p.applicationSpec.current || (p.applicationSpec.versions || []).length));

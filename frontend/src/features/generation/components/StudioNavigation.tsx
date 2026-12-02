@@ -105,6 +105,10 @@ export const StudioNavigation: React.FC<StudioNavigationProps> = ({
 
   // Find stage containing the active view, defaulting to Stage 1 if unknown or in environment
   const currentStage = STAGES.find((s) => s.views.includes(activeView)) || STAGES[0];
+  // Standard SAP transactions keep the original navigation; the Specification & Design
+  // sub-view exists only for custom Z*/Y* transactions.
+  const isCustom = /^[ZY]/i.test(String(project?.sourceTransactionCode || '').trim());
+  const visibleSubItems = isCustom ? currentStage.subItems : currentStage.subItems.filter((sub) => sub.id !== 'application-spec');
 
   // Helper to determine stage completion from canonical project status
   const isStageCompleted = (stageId: number): boolean => {
@@ -127,6 +131,7 @@ export const StudioNavigation: React.FC<StudioNavigationProps> = ({
       case 2:
         return hasEntities || hasArtifacts;
       case 3:
+        if (isCustom && (project.applicationSpec?.versions as Array<{ status?: string }> | undefined)?.some((v) => v.status === 'APPROVED') && project.applicationDesign?.current) return true;
         return Boolean(project.approvedBy) || lifecycle === 'READY_FOR_GENERATION' || lifecycle === 'GENERATED' || lifecycle === 'VALIDATION_COMPLETED' || lifecycle === 'EXPORTED';
       case 4:
         return lifecycle === 'GENERATED' || lifecycle === 'VALIDATION_COMPLETED' || lifecycle === 'EXPORTED' || hasArtifacts;
@@ -215,10 +220,10 @@ export const StudioNavigation: React.FC<StudioNavigationProps> = ({
       {/* ========================================================================= */}
       {/* TIER 2: FOCUSED SUB-VIEW PILL SWITCHER                                     */}
       {/* ========================================================================= */}
-      {!isEnvironment && currentStage.subItems.length > 0 && (
+      {!isEnvironment && visibleSubItems.length > 1 && (
         <div className="studio-pill-bar">
           <div className="studio-pills-group" role="tablist" aria-label="Stage Workspace Views">
-            {currentStage.subItems.map((sub) => {
+            {visibleSubItems.map((sub) => {
               const SubIcon = sub.icon;
               const isSubActive = activeView === sub.id;
               const subDone = isSubCompleted(sub.id);

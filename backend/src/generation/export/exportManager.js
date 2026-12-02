@@ -54,7 +54,10 @@ export function scanForSecrets(files) {
   return hits;
 }
 
-const isSpecDrivenProject = (p) => Boolean(p && p.applicationSpec && p.domainModelSpec?.applicationSemantics);
+// Only custom Z-/Y- transactions use the generated-application export. Standard SAP
+// transactions always keep the original export, even if a specification draft exists.
+const isCustomTransaction = (p) => /^[ZY]/i.test(String(p?.sourceTransactionCode || '').trim());
+const isSpecDrivenProject = (p) => Boolean(p && isCustomTransaction(p) && p.applicationSpec && p.domainModelSpec?.applicationSemantics);
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);

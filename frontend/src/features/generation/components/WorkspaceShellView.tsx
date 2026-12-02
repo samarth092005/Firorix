@@ -18,7 +18,7 @@ import {
 } from 'lucide-react';
 import { GenerationProject, StudioInternalView } from '../types';
 import { LaunchpadView } from './LaunchpadView';
-import { isSpecDrivenProject } from './ApplicationLifecyclePanels';
+import { isCustomTransaction } from './ApplicationLifecyclePanels';
 
 const RequirementsDesigner = lazy(() => import('./RequirementsDesigner').then((m) => ({ default: m.RequirementsDesigner })));
 const DataModelDesigner = lazy(() => import('./DataModelDesigner').then((m) => ({ default: m.DataModelDesigner })));
@@ -201,7 +201,17 @@ export const WorkspaceShellView: React.FC<WorkspaceShellViewProps> = ({
     );
   }
 
-  const specDriven = isSpecDrivenProject(project);
+  // Standard SAP transactions keep the original Studio flow exactly as before.
+  // Custom Z*/Y* transactions use the evidence → specification → generated application flow.
+  const specDriven = isCustomTransaction(project);
+  const appGenerated = (project as { fioriConfig?: { technology?: string } }).fioriConfig?.technology === 'SAPUI5_FREESTYLE';
+  const buildFirst = (
+    <div style={{ padding: '22px', backgroundColor: '#FFFFFF', border: '1px solid #E2E8F0', borderRadius: '12px' }} data-testid="build-first-notice">
+      <h3 style={{ margin: '0 0 6px', fontSize: '16px', fontWeight: 700, color: '#0F172A' }}>Generate the application first</h3>
+      <p style={{ margin: '0 0 12px', fontSize: '13px', color: '#64748B' }}>Approve the specification and design (Architecture &amp; Gates → Specification &amp; Design), then generate the application in Build.</p>
+      <button type="button" onClick={() => onNavigateView?.('ui-generator')} style={{ fontSize: '13px', fontWeight: 600, padding: '8px 14px', borderRadius: '8px', border: 'none', backgroundColor: '#0066FF', color: '#FFFFFF', cursor: 'pointer' }}>Go to Build</button>
+    </div>
+  );
 
   // Lazy-loaded stage views wrapped cleanly in Suspense
   if (project && (viewId === 'requirements' || viewId === 'data-model' || viewId === 'architecture' || viewId === 'spec-lifecycle' || viewId === 'application-spec' || viewId === 'abap-generator' || viewId === 'ui-generator' || viewId === 'preview-validation' || viewId === 'review-export' || viewId === 'deployment')) {
@@ -244,12 +254,8 @@ export const WorkspaceShellView: React.FC<WorkspaceShellViewProps> = ({
               initialBox={viewId === 'ui-generator' ? 'fiori' : 'abap'}
             />
           )}
-          {viewId === 'preview-validation' && specDriven && (
-            <ApplicationRuntimePanel projectId={project.projectId} />
-          )}
-          {viewId === 'review-export' && specDriven && (
-            <ApplicationExportPanel projectId={project.projectId} />
-          )}
+          {viewId === 'preview-validation' && specDriven && (appGenerated ? <ApplicationRuntimePanel projectId={project.projectId} /> : buildFirst)}
+          {viewId === 'review-export' && specDriven && (appGenerated ? <ApplicationExportPanel projectId={project.projectId} /> : buildFirst)}
           {viewId === 'preview-validation' && !specDriven && (
             <PreviewValidationView
               project={project}

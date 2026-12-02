@@ -16,6 +16,8 @@ interface EvidenceWorkspacePanelProps {
   projectId: string;
   /** Called after evidence changes so the parent can refresh requirement links. */
   onChanged?: () => void;
+  /** Called after a batch of files has been stored (used to start processing automatically). */
+  onUploaded?: () => Promise<void> | void;
 }
 
 const STATUS_STYLE: Record<EvidenceReviewStatus, { bg: string; fg: string; label: string }> = {
@@ -62,7 +64,8 @@ const smallButton: React.CSSProperties = {
   marginBottom: '4px'
 };
 
-export const EvidenceWorkspacePanel: React.FC<EvidenceWorkspacePanelProps> = ({ projectId, onChanged }) => {
+export const EvidenceWorkspacePanel: React.FC<EvidenceWorkspacePanelProps> = ({ projectId, onChanged, onUploaded }) => {
+  const [dragOver, setDragOver] = useState(false);
   const [list, setList] = useState<EvidenceListResponse | null>(null);
   const [coverage, setCoverage] = useState<WorkspaceCoverageResponse | null>(null);
   const [loading, setLoading] = useState(false);
@@ -106,6 +109,7 @@ export const EvidenceWorkspacePanel: React.FC<EvidenceWorkspacePanelProps> = ({ 
     setUploadMessages(messages);
     await refresh();
     onChanged?.();
+    if (messages.some((m) => m.ok)) await onUploaded?.();
   };
 
   const applyUpdate = async (item: EvidenceItem, patch: Parameters<typeof evidenceClient.update>[2]) => {
@@ -137,7 +141,10 @@ export const EvidenceWorkspacePanel: React.FC<EvidenceWorkspacePanelProps> = ({ 
   return (
     <section
       aria-labelledby="evidence-workspace-heading"
-      style={{ border: '1px solid #E2E8F0', borderRadius: '10px', padding: '16px', backgroundColor: '#FFFFFF', marginBottom: '16px' }}
+      onDragOver={(e) => { e.preventDefault(); if (!dragOver) setDragOver(true); }}
+      onDragLeave={() => setDragOver(false)}
+      onDrop={(e) => { e.preventDefault(); setDragOver(false); void handleFiles(e.dataTransfer.files); }}
+      style={{ border: dragOver ? '2px dashed #0066FF' : '1px solid #E2E8F0', borderRadius: '10px', padding: '16px', backgroundColor: dragOver ? '#EFF6FF' : '#FFFFFF', marginBottom: '16px' }}
     >
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px', flexWrap: 'wrap' }}>
         <div>
@@ -145,8 +152,8 @@ export const EvidenceWorkspacePanel: React.FC<EvidenceWorkspacePanelProps> = ({ 
             Customer evidence
           </h3>
           <p style={{ margin: '4px 0 0', fontSize: '12px', color: '#64748B', maxWidth: '620px' }}>
-            Screenshots, documents, spreadsheets and sample data for this transaction. Files are stored unchanged and checksum-verified.
-            Uploading does not send anything for automated interpretation.
+            Drag files here or use Upload files. Files are stored unchanged and checksum-verified, then read locally
+            to find fields, rules, statuses, actions and roles. Nothing is sent to external AI without your consent.
           </p>
         </div>
         <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
