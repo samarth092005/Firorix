@@ -792,6 +792,9 @@ export function buildInteractiveFioriPreviewHtml(project, serviceBasePath = '') 
       background: #FFFFFF;
       width: 520px;
       max-width: 92%;
+      max-height: 85vh;
+      display: flex;
+      flex-direction: column;
       border-radius: var(--sapContent_BorderRadius);
       overflow: hidden;
       box-shadow: 0 12px 30px rgba(0,0,0,0.25);
@@ -808,7 +811,8 @@ export function buildInteractiveFioriPreviewHtml(project, serviceBasePath = '') 
       display: flex;
       flex-direction: column;
       gap: 14px;
-      max-height: 70vh;
+      flex: 1 1 auto;
+      min-height: 0;
       overflow-y: auto;
     }
     .fiori-dialog-footer {
@@ -1190,8 +1194,7 @@ export function buildInteractiveFioriPreviewHtml(project, serviceBasePath = '') 
             <span>Draft automatically synchronized via mock OData V4</span>
           </div>
           <div style="display: flex; gap: 8px;">
-            <button class="fiori-btn fiori-btn-secondary" onclick="backToList()">Cancel</button>
-            <button class="fiori-btn fiori-btn-primary" onclick="showToast('Object saved successfully.'); backToList();">Save & Apply</button>
+            <button class="fiori-btn fiori-btn-secondary" onclick="backToList()">Back to List</button>
           </div>
         </div>
 
@@ -1287,7 +1290,7 @@ export function buildInteractiveFioriPreviewHtml(project, serviceBasePath = '') 
       if (typeof val === 'number') {
         if (name.includes('amount') || name.includes('price') || name.includes('cost')) {
           const currKey = record && Object.keys(record).find(k => /^(currency|waers|currency_code|doc_currency)$/i.test(k) || k.toLowerCase().includes('currency'));
-          const curr = String((currKey && record[currKey]) || 'USD').toUpperCase();
+          const curr = String((currKey && record[currKey]) || 'INR').toUpperCase();
           const sym = curr === 'EUR' ? '€' : curr === 'GBP' ? '£' : curr === 'CHF' ? 'CHF ' : curr === 'JPY' ? '¥' : '$';
           return sym + val.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' <span style="font-size:10px;color:#64748b;">' + escapeHtml(curr) + '</span>';
         }
@@ -1757,11 +1760,19 @@ export function buildInteractiveFioriPreviewHtml(project, serviceBasePath = '') 
 
     // Search filter
     function applySearch() {
-      const q = document.getElementById('searchFilter').value.trim();
+      const q = document.getElementById('searchFilter').value.trim().replace(/'/g, "''");
       const status = document.getElementById('statusFilter').value;
-      let filterTerms = [];
-      if (q) filterTerms.push(\`contains(\${KEY_FIELD_NAME}, '\${q}')\`);
-      if (status) filterTerms.push(\`document_status eq '\${status}' or status eq '\${status}'\`);
+      const filterTerms = [];
+      if (q) {
+        const searchFields = FIELDS.filter(f => !/^(Decimal|Integer|Int32|Int64|Boolean|Edm\.Decimal|Edm\.Int32|Edm\.Boolean)/i.test(String(f.type || ''))).map(f => f.name);
+        const targets = searchFields.length > 0 ? searchFields : [KEY_FIELD_NAME];
+        filterTerms.push('(' + targets.map(fn => \`contains(\${fn}, '\${q}')\`).join(' or ') + ')');
+      }
+      if (status) {
+        const statusFieldObj = FIELDS.find(f => f.semanticRole === 'STATUS' || f.name.toLowerCase().includes('status'));
+        const statusFieldName = statusFieldObj ? statusFieldObj.name : 'ApprovalStatus';
+        filterTerms.push(\`\${statusFieldName} eq '\${status}'\`);
+      }
       const queryStr = filterTerms.length > 0 ? \`$filter=\${filterTerms.join(' and ')}\` : '';
       loadData(queryStr);
     }
@@ -1833,20 +1844,25 @@ export function buildInteractiveFioriPreviewHtml(project, serviceBasePath = '') 
     }
 
     // Delete selected
+    let isDeleting = false;
     async function deleteSelected() {
-      if (selectedKeys.size === 0) return;
+      if (isDeleting || selectedKeys.size === 0) return;
       if (!confirm(\`Are you sure you want to delete \${selectedKeys.size} selected record(s)?\`)) return;
-
-      for (const k of Array.from(selectedKeys)) {
-        try {
-          await fetch(\`\${SERVICE_BASE}/\${ROOT_ENTITY}('\${k}')\`, { method: 'DELETE' });
-        } catch (err) {
-          console.error('Delete failed for', k, err);
+      isDeleting = true;
+      try {
+        for (const k of Array.from(selectedKeys)) {
+          try {
+            await fetch(\`\${SERVICE_BASE}/\${ROOT_ENTITY}('\${k}')\`, { method: 'DELETE' });
+          } catch (err) {
+            console.error('Delete failed for', k, err);
+          }
         }
+        showToast(\`\${selectedKeys.size} record(s) deleted.\`);
+        selectedKeys.clear();
+        loadData();
+      } finally {
+        isDeleting = false;
       }
-      showToast(\`\${selectedKeys.size} record(s) deleted.\`);
-      selectedKeys.clear();
-      loadData();
     }
 
     // Delete current object in Object Page
@@ -1869,11 +1885,14 @@ export function buildInteractiveFioriPreviewHtml(project, serviceBasePath = '') 
       const body = document.getElementById('createFormBody');
       body.innerHTML = '';
       FIELDS.forEach(f => {
-        if (f.name.toLowerCase().includes('client')) return;
+        const fname = f.name.toLowerCase();
+        if (fname.includes('client') || fname.endsWith('uuid') || ['createdat', 'createdby', 'lastchangedat', 'locallastchangedat'].includes(fname)) return;
+        const isReq = Boolean(f.isMandatory || f.mandatory || f.isNullable === false || f.isKey);
+        const defaultVal = fname.includes('currency') ? 'INR' : '';
         const grp = document.createElement('div');
         grp.className = 'fiori-field';
-        grp.innerHTML = '<label for="create_' + f.name + '">' + (f.label || f.name) + '</label>' +
-          '<input type="text" id="create_' + f.name + '" class="fiori-input" placeholder="Enter ' + (f.label || f.name) + '" />';
+        grp.innerHTML = '<label for="create_' + f.name + '">' + (f.label || f.name) + (isReq ? ' <span style="color:#DC2626">*</span>' : '') + '</label>' +
+          '<input type="text" id="create_' + f.name + '" class="fiori-input" value="' + defaultVal + '" placeholder="Enter ' + (f.label || f.name) + '" />';
         body.appendChild(grp);
       });
       document.getElementById('createDialog').style.display = 'flex';

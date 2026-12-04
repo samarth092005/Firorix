@@ -22,6 +22,7 @@ export function buildTraceabilityMatrix(project) {
   const architecture = project.architectureSpec || {};
 
   const rootEntity = entities.find((e) => e.entityType === 'ROOT' || e.isRoot) || entities[0];
+  const archProfile = architecture.selectedProfile || architecture.profile || '';
   const prefix = (rootEntity?.name || 'CUSTOM').replace(/[^a-zA-Z0-9_]/g, '');
 
   // Index artifacts by category and name using canonical artifactType contracts
@@ -29,7 +30,7 @@ export function buildTraceabilityMatrix(project) {
     tables: artifacts.filter((a) => a.artifactType === 'DDL_SOURCE' || (a.filePath && a.filePath.includes('tables/'))),
     cdsViews: artifacts.filter((a) => a.artifactType?.startsWith('CDS_') && a.artifactType !== 'CDS_METADATA_EXTENSION'),
     behaviorDefs: artifacts.filter((a) => a.artifactType === 'RAP_BEHAVIOR_DEFINITION'),
-    behaviorImpls: artifacts.filter((a) => a.artifactType === 'RAP_BEHAVIOR_IMPLEMENTATION'),
+    behaviorImpls: artifacts.filter((a) => a.artifactType === 'RAP_BEHAVIOR_IMPLEMENTATION' || a.artifactType === 'RAP_BEHAVIOR_POOL'),
     serviceDefs: artifacts.filter((a) => a.artifactType === 'RAP_SERVICE_DEFINITION'),
     annotations: artifacts.filter((a) => a.artifactType === 'CDS_METADATA_EXTENSION' || a.artifactType === 'FIORI_ANNOTATIONS_XML'),
     fioriApp: artifacts.filter((a) => a.artifactType?.startsWith('FIORI_'))
@@ -70,7 +71,7 @@ export function buildTraceabilityMatrix(project) {
       : [];
 
     // Discover related behavior
-    const hasBehavior = artifactsByType.behaviorDefs.length > 0 && architecture.profile !== 'READ_ONLY_QUERY';
+    const hasBehavior = artifactsByType.behaviorDefs.length > 0 && archProfile !== 'READ_ONLY_QUERY';
 
     // Discover related service definition
     const hasService = artifactsByType.serviceDefs.length > 0;
@@ -86,7 +87,7 @@ export function buildTraceabilityMatrix(project) {
 
     if (mappedEntity) coverageScore += 25;
     if (relCds.length > 0) coverageScore += 25;
-    if (hasBehavior || architecture.profile === 'READ_ONLY_QUERY') coverageScore += 25;
+    if (hasBehavior || archProfile === 'READ_ONLY_QUERY') coverageScore += 25;
     if (relAnnotations.length > 0 || artifactsByType.fioriApp.length > 0) coverageScore += 25;
 
     if (coverageScore === 100) {
@@ -120,12 +121,14 @@ export function buildTraceabilityMatrix(project) {
   let fullyMappedEntities = 0;
 
   for (const ent of entities) {
-    const table = artifactsByType.tables.find((t) => (t.objectName || t.filePath || '').toLowerCase().includes(ent.name.toLowerCase()));
-    const interfaceView = artifactsByType.cdsViews.find((c) => (c.objectName || c.filePath || '').toLowerCase() === `zi_${ent.name.toLowerCase()}` || (c.objectName || c.filePath || '').toLowerCase().includes(ent.name.toLowerCase()));
-    const consumptionView = artifactsByType.cdsViews.find((c) => (c.objectName || c.filePath || '').toLowerCase() === `zc_${ent.name.toLowerCase()}` || (c.objectName || c.filePath || '').toLowerCase().includes(ent.name.toLowerCase()));
-    const mde = artifactsByType.annotations.find((a) => (a.objectName || a.filePath || '').toLowerCase().includes(ent.name.toLowerCase()));
+    const cleanEnt = ent.name.replace(/^Z_?[IC]_/i, '').toLowerCase();
+    const shortEnt = cleanEnt.slice(0, 12);
+    const table = artifactsByType.tables.find((t) => { const n = (t.objectName || t.filePath || '').toLowerCase(); return n.includes(ent.name.toLowerCase()) || n.includes(cleanEnt) || n.includes(shortEnt); }) || (entities.length === 1 ? artifactsByType.tables[0] : null);
+    const interfaceView = artifactsByType.cdsViews.find((c) => { const n = (c.objectName || c.filePath || '').toLowerCase(); return c.artifactType === 'CDS_INTERFACE_VIEW' || n.startsWith('zi_') || n.startsWith('z_i_'); });
+    const consumptionView = artifactsByType.cdsViews.find((c) => { const n = (c.objectName || c.filePath || '').toLowerCase(); return c.artifactType === 'CDS_PROJECTION_VIEW' || n.startsWith('zc_') || n.startsWith('z_c_'); });
+    const mde = artifactsByType.annotations.find((a) => { const n = (a.objectName || a.filePath || '').toLowerCase(); return n.includes(ent.name.toLowerCase()) || n.includes(cleanEnt) || n.includes(shortEnt); });
 
-    const isFullyCovered = (architecture.profile === 'UNMANAGED_RAP' || !!table) && !!interfaceView && !!consumptionView;
+    const isFullyCovered = (archProfile === 'UNMANAGED_RAP' || !!table) && !!interfaceView && !!consumptionView;
     if (isFullyCovered) fullyMappedEntities++;
 
     entityMappings.push({
@@ -133,7 +136,7 @@ export function buildTraceabilityMatrix(project) {
       name: ent.name,
       entityType: ent.entityType,
       fieldsCount: (ent.fields || []).length,
-      databaseTable: table ? (table.objectName || table.filePath) : (architecture.profile === 'UNMANAGED_RAP' ? 'Legacy / Unmanaged' : 'None'),
+      databaseTable: table ? (table.objectName || table.filePath) : (archProfile === 'UNMANAGED_RAP' ? 'Legacy / Unmanaged' : 'None'),
       interfaceView: interfaceView ? (interfaceView.objectName || interfaceView.filePath) : 'Missing',
       consumptionView: consumptionView ? (consumptionView.objectName || consumptionView.filePath) : 'Missing',
       metadataExtension: mde ? (mde.objectName || mde.filePath) : 'Missing',

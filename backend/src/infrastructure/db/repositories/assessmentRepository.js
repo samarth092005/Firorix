@@ -238,6 +238,11 @@ export class AssessmentRepository {
         parsedBreakdown = {};
       }
       const savedMeta = parsedBreakdown.discoveryMetadata || {};
+      const gov = parsedBreakdown.__governance || {};
+      const approvalSignature = gov.approvalSignature || null;
+      const leadArchitectApproval = gov.leadArchitectApproval || null;
+      const governanceReview = gov.governanceReview || null;
+      const modernizationDecisions = Array.isArray(gov.modernizationDecisions) ? gov.modernizationDecisions : undefined;
       const validSavedProg = savedMeta.programName && savedMeta.programName !== 'Pending DDIC Read' ? savedMeta.programName : null;
       const validSavedPkg = savedMeta.packageName && savedMeta.packageName !== 'Pending DDIC Read' ? savedMeta.packageName : null;
 
@@ -398,6 +403,10 @@ export class AssessmentRepository {
       provenance: row.provenance,
       readinessState: row.readiness_state || 'REVIEW',
       scoringBreakdown: row.scoring_breakdown || {},
+      ...(approvalSignature ? { approvalSignature } : {}),
+      ...(leadArchitectApproval ? { leadArchitectApproval } : {}),
+      ...(governanceReview ? { governanceReview } : {}),
+      ...(modernizationDecisions ? { modernizationDecisions } : {}),
       dimensions,
       dimensionResults: dimensions,
       auditEvents: auditRes.rows.map(a => ({
@@ -468,6 +477,19 @@ export class AssessmentRepository {
       const newAction = updates.recommendation?.action || existing.recommendation?.action;
       const newConfidence = updates.recommendation?.confidence || existing.recommendation?.confidence;
       const newJustification = updates.recommendation?.justification || existing.recommendation?.justification;
+      const existingBreakdown = (existing.scoringBreakdown && typeof existing.scoringBreakdown === 'object')
+        ? { ...existing.scoringBreakdown }
+        : {};
+      const nextGov = {
+        ...(existingBreakdown.__governance || {}),
+        ...(updates.approvalSignature !== undefined ? { approvalSignature: updates.approvalSignature } : {}),
+        ...(updates.leadArchitectApproval !== undefined ? { leadArchitectApproval: updates.leadArchitectApproval } : {}),
+        ...(updates.governanceReview !== undefined ? { governanceReview: updates.governanceReview } : {}),
+        ...(updates.modernizationDecisions !== undefined ? { modernizationDecisions: updates.modernizationDecisions } : {})
+      };
+      if (Object.keys(nextGov).length > 0) {
+        existingBreakdown.__governance = nextGov;
+      }
 
       await client.query(`
         UPDATE assessments SET
@@ -477,8 +499,9 @@ export class AssessmentRepository {
           recommendation_justification = $4,
           fit_gap_score = COALESCE($5, fit_gap_score),
           description = COALESCE($6, description),
+          scoring_breakdown = $7,
           updated_at = CURRENT_TIMESTAMP
-        WHERE id = $7 AND tenant_id = $8;
+        WHERE id = $8 AND tenant_id = $9;
       `, [
         newStatus,
         newAction,
@@ -486,6 +509,7 @@ export class AssessmentRepository {
         newJustification,
         updates.fitGapScore ?? null,
         updates.description ?? null,
+        JSON.stringify(existingBreakdown),
         id,
         tenantId
       ]);

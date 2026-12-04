@@ -25,9 +25,9 @@ describe('standard transactions keep the original Studio flow; custom Z/Y use th
     expect(html).not.toContain('Specification &amp; Design');
   });
 
-  it('shows the Specification & Design sub-view for a custom transaction', () => {
+  it('keeps Architecture & Gates clean without forcing the manual Specification & Design sub-tab', () => {
     const html = renderToString(<StudioNavigation activeView="architecture" onSelectView={() => {}} hasActiveProject project={project('ZFI_VENDINV')} />);
-    expect(html).toContain('Specification &amp; Design');
+    expect(html).not.toContain('Specification &amp; Design');
   });
 
   it('renders while the project is still loading (project = null) without crashing', () => {

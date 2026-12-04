@@ -119,8 +119,19 @@ export class FioriGeneratorEngine {
       }
     }
 
+    // Protect CAP backend root package.json / package-lock.json from being overwritten by legacy Fiori scaffolding
+    const existingArtifacts = Object.values(project.artifactRegistry?.artifacts || {}).filter((a) => a && a.status !== 'RETIRED');
+    const hasCapBackend = existingArtifacts.some((a) =>
+      a.artifactType === 'CAP_PACKAGE_JSON' ||
+      a.artifactType === 'CAP_SERVICE_CDS' ||
+      (a.filePath === 'package.json' && typeof a.content === 'string' && (a.content.includes('@sap/cds') || a.content.includes('"workspaces"')))
+    );
+    const artifactsToCommit = hasCapBackend
+      ? fioriArtifacts.filter((a) => a.filePath !== 'package.json' && a.filePath !== 'package-lock.json')
+      : fioriArtifacts;
+
     // Commit generated artifacts into the shared registry
-    const runRecord = ArtifactRegistry.commitArtifacts(project, fioriArtifacts, {
+    const runRecord = ArtifactRegistry.commitArtifacts(project, artifactsToCommit, {
       forceOverwrite: uiConfig.forceOverwrite === true,
       phase: 'GEN_06_FIORI'
     });
@@ -286,10 +297,10 @@ export class FioriGeneratorEngine {
     }
 
     // npm lockfile for root (CAP) + app workspace, so preview and ZIP install identical versions
-    const rootPkg = Object.values(registry.artifacts).find((a) => a.filePath === 'package.json');
+    const rootPkg = Object.values(registry.artifacts).find((a) => a.filePath === 'package.json' && a.status !== 'RETIRED');
     const uiPkg = files.find(([p]) => p === `app/${contract.appSlug}/package.json`);
     let lockfile = { status: 'SKIPPED' };
-    if (options.resolveLockfile !== false && rootPkg) {
+    if (options.resolveLockfile !== false && rootPkg && uiPkg) {
       lockfile = await resolveLockfile([{ path: 'package.json', content: rootPkg.content }, { path: uiPkg[0], content: uiPkg[1] }]);
       if (lockfile.status === 'RESOLVED') {
         files.push(['package-lock.json', lockfile.content, 'CAP_LOCKFILE', 'JSON']);

@@ -116,18 +116,19 @@ export class RequirementsIntelligenceEngine {
         )
       );
     } else {
-      const isReadOnlyOnly =
-        capabilities.includes('READ_AND_LIST') ||
-        capabilities.includes('READ_ONLY_MONITORING') ||
-        capabilities.includes('UPDATE_QUEUE_MONITORING') ||
-        capabilities.includes('SYSTEM_LOG_ANALYSIS') ||
-        capabilities.includes('WORK_PROCESS_MONITORING') ||
-        capabilities.includes('RUNTIME_DUMP_ANALYSIS');
-
       const supportsWrite =
         capabilities.includes('DOCUMENT_CREATE') ||
         capabilities.includes('DOCUMENT_UPDATE') ||
         /create|post|maintain|edit|update|submit|approve/i.test(purposeText);
+
+      const isReadOnlyOnly =
+        !supportsWrite &&
+        (capabilities.includes('READ_AND_LIST') ||
+          capabilities.includes('READ_ONLY_MONITORING') ||
+          capabilities.includes('UPDATE_QUEUE_MONITORING') ||
+          capabilities.includes('SYSTEM_LOG_ANALYSIS') ||
+          capabilities.includes('WORK_PROCESS_MONITORING') ||
+          capabilities.includes('RUNTIME_DUMP_ANALYSIS'));
 
       // A. Data Display & Navigation
       requirements.push(
@@ -214,6 +215,66 @@ export class RequirementsIntelligenceEngine {
             userContext
           )
         );
+
+        // C2. Business Rules & Field Validations
+        requirements.push(
+          createRequirementRecord(
+            {
+              projectId,
+              requirementId: `REQ-${tcode}-RULE-01`,
+              title: `Business Rules & Input Validation (${tcode})`,
+              description: `Enforce mandatory field checks, domain value constraints, and pre-save business validations for ${domain} (${tcode}).`,
+              requirementType: REQUIREMENT_TYPES.FUNCTIONAL,
+              category: REQUIREMENT_CATEGORIES.BUSINESS_RULE,
+              priority: REQUIREMENT_PRIORITIES.MUST_HAVE,
+              status: REQUIREMENT_STATUSES.DRAFT,
+              sourceType: REQUIREMENT_SOURCE_TYPES.TRANSACTION_INTELLIGENCE,
+              sourceTransaction: tcode,
+              evidenceClassification: isVerified ? EVIDENCE_CLASSIFICATIONS.VERIFIED : EVIDENCE_CLASSIFICATIONS.INFERRED,
+              confidence: isVerified ? CONFIDENCE_LEVELS.HIGH : CONFIDENCE_LEVELS.MEDIUM,
+              assumptions: isVerified ? [] : ['Exact mandatory fields and threshold validations must be confirmed with functional owner.'],
+              openQuestions: isVerified ? [] : [`Which mandatory fields and business validation rules apply before saving in ${tcode}?`],
+              relatedCapabilities: capabilities,
+              relatedEvidenceReferences: evidenceRefs,
+              acceptanceCriteria: [
+                'Invalid or missing mandatory business fields are rejected before persistence.',
+                'Validation errors identify the offending field and business reason.'
+              ]
+            },
+            userContext
+          )
+        );
+
+        // C3. Status Lifecycle (when approval/workflow/posting lifecycle applies)
+        if (capabilities.includes('WORKFLOW_APPROVAL') || /\b(approve|reject|status|workflow|release|post)\b/i.test(purposeText)) {
+          requirements.push(
+            createRequirementRecord(
+              {
+                projectId,
+                requirementId: `REQ-${tcode}-STATUS-01`,
+                title: `Document Status Lifecycle & Transitions (${tcode})`,
+                description: `Manage explicit business status transitions (e.g., Draft -> Submitted -> Approved/Rejected or Posted) for ${tcode}.`,
+                requirementType: REQUIREMENT_TYPES.FUNCTIONAL,
+                category: REQUIREMENT_CATEGORIES.STATUS_LIFECYCLE,
+                priority: REQUIREMENT_PRIORITIES.SHOULD_HAVE,
+                status: REQUIREMENT_STATUSES.DRAFT,
+                sourceType: REQUIREMENT_SOURCE_TYPES.TRANSACTION_INTELLIGENCE,
+                sourceTransaction: tcode,
+                evidenceClassification: EVIDENCE_CLASSIFICATIONS.INFERRED,
+                confidence: CONFIDENCE_LEVELS.MEDIUM,
+                assumptions: ['Standard document lifecycle states (Draft/Submitted/Approved/Rejected) apply unless overridden.'],
+                openQuestions: [`Confirm exact status values and allowed transitions for ${tcode}.`],
+                relatedCapabilities: capabilities,
+                relatedEvidenceReferences: evidenceRefs,
+                acceptanceCriteria: [
+                  'Only valid state transitions are permitted by CAP action handlers.',
+                  'Terminal states prevent unauthorized modification.'
+                ]
+              },
+              userContext
+            )
+          );
+        }
       }
 
       // D. Error & Exception Handling
@@ -310,8 +371,11 @@ export class RequirementsIntelligenceEngine {
     if (capabilities.includes('DOCUMENT_UPDATE')) processStages.push('3. Update & Save');
     if (capabilities.includes('WORKFLOW_APPROVAL')) processStages.push('4. Review & Approve/Reject');
 
+    const sapModule = inferSapModule(domain, isCustom);
+
     return {
       tcode,
+      sapModule,
       businessDomain: domain,
       transactionPurpose: purposeText,
       isCustomTransaction: isCustom,
@@ -435,6 +499,20 @@ export class RequirementsIntelligenceEngine {
 
     return { duplicates, conflicts };
   }
+}
+
+function inferSapModule(domain = '', isCustom = false) {
+  if (isCustom) return 'CUSTOM';
+  const d = String(domain).toLowerCase();
+  if (d.includes('financ') || d.includes('accounting') || d.includes('gl') || d.includes('ap') || d.includes('ar')) return 'FI';
+  if (d.includes('controlling') || d.includes('cost')) return 'CO';
+  if (d.includes('material') || d.includes('procure') || d.includes('purchas') || d.includes('inventory')) return 'MM';
+  if (d.includes('sales') || d.includes('billing') || d.includes('order') || d.includes('sd')) return 'SD';
+  if (d.includes('production') || d.includes('manufact')) return 'PP';
+  if (d.includes('plant') || d.includes('maintenance')) return 'PM';
+  if (d.includes('human') || d.includes('hr') || d.includes('hcm')) return 'HCM';
+  if (d.includes('basis') || d.includes('admin') || d.includes('system')) return 'BC';
+  return 'GENERAL';
 }
 
 function CONFIDENCE_CLASSIFICATIONS_SAFE(val) {

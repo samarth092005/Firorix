@@ -376,16 +376,15 @@ export class SapGatewayMetadataAdapter {
     });
 
     if (!response.success) {
-      // Graceful fallback to verified S21 baseline catalog if live catalog service responds with 403 or network issue
+      // Fallback to verified S21 baseline catalog without poisoning live catalogCache or faking success: true
       const baselineServices = this.getS21BaselineCatalog();
       if (baselineServices && baselineServices.length > 0) {
-        this.catalogCache = baselineServices;
-        this.catalogCacheTime = now;
         const filtered = this.filterAndReturnCatalog(baselineServices, search, limit, false);
         return {
           ...filtered,
-          success: true,
-          httpStatus: 200,
+          success: false,
+          statusCode: response.statusCode || (response.httpStatus === 403 ? 'ACCESS_DENIED' : 'GATEWAY_ERROR'),
+          httpStatus: response.httpStatus || 503,
           isFallback: true,
           provenance: 'S21_BASELINE_SNAPSHOT',
           upstreamStatus: response.httpStatus || null,
@@ -633,11 +632,15 @@ export class SapGatewayMetadataAdapter {
         (s) => s.technicalServiceName === cleanName || s.title === cleanName || s.id.startsWith(cleanName)
       );
       if (found && found.metadataUrl) {
-        try {
-          const parsedUrl = new URL(found.metadataUrl);
-          metadataPath = parsedUrl.pathname;
-        } catch {
-          // Keep default if URL parsing fails
+        if (found.metadataUrl.startsWith('/')) {
+          metadataPath = found.metadataUrl;
+        } else {
+          try {
+            const parsedUrl = new URL(found.metadataUrl);
+            metadataPath = parsedUrl.pathname;
+          } catch {
+            // Keep default if URL parsing fails
+          }
         }
       }
     }

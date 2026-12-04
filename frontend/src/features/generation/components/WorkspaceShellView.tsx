@@ -19,6 +19,7 @@ import {
 import { GenerationProject, StudioInternalView } from '../types';
 import { LaunchpadView } from './LaunchpadView';
 import { isCustomTransaction } from './ApplicationLifecyclePanels';
+import { defaultFrontendGenerationProjectService } from '../services/generationProjectService';
 
 const RequirementsDesigner = lazy(() => import('./RequirementsDesigner').then((m) => ({ default: m.RequirementsDesigner })));
 const DataModelDesigner = lazy(() => import('./DataModelDesigner').then((m) => ({ default: m.DataModelDesigner })));
@@ -63,9 +64,9 @@ const VIEW_METADATA: Record<Exclude<StudioInternalView, 'projects'>, ViewMetadat
   launchpad: {
     title: 'Modernization Launchpad',
     icon: Layers,
-    phaseName: 'Overview: 4-Stage Modernization Hub',
+    phaseName: 'Overview: 6-Stage Modernization Hub',
     phaseNumber: 1,
-    purpose: 'Review target T-Code context, 4-stage pipeline progress, and start modernization.',
+    purpose: 'Review target T-Code context, 6-stage pipeline progress, and start modernization.',
     prerequisites: ['Active Project Workspace'],
     emptyStateTitle: 'Modernization Launchpad',
     emptyStateDescription: 'Overview of your modernization pipeline.'
@@ -244,7 +245,19 @@ export const WorkspaceShellView: React.FC<WorkspaceShellViewProps> = ({
             <SpecificationDesignView projectId={project.projectId} />
           )}
           {viewId === 'ui-generator' && specDriven && (
-            <ApplicationBuildPanel projectId={project.projectId} />
+            <ApplicationBuildPanel
+              projectId={project.projectId}
+              onBuilt={async () => {
+                if (!onProjectUpdated) return;
+                try {
+                  const fresh = await defaultFrontendGenerationProjectService.getProject(project.projectId);
+                  onProjectUpdated(fresh);
+                } catch {
+                  // non-fatal if refresh fails
+                }
+              }}
+              onOpenPreview={onNavigateView ? () => onNavigateView('preview-validation') : undefined}
+            />
           )}
           {(viewId === 'abap-generator' || (viewId === 'ui-generator' && !specDriven)) && (
             <BuildWorkspaceView
@@ -255,7 +268,7 @@ export const WorkspaceShellView: React.FC<WorkspaceShellViewProps> = ({
             />
           )}
           {viewId === 'preview-validation' && specDriven && (appGenerated ? <ApplicationRuntimePanel projectId={project.projectId} /> : buildFirst)}
-          {viewId === 'review-export' && specDriven && (appGenerated ? <ApplicationExportPanel projectId={project.projectId} /> : buildFirst)}
+          {viewId === 'review-export' && specDriven && (appGenerated ? <ApplicationExportPanel projectId={project.projectId} onOpenDeployment={onNavigateView ? () => onNavigateView('deployment') : undefined} /> : buildFirst)}
           {viewId === 'preview-validation' && !specDriven && (
             <PreviewValidationView
               project={project}

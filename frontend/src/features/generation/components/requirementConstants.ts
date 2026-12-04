@@ -38,9 +38,21 @@ export const PRIORITY_BADGES: Record<RequirementPriority, { label: string; bg: s
   NICE_TO_HAVE: { label: 'Nice to Have', bg: '#f1f5f9', text: '#475569' }
 };
 
-export const STATUS_CONFIG: Record<RequirementStatus, { label: string; bg: string; text: string; icon: any }> = {
-  APPROVED: { label: 'Approved', bg: '#dcfce7', text: '#166534', icon: ShieldCheck },
-  CONFIRMED: { label: 'Confirmed', bg: '#ecfdf5', text: '#065f46', icon: CheckCircle2 },
+export const STATUS_CONFIG: Record<RequirementStatus, { label: string; bg: string; text: string; tooltip?: string; icon: any }> = {
+  APPROVED: {
+    label: 'Approved',
+    bg: '#E0E7FF',
+    text: '#3730A3',
+    tooltip: 'Approved as part of a frozen specification.',
+    icon: ShieldCheck
+  },
+  CONFIRMED: {
+    label: 'Confirmed',
+    bg: '#DCFCE7',
+    text: '#166534',
+    tooltip: 'Confirmed by reviewer, pending specification approval.',
+    icon: CheckCircle2
+  },
   IN_REVIEW: { label: 'In Review', bg: '#eff6ff', text: '#1d4ed8', icon: Clock },
   HUMAN_EDITED: { label: 'Human Edited', bg: '#f3e8ff', text: '#6b21a8', icon: Edit3 },
   DRAFT: { label: 'Pending Review', bg: '#f8fafc', text: '#475569', icon: Clock },

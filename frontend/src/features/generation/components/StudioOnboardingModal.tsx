@@ -131,7 +131,7 @@ export const StudioOnboardingModal: React.FC<StudioOnboardingModalProps> = ({
             </div>
             <div>
               <h2 id="studio-onboarding-title" style={{ margin: 0, fontSize: '17px', fontWeight: 700, color: '#0F172A' }}>
-                Fiorify Generation Studio — 4-Stage Workflow
+                Fiorify Generation Studio — 6-Stage Workflow
               </h2>
               <p style={{ margin: '2px 0 0', fontSize: '12.5px', color: '#64748B' }}>
                 From SAP DDIC &amp; Business Requirements to a runnable Clean Core Fiori + ABAP RAP application.

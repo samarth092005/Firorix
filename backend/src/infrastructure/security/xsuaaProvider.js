@@ -81,8 +81,7 @@ export class XsuaaAuthenticationProvider {
     const hasScope = (name) => scopes.some((s) => (
       s === name ||
       s.endsWith(`.${name}`) ||
-      s.toLowerCase().endsWith(`.${name.toLowerCase()}`) ||
-      s.toLowerCase().includes(`.${name.toLowerCase()}`)
+      s.toLowerCase().endsWith(`.${name.toLowerCase()}`)
     ));
 
     if (hasScope('FiorifyAdmin') || hasScope('Admin')) {

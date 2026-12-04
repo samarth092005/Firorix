@@ -228,17 +228,17 @@ describe('GEN-05 & GEN-06 Post-Implementation Deep Audit', () => {
     assert.ok(mde.content.includes('@Metadata.layer:'));
     assert.ok(mde.content.includes('lineItem:'));
 
-    // 4. Behavior implementation has explicit TODO items mapped to requirements
+    // 4. Behavior implementation has real EML blocks mapped to requirements
     const handler = classes[0];
     assert.ok(handler.content.includes('/* REQUIREMENT: REQ-01 - Validate Supplier Active'));
     assert.ok(handler.content.includes('/* REQUIREMENT: REQ-02 - Calculate Discount Due Date'));
     assert.ok(handler.content.includes('/* REQUIREMENT: REQ-03 - Release Purchase Order'));
-    assert.ok(handler.content.includes('/* TODO: Read entity buffer using EML'));
-    assert.ok(handler.content.includes('/* TODO: Modify entity fields via EML'));
+    assert.ok(handler.content.includes('READ ENTITIES OF zi_purchaseorder IN LOCAL MODE'));
+    assert.ok(handler.content.includes('MODIFY ENTITIES OF zi_purchaseorder IN LOCAL MODE'));
 
     // 5. Service Definition exposes projections
     assert.ok(srvd[0].content.includes('expose ZC_PurchaseOrder as PurchaseOrder;'));
-    assert.ok(srvd[0].content.includes('expose ZC_PurchaseOrder_PurchaseOrderItem as PurchaseOrderItem;'));
+    assert.ok(srvd[0].content.includes('expose ZC_PurchaseOrderItem as PurchaseOrderItem;'));
 
     // 6. DCL role has PFCG authorization aspect
     assert.ok(dcl[0].content.includes('define role Z_PURCHASEORDER_DCL'));

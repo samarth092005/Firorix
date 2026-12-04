@@ -162,7 +162,7 @@ export class PreviewManager {
       return parseFloat((index * 1250.50).toFixed(2));
     }
     if (field.semanticRole === 'CURRENCY_CODE' || field.type === 'abap.cuky' || nameLower.includes('currency')) {
-      const currencies = ['EUR', 'USD', 'GBP', 'CHF'];
+      const currencies = ['INR', 'EUR', 'USD', 'GBP'];
       return currencies[index % currencies.length];
     }
 

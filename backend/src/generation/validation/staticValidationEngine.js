@@ -129,6 +129,29 @@ export class StaticValidationEngine {
       }
     }
 
+    // Clean Core ABAP Cloud check on Behavior Implementation classes
+    const bimpArtifacts = artifacts.filter((a) => a.artifactType === 'RAP_BEHAVIOR_IMPLEMENTATION');
+    for (const bimp of bimpArtifacts) {
+      // Strip single-line (" ...) and block (/* ... */) comments before scanning statements
+      const codeOnly = String(bimp.content || '')
+        .replace(/\/\*[\s\S]*?\*\//g, '')
+        .replace(/^\s*".*$/gm, '');
+      const forbiddenMatch = codeOnly.match(/\b(CALL\s+FUNCTION|COMMIT\s+WORK|ROLLBACK\s+WORK|EXEC\s+SQL)\b/i);
+      if (forbiddenMatch) {
+        findings.push({
+          ruleId: 'RULE_GEN05_CLEAN_CORE_FORBIDDEN_ABAP',
+          severity: 'ERROR',
+          category: 'ABAP_CLEAN_CORE',
+          artifactId: bimp.artifactId,
+          location: bimp.filePath,
+          message: `Behavior class "${bimp.objectName}" contains non-Clean-Core statement "${forbiddenMatch[1]}".`,
+          explanation: 'ABAP Cloud / S/4HANA 2023 Clean Core forbids classic CALL FUNCTION, COMMIT/ROLLBACK WORK, and native EXEC SQL inside RAP behavior implementations.',
+          suggestedCorrection: 'Replace with released ABAP Cloud EML (READ/MODIFY ENTITIES IN LOCAL MODE) or released Cloud APIs.',
+          evidenceBasis: 'SAP S/4HANA 2023 ABAP Cloud / Clean Core Tier-1 Rules'
+        });
+      }
+    }
+
     // -------------------------------------------------------------
     // STAGE 2: GEN-06 SAP Fiori Elements Static Checks
     // -------------------------------------------------------------

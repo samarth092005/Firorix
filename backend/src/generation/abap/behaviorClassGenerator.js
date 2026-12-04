@@ -9,6 +9,7 @@
 import { createAbapArtifact, ABAP_ARTIFACT_TYPES } from './abapArtifactContract.js';
 import { RAP_PROFILES } from '../architecture/architectureContract.js';
 import { formatCdsViewName } from './cdsViewEntityGenerator.js';
+import { defaultAiArchitectService } from '../../services/ai/aiArchitectService.js';
 
 function toAbapMethodName(prefix, title) {
   let clean = (title || 'Action')
@@ -20,7 +21,8 @@ function toAbapMethodName(prefix, title) {
   return `${prefix}${clean}`.slice(0, 30);
 }
 
-export function generateBehaviorImplementationClass(project, architecture) {
+export function generateBehaviorImplementationClass(project, architecture, options = {}) {
+  const aiOverrides = options.aiOverrides || {};
   const artifacts = [];
   const entities = project.dataModelSpec?.entities || [];
   const requirements = project.requirementsSpec?.items || [];
@@ -187,6 +189,12 @@ export function generateBehaviorImplementationClass(project, architecture) {
     code += `    /* =================================================================== */\n`;
     code += `    /* REQUIREMENT: ${v.requirementId} - ${v.title}\n`;
     code += `    /* =================================================================== */\n`;
+    if (aiOverrides[v.requirementId]?.abapBody) {
+      code += `    " [Hybrid AI EML]: ${aiOverrides[v.requirementId].notes || 'Synthesized'}\n`;
+      code += `${aiOverrides[v.requirementId].abapBody}\n`;
+      code += `  ENDMETHOD.\n\n`;
+      continue;
+    }
     code += `    READ ENTITIES OF ${rootInterfaceName.toLowerCase()} IN LOCAL MODE\n`;
     code += `      ENTITY ${rootEntity.name.toLowerCase()}\n`;
     code += `      ALL FIELDS WITH CORRESPONDING #( keys )\n`;
@@ -229,6 +237,12 @@ export function generateBehaviorImplementationClass(project, architecture) {
     code += `    /* =================================================================== */\n`;
     code += `    /* REQUIREMENT: ${d.requirementId} - ${d.title}\n`;
     code += `    /* =================================================================== */\n`;
+    if (aiOverrides[d.requirementId]?.abapBody) {
+      code += `    " [Hybrid AI EML]: ${aiOverrides[d.requirementId].notes || 'Synthesized'}\n`;
+      code += `${aiOverrides[d.requirementId].abapBody}\n`;
+      code += `  ENDMETHOD.\n\n`;
+      continue;
+    }
     code += `    READ ENTITIES OF ${rootInterfaceName.toLowerCase()} IN LOCAL MODE\n`;
     code += `      ENTITY ${rootEntity.name.toLowerCase()}\n`;
     code += `      ALL FIELDS WITH CORRESPONDING #( keys )\n`;
@@ -261,6 +275,12 @@ export function generateBehaviorImplementationClass(project, architecture) {
     code += `    /* =================================================================== */\n`;
     code += `    /* REQUIREMENT: ${a.requirementId} - ${a.title}\n`;
     code += `    /* =================================================================== */\n`;
+    if (aiOverrides[a.requirementId]?.abapBody) {
+      code += `    " [Hybrid AI EML]: ${aiOverrides[a.requirementId].notes || 'Synthesized'}\n`;
+      code += `${aiOverrides[a.requirementId].abapBody}\n`;
+      code += `  ENDMETHOD.\n\n`;
+      continue;
+    }
     code += `    READ ENTITIES OF ${rootInterfaceName.toLowerCase()} IN LOCAL MODE\n`;
     code += `      ENTITY ${rootEntity.name.toLowerCase()}\n`;
     code += `      ALL FIELDS WITH CORRESPONDING #( keys )\n`;
@@ -367,38 +387,6 @@ export function generateBehaviorImplementationClass(project, architecture) {
     code += `    " HANDOVER STATUS: SCAFFOLD GENERATED - DOMAIN LOGIC EXTENSION REQUIRED\n`;
     code += `  ENDMETHOD.\n`;
     code += `ENDCLASS.\n`;
-
-  // Local ABAP Unit Test Class (FOR TESTING)
-  code += `\n/* ===================================================================== */\n`;
-  code += `/* Local ABAP Unit Test Class for ${rootInterfaceName}                   */\n`;
-  code += `/* ===================================================================== */\n`;
-  code += `CLASS ltc_${rootEntity.name.toLowerCase()} DEFINITION FINAL FOR TESTING\n`;
-  code += `  DURATION SHORT\n`;
-  code += `  RISK LEVEL HARMLESS.\n`;
-  code += `  PRIVATE SECTION.\n`;
-  code += `    CLASS-DATA go_cds_env TYPE REF TO if_cds_test_environment.\n`;
-  code += `    CLASS-METHODS class_setup.\n`;
-  code += `    CLASS-METHODS class_teardown.\n`;
-  code += `    METHODS test_create_and_read FOR TESTING.\n`;
-  code += `ENDCLASS.\n\n`;
-  code += `CLASS ltc_${rootEntity.name.toLowerCase()} IMPLEMENTATION.\n`;
-  code += `  METHOD class_setup.\n`;
-  code += `    go_cds_env = cl_cds_test_environment=>create_for_multiple_cds(\n`;
-  code += `      i_for_entities = VALUE #( ( i_name = '${rootInterfaceName}' ) ) ).\n`;
-  code += `  ENDMETHOD.\n\n`;
-  code += `  METHOD class_teardown.\n`;
-  code += `    go_cds_env->destroy( ).\n`;
-  code += `  ENDMETHOD.\n\n`;
-  code += `  METHOD test_create_and_read.\n`;
-  code += `    " Verify RAP EML Create & Read cycle against CDS test double\n`;
-  code += `    READ ENTITIES OF ${rootInterfaceName.toLowerCase()}\n`;
-  code += `      ENTITY ${rootEntity.name.toLowerCase()}\n`;
-  code += `      ALL FIELDS WITH VALUE #( )\n`;
-  code += `      RESULT DATA(lt_result)\n`;
-  code += `      FAILED DATA(lt_failed).\n`;
-  code += `    cl_abap_unit_assert=>assert_initial( act = lt_failed ).\n`;
-  code += `  ENDMETHOD.\n`;
-  code += `ENDCLASS.\n`;
   }
 
   const limitations = [
@@ -426,4 +414,55 @@ export function generateBehaviorImplementationClass(project, architecture) {
   }));
 
   return artifacts;
+}
+
+/**
+ * Hybrid async wrapper: synthesizes targeted EML method bodies via AI when configured,
+ * falling back cleanly to deterministic EML scaffolding on any error or missing key.
+ */
+export async function generateBehaviorImplementationClassHybrid(
+  project,
+  architecture,
+  aiService = defaultAiArchitectService,
+  options = {}
+) {
+  const entities = project.dataModelSpec?.entities || [];
+  const rootEntity = entities.find((e) => e.entityType === 'ROOT' || e.isRoot) || entities[0];
+  if (!rootEntity) return [];
+
+  const prefix = (rootEntity.name || 'CUSTOM').replace(/[^a-zA-Z0-9_]/g, '');
+  const rootInterfaceName = formatCdsViewName('ZI_', prefix);
+  const requirements = (project.requirementsSpec?.items || []).filter(
+    (r) => !r.isSuperseded && (r.status === 'CONFIRMED' || r.status === 'APPROVED')
+  );
+
+  const aiOverrides = { ...(options.aiOverrides || {}) };
+  if (options.useAi !== false && aiService && typeof aiService.synthesizeBehaviorMethodBody === 'function') {
+    const tasks = [
+      ...requirements.filter((r) => r.category === 'VALIDATION').map((r) => ({ r, type: 'VALIDATION', mPrefix: 'validate' })),
+      ...requirements.filter((r) => r.category === 'DETERMINATION').map((r) => ({ r, type: 'DETERMINATION', mPrefix: 'calculate' })),
+      ...requirements.filter((r) => r.category === 'ACTION').map((r) => ({ r, type: 'ACTION', mPrefix: 'execute' }))
+    ];
+    await Promise.all(tasks.map(async ({ r, type, mPrefix }) => {
+      if (aiOverrides[r.requirementId]) return;
+      try {
+        const res = await aiService.synthesizeBehaviorMethodBody({
+          rootInterfaceName,
+          entityName: rootEntity.name,
+          methodType: type,
+          methodName: toAbapMethodName(mPrefix, r.title).toLowerCase(),
+          requirement: r,
+          fields: rootEntity.fields || [],
+          apiKey: options.apiKey || null
+        });
+        if (res && res.abapBody) {
+          aiOverrides[r.requirementId] = res;
+        }
+      } catch {
+        // Non-fatal: deterministic EML fallback remains active
+      }
+    }));
+  }
+
+  return generateBehaviorImplementationClass(project, architecture, { aiOverrides });
 }

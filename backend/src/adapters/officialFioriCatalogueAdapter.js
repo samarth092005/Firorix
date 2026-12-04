@@ -373,11 +373,11 @@ export class OfficialFioriCatalogueAdapter {
   /**
    * Executes a direct query against the official Fiori Apps Reference Library OData endpoint.
    */
-  async queryLibrary(filter = '', top = 10) {
+  async queryLibrary(filter = '', top = 10, endpoint = this.baseUrl) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.timeoutMs);
 
-    let url = `${this.baseUrl}?$top=${top}&$format=json`;
+    let url = `${endpoint || this.baseUrl}?$top=${top}&$format=json`;
     if (filter && filter.trim().length > 0) {
       url += `&$filter=${encodeURIComponent(filter.trim())}`;
     }

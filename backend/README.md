@@ -63,14 +63,14 @@ npm start
 | `GET` | `/api/v1/health` | Health check and S21 connection metadata |
 | `GET` | `/api/v1/systems` | Landscape registry (S21-200 LIVE, S21-200-DEMO, S4H-DEV-200) |
 | `POST` | `/api/v1/tcode-search` | Evidence-based T-Code search and Fiori matching |
-| `GET` | `/api/v1/gateway-smoke-test` | Isolated SAP Gateway Catalog smoke test via BTP Destination S21 (Protected) |
+| `GET` | `/api/v1/gateway-smoke-test` | Isolated SAP Gateway Catalog smoke test via BTP Destination S21_FIORI (Protected) |
 
 ### Environment Variables
 
 | Variable | Default | Purpose |
 |---|---|---|
 | `PORT` | `4004` | HTTP server port |
-| `SAP_DESTINATION_NAME` | `S21` | Target BTP Destination name |
+| `SAP_DESTINATION_NAME` | `S21_FIORI` | Target BTP Destination name |
 | `SAP_CLIENT` | `200` | Target SAP Client |
 | `SAP_TIMEOUT_MS` | `10000` | Request timeout in milliseconds |
 | `Fiorify_ADMIN_SECRET` | *(empty)* | Administrative secret required for `/api/v1/gateway-smoke-test` |

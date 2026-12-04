@@ -17,13 +17,22 @@ export const FINDING_TYPES = Object.freeze({
   ROLE: 'ROLE',
   FIELD_DEFINITION: 'FIELD_DEFINITION',
   SCREEN_FIELD: 'SCREEN_FIELD',
+  FIELD: 'FIELD',
+  FIELD_LABEL: 'FIELD_LABEL',
   SAMPLE_RECORD_SET: 'SAMPLE_RECORD_SET',
   BUSINESS_RULE_STATEMENT: 'BUSINESS_RULE_STATEMENT',
   STATUS_VALUE: 'STATUS_VALUE',
   STATUS_TRANSITION_HINT: 'STATUS_TRANSITION_HINT',
+  STATUS_INDICATOR: 'STATUS_INDICATOR',
+  VALIDATION_MESSAGE: 'VALIDATION_MESSAGE',
   SCREEN: 'SCREEN',
+  TAB: 'TAB',
+  UI_SECTION: 'UI_SECTION',
+  BUTTON: 'BUTTON',
   ACTION_CANDIDATE: 'ACTION_CANDIDATE',
   NAVIGATION_HINT: 'NAVIGATION_HINT',
+  TABLE: 'TABLE',
+  TABLE_COLUMN: 'TABLE_COLUMN',
   TABLE_COLUMNS: 'TABLE_COLUMNS'
 });
 
@@ -284,23 +293,59 @@ export function deriveFindings({ evidenceId, method, blocks = [], baseConfidence
  * Validates and converts a vision provider's screen description into
  * findings. Unknown or malformed parts are dropped and reported, never guessed.
  */
-export function findingsFromVision({ evidenceId, providerId, screen }) {
+export function findingsFromVision({ evidenceId, providerId, screen, sourceFilename = null, provenance = null }) {
   const out = [];
   const warnings = [];
   const method = `VISION:${providerId}`;
+  const prov = provenance || (providerId === 'fixture' ? 'MOCK_PROVIDER' : 'EXTERNAL_VISION_AI');
   if (!screen || typeof screen !== 'object') {
     return { findings: [], warnings: ['Vision provider returned no structured screen description.'] };
   }
   const clamp = (n) => Math.max(0, Math.min(1, Number(n)));
   const conf = (c, d) => (Number.isFinite(Number(c)) ? clamp(c) : d);
   const bbox = (b) => (Array.isArray(b) && b.length === 4 && b.every((n) => Number.isFinite(Number(n))) ? b.map(Number) : null);
+  const locWithScreenshot = (base) => (sourceFilename ? { ...base, screenshot: sourceFilename } : base);
+
   const title = typeof screen.screenTitle === 'string' ? screen.screenTitle.trim() : '';
+  const screenType = typeof screen.screenType === 'string' ? screen.screenType.trim() : null;
+  const transactionCode = typeof screen.transactionCode === 'string' ? screen.transactionCode.trim() : null;
   if (title) {
-    out.push(make(evidenceId, method, FINDING_TYPES.SCREEN, norm(title), { name: title }, {
-      location: { image: true }, confidence: conf(screen.titleConfidence, 0.7), rule: 'VISION_SCREEN_TITLE',
+    out.push(make(evidenceId, method, FINDING_TYPES.SCREEN, norm(title), {
+      name: title,
+      ...(screenType ? { screenType } : {}),
+      ...(transactionCode ? { transactionCode } : {})
+    }, {
+      location: locWithScreenshot({ image: true }), confidence: conf(screen.titleConfidence, 0.7), rule: 'VISION_SCREEN_TITLE',
+      provenance: prov,
       uncertainty: ['Read from an image by a vision model.']
     }));
   } else warnings.push('No screen title recognised.');
+
+  for (const tab of Array.isArray(screen.tabs) ? screen.tabs : []) {
+    if (!tab || typeof tab.label !== 'string' || !tab.label.trim()) continue;
+    out.push(make(evidenceId, method, FINDING_TYPES.TAB, `${norm(title)}.${norm(tab.label)}`, {
+      label: tab.label.trim(),
+      active: typeof tab.active === 'boolean' ? tab.active : null,
+      screen: title || null
+    }, {
+      location: locWithScreenshot({ region: bbox(tab.bbox) }), confidence: conf(tab.confidence, 0.65), rule: 'VISION_TAB',
+      provenance: prov,
+      uncertainty: ['Visible tab label only; tab contents outside this screenshot are unverified.']
+    }));
+  }
+
+  for (const sec of Array.isArray(screen.sections) ? screen.sections : []) {
+    if (!sec || typeof sec.title !== 'string' || !sec.title.trim()) continue;
+    out.push(make(evidenceId, method, FINDING_TYPES.UI_SECTION, `${norm(title)}.${norm(sec.title)}`, {
+      title: sec.title.trim(),
+      screen: title || null
+    }, {
+      location: locWithScreenshot({ region: bbox(sec.bbox) }), confidence: conf(sec.confidence, 0.65), rule: 'VISION_SECTION',
+      provenance: prov,
+      uncertainty: ['Visible UI section grouping only.']
+    }));
+  }
+
   for (const f of Array.isArray(screen.fields) ? screen.fields : []) {
     if (!f || typeof f.label !== 'string' || !f.label.trim()) { warnings.push('Dropped a field without a label.'); continue; }
     out.push(make(evidenceId, method, FINDING_TYPES.SCREEN_FIELD, `${norm(title)}.${norm(f.label)}`, {
@@ -309,29 +354,100 @@ export function findingsFromVision({ evidenceId, providerId, screen }) {
       sampleValue: typeof f.value === 'string' ? f.value : null,
       controlType: typeof f.controlType === 'string' ? f.controlType : null
     }, {
-      location: { region: bbox(f.bbox) }, confidence: conf(f.confidence, 0.65), rule: 'VISION_FIELD',
+      location: locWithScreenshot({ region: bbox(f.bbox) }), confidence: conf(f.confidence, 0.65), rule: 'VISION_FIELD',
+      provenance: prov,
       uncertainty: ['Visible label only: technical name, type and optionality are unknown.']
     }));
   }
   for (const b of Array.isArray(screen.buttons) ? screen.buttons : []) {
     if (!b || typeof b.label !== 'string' || !b.label.trim()) continue;
     out.push(make(evidenceId, method, FINDING_TYPES.ACTION_CANDIDATE, `${norm(title)}.${norm(b.label)}`, { label: b.label.trim(), screen: title || null }, {
-      location: { region: bbox(b.bbox) }, confidence: conf(b.confidence, 0.6), rule: 'VISION_BUTTON',
+      location: locWithScreenshot({ region: bbox(b.bbox) }), confidence: conf(b.confidence, 0.6), rule: 'VISION_BUTTON',
+      provenance: prov,
       uncertainty: ['A visible button does not define the action’s business effect.']
     }));
   }
   for (const t of Array.isArray(screen.tables) ? screen.tables : []) {
     if (!t || !Array.isArray(t.columns) || t.columns.length === 0) continue;
-    out.push(make(evidenceId, method, FINDING_TYPES.TABLE_COLUMNS, `${norm(title)}.${norm(t.title || 'table')}`, { screen: title || null, columns: t.columns.map(String) }, {
-      location: { region: bbox(t.bbox) }, confidence: conf(t.confidence, 0.6), rule: 'VISION_TABLE'
+    const cols = t.columns.map(String);
+    out.push(make(evidenceId, method, FINDING_TYPES.TABLE_COLUMNS, `${norm(title)}.${norm(t.title || 'table')}`, {
+      screen: title || null,
+      ...(t.title ? { title: String(t.title).trim() } : {}),
+      columns: cols
+    }, {
+      location: locWithScreenshot({ region: bbox(t.bbox) }), confidence: conf(t.confidence, 0.6), rule: 'VISION_TABLE',
+      provenance: prov,
+      uncertainty: ['Column headers read from screenshot; underlying data types require confirmation.']
+    }));
+  }
+  for (const st of Array.isArray(screen.statusIndicators) ? screen.statusIndicators : []) {
+    if (!st || typeof st.label !== 'string' || !st.label.trim()) continue;
+    out.push(make(evidenceId, method, FINDING_TYPES.STATUS_INDICATOR, `${norm(title)}.${norm(st.label)}`, {
+      label: st.label.trim(),
+      value: typeof st.value === 'string' ? st.value.trim() : null,
+      status: typeof st.status === 'string' ? st.status.trim() : null,
+      screen: title || null
+    }, {
+      location: locWithScreenshot({ region: bbox(st.bbox) }), confidence: conf(st.confidence, 0.6), rule: 'VISION_STATUS_INDICATOR',
+      provenance: prov,
+      uncertainty: ['Visible status indicator only; full status lifecycle requires confirmation.']
+    }));
+  }
+  for (const vm of Array.isArray(screen.validationMessages) ? screen.validationMessages : []) {
+    if (!vm || typeof vm.text !== 'string' || !vm.text.trim()) continue;
+    out.push(make(evidenceId, method, FINDING_TYPES.VALIDATION_MESSAGE, `${norm(title)}.${norm(vm.text)}`, {
+      text: vm.text.trim(),
+      severity: typeof vm.severity === 'string' ? vm.severity.trim() : 'INFO',
+      targetField: typeof vm.targetField === 'string' ? vm.targetField.trim() : null,
+      screen: title || null
+    }, {
+      location: locWithScreenshot({ region: bbox(vm.bbox) }), confidence: conf(vm.confidence, 0.6), rule: 'VISION_VALIDATION_MESSAGE',
+      provenance: prov,
+      uncertainty: ['Visible message on screenshot; exact validation condition requires confirmation.']
     }));
   }
   for (const n of Array.isArray(screen.navigationHints) ? screen.navigationHints : []) {
     if (!n || typeof n.toScreen !== 'string') continue;
     out.push(make(evidenceId, method, FINDING_TYPES.NAVIGATION_HINT, `${norm(title)}>${norm(n.toScreen)}`, { fromScreen: title || null, trigger: n.trigger || null, toScreen: n.toScreen }, {
-      location: { image: true }, confidence: conf(n.confidence, 0.4), rule: 'VISION_NAVIGATION',
+      location: locWithScreenshot({ image: true }), confidence: conf(n.confidence, 0.4), rule: 'VISION_NAVIGATION',
+      provenance: prov,
       uncertainty: ['Navigation inferred from a single image; hypothesis only.']
     }));
   }
   return { findings: out, warnings };
+}
+
+/**
+ * Derives conservative screenshot findings from local OCR text lines when no
+ * external vision provider is enabled or authorized.
+ */
+export function findingsFromScreenshotOcr({ evidenceId, providerId, pages = [], sourceFilename = null }) {
+  const out = [];
+  const method = `OCR:${providerId}`;
+  const uncertainty = ['Recognised by local OCR on screenshot; layout and control types are unverified.'];
+  for (const p of pages) {
+    (p.lines || []).forEach((rawLine, idx) => {
+      const line = String(rawLine || '').trim();
+      if (!line) return;
+      const loc = sourceFilename ? { page: p.page || 1, line: idx + 1, ocr: true, screenshot: sourceFilename } : { page: p.page || 1, line: idx + 1, ocr: true };
+      if (/^(error|warning|invalid|required|mandatory)\b/i.test(line)) {
+        out.push(make(evidenceId, method, FINDING_TYPES.VALIDATION_MESSAGE, `ocr.${idx}.${norm(line)}`, { text: line, severity: 'WARNING' }, {
+          location: loc, confidence: 0.5, rule: 'OCR_VALIDATION_LINE', provenance: 'LOCAL_OCR', uncertainty
+        }));
+      } else if (/^status\s*[:\-]\s*(.+)$/i.test(line)) {
+        const val = line.replace(/^status\s*[:\-]\s*/i, '').trim();
+        out.push(make(evidenceId, method, FINDING_TYPES.STATUS_INDICATOR, `ocr.${idx}.${norm(val)}`, { label: 'Status', value: val }, {
+          location: loc, confidence: 0.5, rule: 'OCR_STATUS_LINE', provenance: 'LOCAL_OCR', uncertainty
+        }));
+      } else {
+        const kv = line.match(/^([A-Za-z][A-Za-z0-9 /_-]{1,40}):\s*(.*)$/);
+        if (kv) {
+          out.push(make(evidenceId, method, FINDING_TYPES.SCREEN_FIELD, `ocr.${norm(kv[1])}`, { label: kv[1].trim(), sampleValue: kv[2].trim() || null }, {
+            location: loc, confidence: 0.5, rule: 'OCR_LABEL_VALUE_LINE', provenance: 'LOCAL_OCR', uncertainty
+          }));
+        }
+      }
+    });
+  }
+  return out;
 }

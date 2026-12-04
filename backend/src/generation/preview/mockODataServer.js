@@ -44,8 +44,11 @@ export function startMockODataServer(project, architecture, port, syntheticStore
         return;
       }
 
-      // Handle CORS
-      res.setHeader('Access-Control-Allow-Origin', '*');
+      // Handle CORS (strictly loopback same-host; no wildcard *)
+      const reqOrigin = req.headers.origin;
+      if (reqOrigin && /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/i.test(reqOrigin)) {
+        res.setHeader('Access-Control-Allow-Origin', reqOrigin);
+      }
       res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, PUT, DELETE, OPTIONS');
       res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, OData-Version, OData-MaxVersion, If-Match');
 
@@ -139,8 +142,8 @@ export function startMockODataServer(project, architecture, port, syntheticStore
 async function handleODataOperation(req, res, odataPath, queryParams, project, architecture, syntheticStore, startTime) {
   const entities = project.dataModelSpec?.entities || [];
 
-  // Match: EntitySet or EntitySet(KeyVal) or EntitySet(KeyVal)/NavigationProperty
-  const entityMatch = odataPath.match(/^([a-zA-Z0-9_]+)(?:\((?:'([^']*)'|([0-9]+))\))?(?:\/([a-zA-Z0-9_]+))?$/);
+  // Match: EntitySet or EntitySet('str' | 123 | guid | Key=val,IsActiveEntity=true) or .../NavigationProperty
+  const entityMatch = odataPath.match(/^([a-zA-Z0-9_]+)(?:\(([^)]+)\))?(?:\/([a-zA-Z0-9_]+))?$/);
   if (!entityMatch) {
     const err = new Error(`Resource "${odataPath}" not found.`);
     err.code = 'NOT_FOUND';
@@ -148,8 +151,14 @@ async function handleODataOperation(req, res, odataPath, queryParams, project, a
     throw err;
   }
 
-  const [, entitySetName, strKey, numKey, navProperty] = entityMatch;
-  const keyVal = strKey !== undefined ? strKey : numKey;
+  const [, entitySetName, rawKeyExpr, navProperty] = entityMatch;
+  let keyVal;
+  if (rawKeyExpr !== undefined) {
+    const firstPart = rawKeyExpr.split(',')[0].trim();
+    const kvMatch = firstPart.match(/^[a-zA-Z0-9_]+=(.+)$/);
+    const raw = kvMatch ? kvMatch[1].trim() : firstPart;
+    keyVal = raw.replace(/^'|'$/g, '');
+  }
   const entity = entities.find((e) => e.name === entitySetName);
 
   if (!entity) {
@@ -182,7 +191,7 @@ async function handleODataOperation(req, res, odataPath, queryParams, project, a
 
         if (targetEntity) {
           const childRecords = (syntheticStore[targetEntity.name] || []).filter((c) => String(c[keyField?.name]) === String(keyVal));
-          const queryResult = executeODataQuery(childRecords, queryParams);
+          const queryResult = executeODataQuery(childRecords, queryParams, { syntheticStore, parentKeyField: keyField?.name });
           res.writeHead(200, { 'Content-Type': 'application/json;odata.metadata=minimal;charset=utf-8', 'OData-Version': '4.0' });
           res.end(JSON.stringify(queryResult));
           defaultPreviewSessionStore.logRequest(project.projectId, { method: req.method, url: req.url, status: 200, durationMs: Date.now() - startTime });
@@ -200,7 +209,7 @@ async function handleODataOperation(req, res, odataPath, queryParams, project, a
     }
 
     // Collection Read
-    const queryResult = executeODataQuery(entityRecords, queryParams);
+    const queryResult = executeODataQuery(entityRecords, queryParams, { syntheticStore, parentKeyField: keyField?.name });
     res.writeHead(200, { 'Content-Type': 'application/json;odata.metadata=minimal;charset=utf-8', 'OData-Version': '4.0' });
     res.end(JSON.stringify(queryResult));
     defaultPreviewSessionStore.logRequest(project.projectId, { method: req.method, url: req.url, status: 200, durationMs: Date.now() - startTime });

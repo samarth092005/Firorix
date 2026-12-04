@@ -210,7 +210,10 @@ export class DomainIntelligenceEngine {
           sourceRequirementIds: reqIdsAll.slice(0, 2)
         });
       }
-    } else if (Array.isArray(dataReqs.candidateEntities) && dataReqs.candidateEntities.length > 0) {
+    } else if (
+      Array.isArray(dataReqs.candidateEntities) &&
+      dataReqs.candidateEntities.length > 0
+    ) {
       // 2. Custom / Unregistered Domain: Build strictly from candidateEntities & customer dataRequirements
       const hasCustomerTables = dataReqs.candidateEntities.some(
         (e) => e.provenance === EVIDENCE_CLASSIFICATIONS.CUSTOMER_PROVIDED || e.provenance === EVIDENCE_CLASSIFICATIONS.VERIFIED

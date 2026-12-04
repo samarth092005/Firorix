@@ -62,7 +62,6 @@ export const UnifiedDiscoveryWorkspace: React.FC<UnifiedDiscoveryWorkspaceProps>
   const [isVerificationModalOpen, setIsVerificationModalOpen] = useState<boolean>(false);
   const [isRolesExpanded, setIsRolesExpanded] = useState<boolean>(false);
   const [isProceeding, setIsProceeding] = useState<boolean>(false);
-  const [useMcp, setUseMcp] = useState<boolean>(true);
 
   // Business Scope & Intake (Expandable Drawer)
   const [isScopeDrawerOpen, setIsScopeDrawerOpen] = useState<boolean>(false);
@@ -72,37 +71,39 @@ export const UnifiedDiscoveryWorkspace: React.FC<UnifiedDiscoveryWorkspaceProps>
   const [activeCategory, setActiveCategory] = useState<'ALL' | 'FI' | 'MM' | 'SD' | 'CUSTOM'>('ALL');
   const [isScopeCustomized, setIsScopeCustomized] = useState<boolean>(false);
 
-  // Available systems from live registry with mockSapAdapter fallback
-  const [availableSystems, setAvailableSystems] = useState(() => mockSapAdapter.getAvailableSystems());
+  // Single active target landscape (S21-200)
+  const [availableSystems, setAvailableSystems] = useState(() => {
+    const all = mockSapAdapter.getAvailableSystems();
+    const primary = all.find((s) => s.systemId === 'S21-200') || all.find((s) => s.mode === 'LIVE_SAP') || all[0];
+    return primary ? [primary] : [];
+  });
 
   useEffect(() => {
     let mounted = true;
     apiClient.getSystems()
       .then((res: any) => {
         if (!mounted) return;
-        const list = Array.isArray(res) ? res : res?.systems;
+        const list = Array.isArray(res) ? res : (res?.systems || res?.value);
         if (Array.isArray(list) && list.length > 0) {
-          const seenNames = new Set<string>();
-          const deduped = list
-            .map((s: any) => ({
-              systemId: s.systemId || s.id,
-              systemName: s.systemName || s.name || s.systemId || s.id,
-              client: s.client || '200',
-              release: s.release || s.targetRelease || 'SAP S/4HANA 2023 Private Edition',
-              mode: (s.mode === 'LIVE_SAP' || s.mode === 'MOCK' ? s.mode : ((s.systemId || s.id) === 'S21-200' ? 'LIVE_SAP' : 'MOCK')) as 'LIVE_SAP' | 'MOCK',
-              active: s.active ?? true
-            }))
-            .filter((s) => {
-              const key = `${s.systemName}::${s.client}`;
-              if (seenNames.has(key)) return false;
-              seenNames.add(key);
-              return true;
-            });
-          setAvailableSystems(deduped);
+          const mapped = list.map((s: any) => ({
+            systemId: s.systemId || s.id,
+            systemName: s.systemName || s.name || s.systemId || s.id,
+            client: s.client || '200',
+            release: s.release || s.targetRelease || 'SAP S/4HANA 2023 Private Edition',
+            mode: (s.mode === 'LIVE_SAP' || s.mode === 'MOCK' ? s.mode : ((s.systemId || s.id) === 'S21-200' || (s.systemId || s.id) === 'S21' ? 'LIVE_SAP' : 'MOCK')) as 'LIVE_SAP' | 'MOCK',
+            active: s.active ?? true
+          }));
+          const primary = mapped.find((s) => s.systemId === 'S21-200') || mapped.find((s) => s.mode === 'LIVE_SAP') || mapped[0];
+          if (primary) {
+            setAvailableSystems([primary]);
+            setSystemId(primary.systemId);
+            setClient(primary.client);
+            setTargetRelease(primary.release);
+          }
         }
       })
       .catch(() => {
-        // Keep mockSapAdapter systems when backend is offline
+        // Keep primary fallback when backend is offline
       });
     return () => {
       mounted = false;
@@ -184,7 +185,8 @@ export const UnifiedDiscoveryWorkspace: React.FC<UnifiedDiscoveryWorkspaceProps>
 
     try {
       const requestId = `REQ-${Date.now().toString().slice(-6)}-${cleanTcode}`;
-      const isLiveSystem = sysId === 'S21-200';
+      const selectedSys = availableSystems.find((s) => s.systemId === sysId);
+      const isLiveSystem = sysId === 'S21-200' || sysId === 'S21' || selectedSys?.mode === 'LIVE_SAP';
 
       setProgressState('SEARCHING_TRANSACTION');
 
@@ -200,8 +202,8 @@ export const UnifiedDiscoveryWorkspace: React.FC<UnifiedDiscoveryWorkspaceProps>
           targetRelease,
           language: 'EN',
           useLiveSap: isLiveSystem,
-          mcpOptions: { enabled: useMcp },
-          useMcp
+          mcpOptions: { enabled: true },
+          useMcp: true
         });
 
         if (pipelineRes && pipelineRes.discovery) {
@@ -385,7 +387,7 @@ export const UnifiedDiscoveryWorkspace: React.FC<UnifiedDiscoveryWorkspaceProps>
               matchingFioriApp: candidateApp,
               assessmentResult: resolvedAssessmentResult,
               recommendation: resolvedRecommendation,
-              fitScore: candidateApp ? (mcpPipelineResult?.matching?.bestCandidate?.overallScore || 92) : (metadata?.classification === 'CUSTOM' ? 75 : 50),
+              fitScore: candidateApp ? (mcpPipelineResult?.matching?.bestCandidate?.overallScore || 92) : (metadata?.classification === 'CUSTOM' ? 75 : 0),
               programName:
                 metadata.programName && metadata.programName !== 'Pending DDIC Read'
                   ? metadata.programName
@@ -595,41 +597,6 @@ export const UnifiedDiscoveryWorkspace: React.FC<UnifiedDiscoveryWorkspaceProps>
                 </div>
               );
             })()}
-
-            <button
-              type="button"
-              onClick={() => setUseMcp((prev) => !prev)}
-              title="Toggle SAP Fiori MCP Assisted Discovery"
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '5px',
-                padding: '4px 10px',
-                borderRadius: '14px',
-                backgroundColor: useMcp ? '#EFF6FF' : '#F8FAFC',
-                border: `1px solid ${useMcp ? '#93C5FD' : '#E2E8F0'}`,
-                color: useMcp ? '#1D4ED8' : '#64748B',
-                fontWeight: 600,
-                fontSize: '11.5px',
-                cursor: 'pointer'
-              }}
-            >
-              <Sparkles size={12} />
-              <span>MCP Assisted: {useMcp ? 'ON' : 'OFF'}</span>
-            </button>
-
-            <div
-              style={{
-                padding: '4px 10px',
-                borderRadius: '14px',
-                backgroundColor: '#F8FAFC',
-                border: '1px solid #E2E8F0',
-                color: '#475569',
-                fontWeight: 600
-              }}
-            >
-              📚 18,225+ Catalogue Apps
-            </div>
           </div>
         </div>
 
@@ -717,23 +684,31 @@ export const UnifiedDiscoveryWorkspace: React.FC<UnifiedDiscoveryWorkspaceProps>
             </div>
           </div>
 
-          {/* Target System Select */}
+          {/* Single Active Target System */}
           <div>
             <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: 'var(--fiori-navy, #102A43)', marginBottom: '5px', letterSpacing: '0.3px' }}>
               SAP LANDSCAPE
             </label>
-            <select
-              className="fiori-select"
-              value={systemId}
-              onChange={(e) => handleSystemChange(e.target.value)}
-              style={{ width: '100%', boxSizing: 'border-box', height: '42px', fontSize: '12.5px', borderRadius: '8px' }}
+            <div
+              style={{
+                height: '42px',
+                padding: '0 12px',
+                borderRadius: '8px',
+                border: '1px solid #E2E8F0',
+                backgroundColor: '#F8FAFC',
+                display: 'flex',
+                alignItems: 'center',
+                fontSize: '12.5px',
+                fontWeight: 600,
+                color: '#1E293B',
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis'
+              }}
+              title={availableSystems[0]?.systemName || `${systemId} (Client ${client})`}
             >
-              {availableSystems.map((sys) => (
-                <option key={sys.systemId} value={sys.systemId}>
-                  {sys.systemName || sys.systemId}
-                </option>
-              ))}
-            </select>
+              {availableSystems[0]?.systemName || `${systemId} (Client ${client})`}
+            </div>
           </div>
 
           {/* Inspect Button & Quick Reset */}
@@ -977,111 +952,6 @@ export const UnifiedDiscoveryWorkspace: React.FC<UnifiedDiscoveryWorkspaceProps>
                   </div>
                 </div>
               ))}
-            </div>
-          </div>
-
-          {/* 3 Architecture Pillar Capability Boxes */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '14px' }}>
-            {/* Box 1 */}
-            <div
-              style={{
-                backgroundColor: '#FFFFFF',
-                border: '1px solid #E2E8F0',
-                borderRadius: '10px',
-                padding: '18px',
-                boxShadow: '0 1px 3px rgba(0,0,0,0.03)',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: '10px'
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <div style={{ width: '32px', height: '32px', borderRadius: '8px', backgroundColor: '#EFF6FF', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                  <Database size={17} color="#0066FF" />
-                </div>
-                <div>
-                  <div style={{ fontSize: '13px', fontWeight: 700, color: '#0F172A' }}>Live SAP DDIC Probing</div>
-                  <div style={{ fontSize: '11px', color: '#64748B' }}>Target S21 Client 200</div>
-                </div>
-              </div>
-              <p style={{ fontSize: '12px', color: '#475569', lineHeight: 1.4, margin: 0 }}>
-                Corroborates transaction existence via SAP Data Dictionary tables (TSTC, TADIR, TDEVC) and Gateway OData catalog services.
-              </p>
-              <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: 'auto', paddingTop: '6px' }}>
-                {['TSTC Program', 'TADIR Object', 'TDEVC Package', 'SU24 Auth'].map((tag) => (
-                  <span key={tag} style={{ fontSize: '10px', fontWeight: 600, backgroundColor: '#F1F5F9', color: '#475569', padding: '2px 6px', borderRadius: '4px' }}>
-                    {tag}
-                  </span>
-                ))}
-              </div>
-            </div>
-
-            {/* Box 2 */}
-            <div
-              style={{
-                backgroundColor: '#FFFFFF',
-                border: '1px solid #E2E8F0',
-                borderRadius: '10px',
-                padding: '18px',
-                boxShadow: '0 1px 3px rgba(0,0,0,0.03)',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: '10px'
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <div style={{ width: '32px', height: '32px', borderRadius: '8px', backgroundColor: '#F0FDF4', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                  <Layers size={17} color="#16A34A" />
-                </div>
-                <div>
-                  <div style={{ fontSize: '13px', fontWeight: 700, color: '#0F172A' }}>Official Fiori Catalogue</div>
-                  <div style={{ fontSize: '11px', color: '#64748B' }}>18,225+ S/4HANA Apps</div>
-                </div>
-              </div>
-              <p style={{ fontSize: '12px', color: '#475569', lineHeight: 1.4, margin: 0 }}>
-                Matches transactions to standard official Fiori apps, determining App IDs, UI technologies (Elements vs Freestyle), and semantic objects.
-              </p>
-              <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: 'auto', paddingTop: '6px' }}>
-                {['18,225+ Apps', 'Official Successor', 'FAL OData', 'UI5 / Elements'].map((tag) => (
-                  <span key={tag} style={{ fontSize: '10px', fontWeight: 600, backgroundColor: '#F0FDF4', color: '#166534', padding: '2px 6px', borderRadius: '4px' }}>
-                    {tag}
-                  </span>
-                ))}
-              </div>
-            </div>
-
-            {/* Box 3 */}
-            <div
-              style={{
-                backgroundColor: '#FFFFFF',
-                border: '1px solid #E2E8F0',
-                borderRadius: '10px',
-                padding: '18px',
-                boxShadow: '0 1px 3px rgba(0,0,0,0.03)',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: '10px'
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <div style={{ width: '32px', height: '32px', borderRadius: '8px', backgroundColor: '#FAF5FF', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                  <ShieldCheck size={17} color="#9333EA" />
-                </div>
-                <div>
-                  <div style={{ fontSize: '13px', fontWeight: 700, color: '#0F172A' }}>Clean Core Fit-Gap</div>
-                  <div style={{ fontSize: '11px', color: '#64748B' }}>5-Dimension Deterministic Scoring</div>
-                </div>
-              </div>
-              <p style={{ fontSize: '12px', color: '#475569', lineHeight: 1.4, margin: 0 }}>
-                Evaluates Functional (35%), Technical (25%), Process (15%), Roles (15%), and Compatibility (10%) to guide Adopt, Configure, or Build.
-              </p>
-              <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: 'auto', paddingTop: '6px' }}>
-                {['Functional 35%', 'Technical 25%', 'Process 15%', 'Roles 15%'].map((tag) => (
-                  <span key={tag} style={{ fontSize: '10px', fontWeight: 600, backgroundColor: '#FAF5FF', color: '#6B21A8', padding: '2px 6px', borderRadius: '4px' }}>
-                    {tag}
-                  </span>
-                ))}
-              </div>
             </div>
           </div>
         </div>
@@ -1713,7 +1583,13 @@ export const UnifiedDiscoveryWorkspace: React.FC<UnifiedDiscoveryWorkspaceProps>
                             boxShadow: '0 2px 4px rgba(0, 102, 255, 0.25)'
                           }}
                         >
-                          <span>{isProceeding ? 'Opening Generation Studio...' : 'Proceed to Generation Studio (Build Custom App)'}</span>
+                          <span>
+                            {isProceeding
+                              ? 'Opening Generation Studio...'
+                              : /^[ZY]/i.test(metadata.tcode || '')
+                                ? 'Modernize Custom T-Code (Screenshots → App)'
+                                : 'Generate Fiori Elements App (RAP)'}
+                          </span>
                           <ArrowRight size={14} />
                         </button>
                       </>

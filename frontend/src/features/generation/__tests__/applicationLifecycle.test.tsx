@@ -76,8 +76,8 @@ describe('application lifecycle panels', () => {
       [FindingsReviewPanel, 'Evidence findings review'],
       [SpecificationReviewPanel, 'Application specification'],
       [DesignReviewPanel, 'Application design'],
-      [ApplicationBuildPanel, 'Generate the application'],
-      [ApplicationRuntimePanel, 'Run the generated application'],
+      [ApplicationBuildPanel, 'Build Application'],
+      [ApplicationRuntimePanel, 'Live Application Preview'],
       [ApplicationExportPanel, 'Download the application']
     ] as const) {
       const html = renderToString(<El projectId="GEN-1" />);

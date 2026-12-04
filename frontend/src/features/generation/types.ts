@@ -243,6 +243,8 @@ export interface RequirementsUiPreferences {
   customUiNotes?: string;
   renamedLabels?: Record<string, string>;
   customActions?: Array<{ label: string }>;
+  uiApproved?: boolean;
+  uiApprovedAt?: string;
 }
 
 export interface PreviewCopilotDiff {

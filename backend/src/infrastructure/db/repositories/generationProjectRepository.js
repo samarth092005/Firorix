@@ -341,7 +341,7 @@ export class GenerationProjectRepository {
       artifactRegistry,
       activityHistory: eventsRes.rows.map(e => ({
         eventId: e.event_id,
-        timestamp: e.timestamp.toISOString(),
+        timestamp: e.timestamp instanceof Date ? e.timestamp.toISOString() : (e.timestamp || null),
         author: e.author,
         actorId: e.actor_id,
         action: e.action,
@@ -354,8 +354,8 @@ export class GenerationProjectRepository {
       modernizationOutcome: row.modernization_outcome || 'BUILD',
       approvedBy: row.approved_by || null,
       approvedAt: row.approved_at ? (row.approved_at.toISOString ? row.approved_at.toISOString() : row.approved_at) : null,
-      createdAt: row.created_at.toISOString(),
-      updatedAt: row.updated_at.toISOString()
+      createdAt: row.created_at instanceof Date ? row.created_at.toISOString() : (row.created_at || null),
+      updatedAt: row.updated_at instanceof Date ? row.updated_at.toISOString() : (row.updated_at || null)
     };
     } catch (err) {
       await client.query('ROLLBACK;').catch(() => {});

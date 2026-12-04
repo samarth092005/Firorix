@@ -29,6 +29,9 @@ export function adaptParameterizedSql(sql, params = [], dialect = 'postgres') {
   if (dialect !== 'hana' || !sql || typeof sql !== 'string') {
     return { sql, params };
   }
+  if (!/\$\d+/.test(sql)) {
+    return { sql, params };
+  }
   const expandedParams = [];
   const adaptedSql = sql.replace(/\$(\d+)/g, (_match, numStr) => {
     const idx = parseInt(numStr, 10) - 1;
@@ -158,32 +161,31 @@ export function translatePostgresSqlToHana(sql, params = []) {
  * Wraps a HanaAdapter in a DatabasePool-compatible interface for repositories.
  */
 export function createHanaPoolWrapper(hanaAdapter) {
-  const execQuery = async (sql, params = []) => {
+  const execOnTarget = async (target, sql, params = []) => {
+    const trimmed = String(sql || '').trim().replace(/;+$/, '');
+    if (/^(BEGIN|COMMIT|ROLLBACK)$/i.test(trimmed)) {
+      return target.query(trimmed, []);
+    }
     const { sql: hanaSql, params: hanaParams, skip } = translatePostgresSqlToHana(sql, params);
     if (skip || !hanaSql) {
       return { rows: [], rowCount: 0 };
     }
-    // Pass already-adapted ? SQL directly through hanaAdapter
-    return hanaAdapter.query(hanaSql, hanaParams);
+    return target.query(hanaSql, hanaParams);
+  };
+
+  const acquireClient = async () => {
+    const client = await hanaAdapter.getClient();
+    return {
+      query: (sql, params = []) => execOnTarget(client, sql, params),
+      release: () => client.release()
+    };
   };
 
   return {
     getDialect: () => 'hana',
-    query: execQuery,
-    getClient: async () => {
-      await hanaAdapter.getClient();
-      return {
-        query: execQuery,
-        release: () => {}
-      };
-    },
-    connect: async () => {
-      await hanaAdapter.getClient();
-      return {
-        query: execQuery,
-        release: () => {}
-      };
-    }
+    query: (sql, params = []) => execOnTarget(hanaAdapter, sql, params),
+    getClient: acquireClient,
+    connect: acquireClient
   };
 }
 

@@ -320,18 +320,24 @@ export class DeploymentOrchestrationService {
       throw err;
     }
 
-    const approverRole = userContext.role || approvalData.approverRole || 'CHIEF_ARCHITECT';
+    const approverId = userContext.id;
+    const approverRole = userContext.role;
     const allowedRoles = ['CHIEF_ARCHITECT', 'LEAD_ARCHITECT', 'ADMIN'];
-    if (!allowedRoles.includes(approverRole)) {
-      const err = new Error(`Role "${approverRole}" is not authorized to approve SAP deployment plans. Required: ${allowedRoles.join(', ')}.`);
+    if (!approverRole || !allowedRoles.includes(approverRole)) {
+      const err = new Error(`Role "${approverRole || 'NONE'}" is not authorized to approve SAP deployment plans. Required: ${allowedRoles.join(', ')}.`);
       err.code = 'UNAUTHORIZED_APPROVER';
+      throw err;
+    }
+
+    if (plan.createdBy && approverId && plan.createdBy === approverId) {
+      const err = new Error('Separation of Duties violation: deployment plan creator cannot approve their own deployment plan.');
+      err.code = 'SEPARATION_OF_DUTIES_VIOLATION';
+      err.statusCode = 403;
       throw err;
     }
 
     const approvedAt = new Date().toISOString();
     const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(); // 24h validity
-
-    const approverId = userContext.id || 'chief-architect';
     const signaturePayload = `${plan.id}:${plan.planHash}:${plan.artifactManifestHash}:${approverId}:${approvedAt}`;
     const signResult = await this.signatureService.signPayload(signaturePayload);
     const signatureHash = signResult.signature;

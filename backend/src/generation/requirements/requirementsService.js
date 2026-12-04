@@ -22,6 +22,7 @@ import { defaultGenerationProjectStore } from '../projects/generationProjectStor
 import { defaultAssessmentStore } from '../../services/assessmentStore.js';
 import { LIFECYCLE_STATUSES } from '../contracts/generationProjectContract.js';
 import { normalizeRequirementEvidenceLinks } from '../evidence/evidenceService.js';
+import { validateBusinessRule } from './businessRuleValidator.js';
 
 /**
  * Confirmation and approval have dedicated, audited actions
@@ -115,6 +116,18 @@ export class RequirementsService {
     }
 
     assertNoGovernedRequirementFields(payload, 'create');
+    if (payload.ruleSpec !== undefined && payload.ruleSpec !== null) {
+      const entityFields = project.dataModelSpec?.entities?.[0]?.fields || [];
+      const existingItems = project.requirementsSpec?.items || [];
+      const ruleCheck = validateBusinessRule(payload.ruleSpec, { requirements: existingItems, entityFields });
+      if (!ruleCheck.valid) {
+        const err = new Error(ruleCheck.errors.join(' '));
+        err.code = 'VALIDATION_ERROR';
+        err.details = { errors: ruleCheck.errors, warnings: ruleCheck.warnings };
+        throw err;
+      }
+      payload = { ...payload, ruleSpec: ruleCheck.normalizedRuleSpec };
+    }
     if (payload.relatedEvidenceReferences !== undefined) {
       payload = {
         ...payload,
@@ -186,6 +199,17 @@ export class RequirementsService {
     assertNoGovernedRequirementFields(patch, 'update');
     patch = { ...patch };
     for (const field of IMMUTABLE_REQUIREMENT_FIELDS) delete patch[field];
+    if (patch.ruleSpec !== undefined && patch.ruleSpec !== null) {
+      const entityFields = project.dataModelSpec?.entities?.[0]?.fields || [];
+      const ruleCheck = validateBusinessRule(patch.ruleSpec, { requirements: items, entityFields });
+      if (!ruleCheck.valid) {
+        const err = new Error(ruleCheck.errors.join(' '));
+        err.code = 'VALIDATION_ERROR';
+        err.details = { errors: ruleCheck.errors, warnings: ruleCheck.warnings };
+        throw err;
+      }
+      patch.ruleSpec = ruleCheck.normalizedRuleSpec;
+    }
     if (patch.relatedEvidenceReferences !== undefined) {
       patch.relatedEvidenceReferences = normalizeRequirementEvidenceLinks(
         patch.relatedEvidenceReferences,
@@ -688,18 +712,51 @@ export class RequirementsService {
     }
 
     const currentSpec = project.requirementsSpec || { specVersion: 1, items: [] };
-    const items = [...(currentSpec.items || [])];
+    let items = [...(currentSpec.items || [])];
+    const isCustomTcode = /^[ZY]/i.test(String(project.sourceTransactionCode || '').trim());
+    if (isCustomTcode) {
+      const isEvidenceBacked = (r) =>
+        (Array.isArray(r.sourceFindingIds) && r.sourceFindingIds.length > 0) ||
+        r.evidenceClassification === 'CUSTOMER_PROVIDED' ||
+        (r.sourceType === 'MANUAL_INPUT' && r.evidenceClassification !== 'AI_INFERRED' && r.source !== 'DOMAIN_ARCHETYPE');
+      const hasConfirmedEvidenceReq = items.some(
+        (r) => !r.isSuperseded && isEvidenceBacked(r) && (r.status === REQUIREMENT_STATUSES.CONFIRMED || r.status === REQUIREMENT_STATUSES.APPROVED)
+      );
+      if (hasConfirmedEvidenceReq) {
+        const supersedeNow = new Date().toISOString();
+        items = items.map((r) =>
+          !r.isSuperseded && !isEvidenceBacked(r) && r.status === REQUIREMENT_STATUSES.DRAFT
+            ? { ...r, isSuperseded: true, supersededReason: 'Superseded in favor of customer evidence-backed requirements', updatedAt: supersedeNow }
+            : r
+        );
+      }
+    }
     const sourceIntel = project.assessmentContext?.sourceIntelligence || null;
     const { duplicates, conflicts } = this.intelligenceEngine.detectDuplicatesAndContradictions(items, sourceIntel);
     const summary = this.computeRequirementsSummary(items, conflicts);
 
-    if (!summary.isGateSatisfied) {
+    if (!summary.isGateSatisfied || summary.missingAcceptanceCriteriaCount > 0) {
+      const parts = [];
+      if (summary.mustHaveOutstandingCount > 0) {
+        parts.push(`${summary.mustHaveOutstandingCount} MUST_HAVE unconfirmed (${summary.mustHaveOutstandingIds.join(', ')})`);
+      }
+      if (summary.missingAcceptanceCriteriaCount > 0) {
+        parts.push(`${summary.missingAcceptanceCriteriaCount} missing acceptance criteria (${summary.missingAcceptanceCriteriaIds.join(', ')})`);
+      }
+      if (summary.needsClarificationCount > 0) {
+        parts.push(`${summary.needsClarificationCount} needing clarification`);
+      }
+      if (summary.unresolvedCriticalConflicts > 0) {
+        parts.push(`${summary.unresolvedCriticalConflicts} critical conflicts`);
+      }
       const err = new Error(
-        `Cannot approve Requirements Specification: confirmed=${summary.confirmedCount + summary.approvedCount}, ` +
-        `mustHaveOutstanding=${summary.mustHaveOutstandingCount}, needsClarification=${summary.needsClarificationCount}, ` +
-        `criticalConflicts=${summary.unresolvedCriticalConflicts}.`
+        `Cannot approve Requirements Specification: ${parts.length > 0 ? parts.join('; ') : `confirmed=${summary.confirmedCount + summary.approvedCount}`}.`
       );
       err.code = 'VALIDATION_ERROR';
+      err.details = {
+        mustHaveOutstandingIds: summary.mustHaveOutstandingIds,
+        missingAcceptanceCriteriaIds: summary.missingAcceptanceCriteriaIds
+      };
       throw err;
     }
 
@@ -771,6 +828,8 @@ export class RequirementsService {
     let rejectedCount = 0;
     let draftCount = 0;
     let mustHaveOutstandingCount = 0;
+    const mustHaveOutstandingIds = [];
+    const missingAcceptanceCriteriaIds = [];
 
     for (const r of activeItems) {
       if (r.status === REQUIREMENT_STATUSES.APPROVED) {
@@ -799,6 +858,14 @@ export class RequirementsService {
           r.status === REQUIREMENT_STATUSES.NEEDS_CLARIFICATION
         ) {
           mustHaveOutstandingCount++;
+          mustHaveOutstandingIds.push(r.requirementId);
+        }
+      }
+
+      if (r.status !== REQUIREMENT_STATUSES.REJECTED && r.status !== REQUIREMENT_STATUSES.DEFERRED) {
+        const criteria = Array.isArray(r.acceptanceCriteria) ? r.acceptanceCriteria : [];
+        if (criteria.length === 0) {
+          missingAcceptanceCriteriaIds.push(r.requirementId);
         }
       }
     }
@@ -827,6 +894,9 @@ export class RequirementsService {
       draftCount,
       pendingCount,
       mustHaveOutstandingCount,
+      mustHaveOutstandingIds,
+      missingAcceptanceCriteriaCount: missingAcceptanceCriteriaIds.length,
+      missingAcceptanceCriteriaIds,
       unresolvedCriticalConflicts,
       isGateSatisfied,
       isSpecApproved,

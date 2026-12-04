@@ -193,12 +193,12 @@ describe('Fiorify DB-010 & Comprehensive Audit Remediation Verification', () => 
   // Dialect Parity & Migration Safety Lock
   // ========================================================
   describe('Database Migrations Parity & Production Safety Lock', () => {
-    it('1. DialectMigrationRunner discovers all 7 HANA migrations (parity with core schema)', () => {
+    it('1. DialectMigrationRunner discovers all 8 HANA migrations (parity with PostgreSQL schema)', () => {
       const runner = new DialectMigrationRunner({ dialect: 'hana' });
       const available = runner.getAvailableMigrations();
       const versions = available.map((m) => m.version);
 
-      assert.deepStrictEqual(versions, ['001', '002', '003', '004', '005', '006', '007']);
+      assert.deepStrictEqual(versions, ['001', '002', '003', '004', '005', '006', '007', '008']);
       for (const mig of available) {
         assert.ok(mig.downContent, `Down migration script must exist for HANA migration ${mig.version}`);
       }

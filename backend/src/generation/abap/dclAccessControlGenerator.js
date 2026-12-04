@@ -37,7 +37,7 @@ export function generateDclAccessControl(project, architecture) {
   const rootInterfaceName = formatCdsViewName('ZI_', prefix);
   const dclRoleName = `${formatCdsViewName('Z_', prefix).slice(0, 26)}_DCL`.toUpperCase();
 
-  const tcode = (project.transactionCode || project.baseTransaction || '').toUpperCase();
+  const tcode = (project.sourceTransactionCode || project.transactionCode || project.baseTransaction || '').toUpperCase();
   const entityName = (rootEntity.name || '').toUpperCase();
   const businessName = (rootEntity.businessName || '').toUpperCase();
   const combinedContext = `${tcode} ${entityName} ${businessName}`;

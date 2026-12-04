@@ -89,9 +89,11 @@ export const BuildWorkspaceView: React.FC<BuildWorkspaceViewProps> = ({
           fiori: 'running'
         }));
 
+        const rootEnt = project.dataModelSpec?.entities?.find((e: any) => e.entityType === 'ROOT' || e.isRoot) || project.dataModelSpec?.entities?.[0];
+        const entityPrefix = (rootEnt?.name || project.projectId || 'custom').replace(/[^a-zA-Z0-9_]/g, '').toLowerCase();
         const fioriRes = await frontendGenerationProjectService.generateFiori(project.projectId, {
           ...(project.requirementsSpec?.uiPreferences || {}),
-          appId: `com.fiorify.custom.${project.projectId.toLowerCase().replace(/[^a-z0-9]/g, '')}`,
+          appId: `com.fiorify.custom.${entityPrefix}`,
           pageTitle: project.projectName,
           forceOverwrite: true
         });

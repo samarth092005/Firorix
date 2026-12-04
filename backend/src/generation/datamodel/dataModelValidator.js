@@ -89,7 +89,7 @@ export class DataModelValidator {
     const entityIdMap = new Map();
 
     for (const entity of entities) {
-      const upperName = entity.name.toUpperCase().trim();
+      const upperName = String(entity.name || '').toUpperCase().trim();
       entityIdMap.set(entity.entityId, entity);
 
       if (entityNameMap.has(upperName)) {
@@ -137,7 +137,7 @@ export class DataModelValidator {
       // Check duplicate fields within entity
       const fieldNameSet = new Set();
       for (const field of fields) {
-        const fieldUpper = field.name.toUpperCase().trim();
+        const fieldUpper = String(field.name || '').toUpperCase().trim();
         if (fieldNameSet.has(fieldUpper)) {
           addFinding(
             'RULE_STRUC_DUPLICATE_FIELD',
@@ -224,8 +224,8 @@ export class DataModelValidator {
 
     const compositionGraph = new Map(); // parent -> [children]
     for (const rel of relationships) {
-      const sourceEntity = entityIdMap.get(rel.sourceEntityId) || entityNameMap.get(rel.sourceEntityId);
-      const targetEntity = entityIdMap.get(rel.targetEntityId) || entityNameMap.get(rel.targetEntityId);
+      const sourceEntity = entityIdMap.get(rel.sourceEntityId) || entityNameMap.get(String(rel.sourceEntityId || '').toUpperCase().trim());
+      const targetEntity = entityIdMap.get(rel.targetEntityId) || entityNameMap.get(String(rel.targetEntityId || '').toUpperCase().trim());
 
       // Check source and target existence
       if (!sourceEntity) {
@@ -308,8 +308,8 @@ export class DataModelValidator {
       // Check field mapping
       if (Array.isArray(rel.mapping) && targetEntity) {
         for (const mapItem of rel.mapping) {
-          const srcField = sourceEntity.fields.find((f) => f.name.toUpperCase() === mapItem.sourceField.toUpperCase());
-          const tgtField = targetEntity.fields.find((f) => f.name.toUpperCase() === mapItem.targetField.toUpperCase());
+          const srcField = sourceEntity.fields.find((f) => String(f.name || '').toUpperCase() === String(mapItem.sourceField || '').toUpperCase());
+          const tgtField = targetEntity.fields.find((f) => String(f.name || '').toUpperCase() === String(mapItem.targetField || '').toUpperCase());
 
           if (!srcField) {
             addFinding(

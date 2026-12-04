@@ -217,6 +217,12 @@ export class DialectMigrationRunner {
   }
 
   async migrateUp(options = {}) {
+    // Serialize in-process concurrent migration calls
+    const prev = DialectMigrationRunner._migrationMutex || Promise.resolve();
+    let releaseMutex;
+    DialectMigrationRunner._migrationMutex = new Promise((resolve) => { releaseMutex = resolve; });
+    await prev;
+
     const client = await this.adapter.getClient();
     const results = {
       dialect: this.dialect,
@@ -225,7 +231,12 @@ export class DialectMigrationRunner {
       errors: []
     };
 
+    let advisoryLocked = false;
     try {
+      if (this.dialect === 'postgres') {
+        await client.query('SELECT pg_advisory_lock(88421001);');
+        advisoryLocked = true;
+      }
       await this.ensureMigrationsTable(client);
       const applied = await this.getAppliedMigrations(client);
       const appliedMap = new Map(applied.map((m) => [m.version, m]));
@@ -294,9 +305,13 @@ export class DialectMigrationRunner {
 
       return results;
     } finally {
+      if (advisoryLocked) {
+        await client.query('SELECT pg_advisory_unlock(88421001);').catch(() => {});
+      }
       if (typeof client.release === 'function') {
         client.release();
       }
+      if (releaseMutex) releaseMutex();
     }
   }
 

@@ -18,7 +18,7 @@ function buildSampleMockRows(entity, count = 5) {
   const requesters = ['Sarah Jenkins', 'David Mueller', 'Elena Rostova', 'Kenji Sato', 'Maria Garcia'];
   const departments = ['Sales Operations', 'Global Procurement', 'Supply Chain Ops', 'Finance & Controlling', 'Enterprise IT'];
   const priorities = ['HIGH', 'MEDIUM', 'LOW', 'CRITICAL', 'HIGH'];
-  const currencies = ['USD', 'GBP', 'CHF', 'EUR', 'USD'];
+  const currencies = ['INR', 'EUR', 'GBP', 'USD', 'INR'];
   const plants = ['1000', '1100', '2000', '3000'];
   const companies = ['1010', '1710', '2010', '3010'];
   for (let i = 1; i <= count; i++) {
@@ -252,7 +252,9 @@ export function generateFioriProjectScaffolding(project, architecture, uiConfig 
     },
     dependencies: {},
     devDependencies: {
-      '@ui5/cli': '^3.0.0'
+      '@ui5/cli': '^3.0.0',
+      '@sap/ux-ui5-tooling': '^1.15.0',
+      '@sap-ux/ui5-middleware-fe-mockserver': '^2.1.0'
     }
   };
 
@@ -450,13 +452,27 @@ const METADATA_PATH = path.join(__dirname, 'webapp', 'localService', 'metadata.x
 const MOCKDATA_DIR = path.join(__dirname, 'webapp', 'localService', 'mockdata');
 const ENTITIES = ${JSON.stringify(entityNames)};
 
+const MOCK_STORE = {};
+
 function readMockRows(entityName) {
+  if (MOCK_STORE[entityName]) return MOCK_STORE[entityName];
   const file = path.join(MOCKDATA_DIR, entityName + '.json');
-  if (!fs.existsSync(file)) return [];
-  try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return []; }
+  if (!fs.existsSync(file)) { MOCK_STORE[entityName] = []; return MOCK_STORE[entityName]; }
+  try { MOCK_STORE[entityName] = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { MOCK_STORE[entityName] = []; }
+  return MOCK_STORE[entityName];
 }
 
-function handleSubRequest(method, rawUrl) {
+function matchKey(row, keyExpr) {
+  if (!keyExpr) return false;
+  const clean = keyExpr.replace(/^['"]|['"]$/g, '');
+  const kv = clean.match(/^(\\w+)=(.+)$/);
+  const targetVal = kv ? kv[2].replace(/^['"]|['"]$/g, '') : clean;
+  if (kv && row[kv[1]] !== undefined) return String(row[kv[1]]) === targetVal;
+  return Object.values(row).some((v) => String(v) === targetVal);
+}
+
+function handleSubRequest(method, rawUrl, rawBody) {
+  const m = String(method || 'GET').toUpperCase();
   const cleanUrl = rawUrl.split('?')[0];
   const rel = cleanUrl.startsWith(SERVICE_URI) ? cleanUrl.slice(SERVICE_URI.length) : cleanUrl.replace(/^\\/+/, '');
   if (rel === '$metadata') {
@@ -470,8 +486,28 @@ function handleSubRequest(method, rawUrl) {
   const entityName = ENTITIES.find((n) => rel === n || rel.startsWith(n + '('));
   if (entityName) {
     const rows = readMockRows(entityName);
-    if (rel.includes('(')) {
-      const payload = { '@odata.context': '../$metadata#' + entityName + '/$entity', ...(rows[0] || {}) };
+    let parsed = {};
+    if (rawBody) { try { parsed = JSON.parse(rawBody); } catch { parsed = {}; } }
+    const keyMatch = rel.match(/\\(([^)]+)\\)/);
+    if (m === 'POST' && !keyMatch) {
+      const id = parsed.ID || parsed.id || ('MOCK-' + (Date.now() % 100000));
+      const created = { ID: id, ...parsed };
+      rows.unshift(created);
+      return { status: 201, headers: { 'Content-Type': 'application/json; charset=utf-8' }, body: JSON.stringify({ '@odata.context': '$metadata#' + entityName + '/$entity', ...created }) };
+    }
+    if (keyMatch) {
+      const idx = rows.findIndex((r) => matchKey(r, keyMatch[1]));
+      const targetIdx = idx >= 0 ? idx : 0;
+      if (m === 'DELETE') {
+        if (rows.length > 0 && idx >= 0) rows.splice(idx, 1);
+        return { status: 204, headers: { 'Content-Type': 'application/json' }, body: '' };
+      }
+      if (m === 'PATCH' || m === 'PUT') {
+        if (rows[targetIdx]) Object.assign(rows[targetIdx], parsed);
+        const updated = rows[targetIdx] || parsed;
+        return { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8' }, body: JSON.stringify({ '@odata.context': '../$metadata#' + entityName + '/$entity', ...updated }) };
+      }
+      const payload = { '@odata.context': '../$metadata#' + entityName + '/$entity', ...(rows[targetIdx] || {}) };
       return { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8' }, body: JSON.stringify(payload) };
     }
     const payload = { '@odata.context': '$metadata#' + entityName, '@odata.count': rows.length, value: rows };
@@ -508,10 +544,12 @@ const server = http.createServer((req, res) => {
       const boundary = m ? m[1].replace(/^"|"$/g, '') : 'batch_mock';
       const parts = body.split('--' + boundary).filter((p) => p.includes('HTTP/1.1'));
       const out = parts.map((part) => {
-        const lineMatch = part.match(/(GET|POST|PATCH|DELETE)\\s+([^\\s]+)\\s+HTTP\\/1\\.1/);
+        const lineMatch = part.match(/(GET|POST|PATCH|PUT|DELETE)\\s+([^\\s]+)\\s+HTTP\\/1\\.1/);
         const subMethod = lineMatch ? lineMatch[1] : 'GET';
         const subUrl = lineMatch ? lineMatch[2] : SERVICE_URI;
-        const r = handleSubRequest(subMethod, subUrl);
+        const bodyIdx = part.search(/\\r?\\n\\r?\\n\\{/);
+        const subBody = bodyIdx >= 0 ? part.slice(bodyIdx).trim() : '';
+        const r = handleSubRequest(subMethod, subUrl, subBody);
         return '--' + boundary + '\\r\\nContent-Type: application/http\\r\\nContent-Transfer-Encoding: binary\\r\\n\\r\\nHTTP/1.1 ' + r.status + ' OK\\r\\nContent-Type: ' + r.headers['Content-Type'] + '\\r\\nOData-Version: 4.0\\r\\n\\r\\n' + r.body + '\\r\\n';
       }).join('') + '--' + boundary + '--\\r\\n';
       res.writeHead(200, { 'Content-Type': 'multipart/mixed; boundary=' + boundary });
@@ -521,9 +559,13 @@ const server = http.createServer((req, res) => {
   }
 
   if (urlPath.startsWith(SERVICE_URI)) {
-    const r = handleSubRequest(req.method, req.url);
-    res.writeHead(r.status, r.headers);
-    res.end(r.body);
+    let body = '';
+    req.on('data', (c) => (body += c));
+    req.on('end', () => {
+      const r = handleSubRequest(req.method, req.url, body);
+      res.writeHead(r.status, r.headers);
+      res.end(r.body);
+    });
     return;
   }
 

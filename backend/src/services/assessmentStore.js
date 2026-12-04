@@ -1297,12 +1297,13 @@ export class AssessmentStore {
   /**
    * Archives an assessment record (PERSIST-02).
    */
-  async archive(id, author = 'System Administrator', comment = 'Assessment archived.') {
+  async archive(id, author = 'System Administrator', comment = 'Assessment archived.', userContext = null) {
     return await this.update(
       id,
       { lifecycleStatus: LIFECYCLE_STATES.ARCHIVED, status: 'ARCHIVED', action: 'ARCHIVED' },
       author,
-      comment
+      comment,
+      userContext
     );
   }
 
@@ -1633,7 +1634,9 @@ export class AssessmentStore {
           throw err;
         }
 
-        const isArchitectApproved = isActorAuthorized && isClientRequestingApproval;
+        const isStrictMode = process.env.NODE_ENV === 'production' || process.env.FIORIFY_ENFORCE_AUTH === 'true';
+        const allowSelfServiceBuild = !isStrictMode && !hasStandardCandidate;
+        const isArchitectApproved = allowSelfServiceBuild || (isActorAuthorized && isClientRequestingApproval);
 
         const justification = String(
           details.justification ||

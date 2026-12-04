@@ -69,7 +69,10 @@ export const ReviewExportView: React.FC<ReviewExportViewProps> = ({
     };
   }, [project.projectId, acknowledgedWarnings]);
 
+  const exportLockRef = React.useRef(false);
   const handleExport = async () => {
+    if (exportLockRef.current || exporting) return;
+    exportLockRef.current = true;
     setExporting(true);
     setErrorMsg(null);
     try {
@@ -92,6 +95,7 @@ export const ReviewExportView: React.FC<ReviewExportViewProps> = ({
     } catch (err: any) {
       setErrorMsg(err.message || 'Export packaging failed.');
     } finally {
+      exportLockRef.current = false;
       setExporting(false);
     }
   };
@@ -418,7 +422,7 @@ export const ReviewExportView: React.FC<ReviewExportViewProps> = ({
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '14px', fontWeight: 700, color: '#0F172A' }}>
                 <Package size={16} color="#0066FF" />
-                <span>ZIP Package Contents Preview ({artList.length + 5} files)</span>
+                <span>ZIP Package Contents Preview ({artList.length + 9} files)</span>
               </div>
               <span style={{ fontSize: '11px', color: '#64748B' }}>abapGit + Eclipse ADT Ready</span>
             </div>

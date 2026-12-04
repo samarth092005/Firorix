@@ -108,7 +108,7 @@ describe('Fiorify S3 SAP Connectivity — S/4HANA 2023 / S21 Integration', () =>
       },
       sdkGetDestination: async () => ({
         name: 'S21',
-        url: 'http://kbl_fiori:8000',
+        url: 'http://sap-s21.internal:8000',
         proxyType: 'OnPremise',
         authentication: 'BasicAuthentication',
         username: 'int_samarth',
@@ -121,7 +121,7 @@ describe('Fiorify S3 SAP Connectivity — S/4HANA 2023 / S21 Integration', () =>
 
     assert.strictEqual(resolved.success, true);
     assert.strictEqual(resolved.destination.name, 'S21');
-    assert.strictEqual(resolved.destination.url, 'http://kbl_fiori:8000');
+    assert.strictEqual(resolved.destination.url, 'http://sap-s21.internal:8000');
     assert.strictEqual(resolved.destination.proxyType, 'OnPremise');
     assert.strictEqual(resolved.destination.password, undefined); // Never leaks password
   });
@@ -148,8 +148,8 @@ describe('Fiorify S3 SAP Connectivity — S/4HANA 2023 / S21 Integration', () =>
     const destProvider = {
       resolve: async () => ({
         success: true,
-        destination: { name: 'S21', url: 'http://kbl_fiori:8000' },
-        rawDestination: { name: 'S21', url: 'http://kbl_fiori:8000', username: 'u', password: 'p' },
+        destination: { name: 'S21', url: 'http://sap-s21.internal:8000' },
+        rawDestination: { name: 'S21', url: 'http://sap-s21.internal:8000', username: 'u', password: 'p' },
         provenance: 'TEST_FIXTURE'
       }),
       validateConfig: () => ({ isValid: true, issues: [] })
@@ -219,8 +219,8 @@ describe('Fiorify S3 SAP Connectivity — S/4HANA 2023 / S21 Integration', () =>
     const destProvider = {
       resolve: async () => ({
         success: true,
-        destination: { name: 'S21', url: 'http://kbl_fiori:8000' },
-        rawDestination: { name: 'S21', url: 'http://kbl_fiori:8000' },
+        destination: { name: 'S21', url: 'http://sap-s21.internal:8000' },
+        rawDestination: { name: 'S21', url: 'http://sap-s21.internal:8000' },
         provenance: 'TEST_FIXTURE'
       }),
       validateConfig: () => ({ isValid: true, issues: [] })

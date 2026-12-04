@@ -472,6 +472,58 @@ Return JSON:
       uiPreferencesPatch: patch
     };
   }
+
+  /**
+   * Synthesizes a Clean Core ABAP Cloud EML method body for a RAP behavior method
+   * (validation, determination, or action). Returns null if unconfigured or unsafe.
+   */
+  async synthesizeBehaviorMethodBody({
+    rootInterfaceName,
+    entityName,
+    methodType,
+    methodName,
+    requirement,
+    fields = [],
+    apiKey = null
+  }) {
+    const resolvedKey = apiKey || process.env.GEMINI_API_KEY || null;
+    if (!resolvedKey || !requirement) return null;
+
+    const fieldSummary = fields.map((f) => `${f.name}:${f.type}${f.isKey ? '(KEY)' : ''}`).join(', ');
+    const systemInstruction = [
+      'You are an SAP S/4HANA 2023 Clean Core ABAP Cloud RAP expert.',
+      'Return ONLY valid JSON: {"abapBody": "<ABAP statements>", "notes": "<short summary>"}.',
+      'Rules: Emit ONLY statements inside METHOD..ENDMETHOD (no METHOD/ENDMETHOD lines).',
+      'Use ONLY released ABAP Cloud EML (READ ENTITIES OF ... IN LOCAL MODE, MODIFY ENTITIES OF ... IN LOCAL MODE, failed-..., reported-..., cl_abap_context_info).',
+      'NEVER use CALL FUNCTION, COMMIT WORK, ROLLBACK WORK, EXEC SQL, or SELECT * FROM non-released tables.',
+      'Use ONLY field names from the provided field list.'
+    ].join(' ');
+
+    const promptText = `Entity: ${entityName} (Root Interface: ${rootInterfaceName})
+Method Type: ${methodType} (${methodName})
+Fields: ${fieldSummary}
+Requirement: ${requirement.requirementId} - ${requirement.title}
+Description: ${requirement.description || requirement.title}
+RuleSpec: ${JSON.stringify(requirement.ruleSpec || {})}`;
+
+    const raw = await this._callGeminiJson({
+      parts: [{ text: promptText }],
+      systemInstruction,
+      apiKey: resolvedKey,
+      timeoutMs: 12000
+    });
+
+    if (!raw || typeof raw.abapBody !== 'string') return null;
+    const body = raw.abapBody.trim();
+    if (!body || body.length > 6000) return null;
+    if (/\b(CALL\s+FUNCTION|COMMIT\s+WORK|ROLLBACK\s+WORK|EXEC\s+SQL)\b/i.test(body)) {
+      return null;
+    }
+    return {
+      abapBody: body,
+      notes: String(raw.notes || 'Synthesized via Gemini ABAP Cloud EML')
+    };
+  }
 }
 
 export const defaultAiArchitectService = new AiArchitectService();

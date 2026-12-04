@@ -329,7 +329,11 @@ export const ModernizationDecisionPanel: React.FC<ModernizationDecisionPanelProp
       return;
     }
 
-    const hasStandardMatch = Boolean(assessment.matchingFioriApp?.appId || candidates.length > 0 || (assessment.fitGapScore && assessment.fitGapScore >= 50));
+    const hasStandardMatch = Boolean(
+      assessment.matchingFioriApp?.appId ||
+      candidates.length > 0 ||
+      (assessment.assessmentResult !== 'NO_VERIFIED_MATCH' && assessment.assessmentResult !== 'CUSTOM_RAP_REQUIRED' && assessment.fitGapScore && assessment.fitGapScore >= 50)
+    );
     if (hasStandardMatch && !architectApproved) {
       setBuildError('Clean Core Guardrail: Standard SAP Fiori candidates exist. Initiating custom Generation Studio build requires documented justification and Lead Enterprise Architect sign-off.');
       setBuildSaveStatus('ERROR');
@@ -349,18 +353,18 @@ export const ModernizationDecisionPanel: React.FC<ModernizationDecisionPanelProp
       targetRelease: assessment.release || assessment.targetRelease || 'SAP S/4HANA 2023 Private Edition',
       systemId: currentSystemId,
       client: currentClient,
-      programName: assessment.programName || 'SAPMF05A',
-      packageName: assessment.packageName || 'FBAS',
+      programName: assessment.programName || 'PENDING_VERIFICATION',
+      packageName: assessment.packageName || 'PENDING_VERIFICATION',
       classification: assessment.classification || 'STANDARD',
       recommendationOutcome,
       architectApproved: true,
       architectName,
       architectSignOffTimestamp: new Date().toISOString(),
       verifiedMetadata: {
-        programName: assessment.programName || 'SAPMF05A',
-        screenNumber: assessment.screenNumber || '0100',
-        packageName: assessment.packageName || 'FBAS',
-        softwareComponent: assessment.softwareComponent || 'S4CORE 108 SP0003'
+        programName: assessment.programName || 'PENDING_VERIFICATION',
+        screenNumber: assessment.screenNumber || '',
+        packageName: assessment.packageName || 'PENDING_VERIFICATION',
+        softwareComponent: assessment.softwareComponent || 'S4CORE'
       },
       businessRequirements: {
         process: assessment.businessArea || 'Financial Accounting',
@@ -1138,18 +1142,43 @@ export const ModernizationDecisionPanel: React.FC<ModernizationDecisionPanelProp
             </div>
           </div>
 
-          {/* Architect Sign-Off Inputs (Decomposed Sub-Component) */}
-          <ArchitectSignOffSection
-            architectName={architectName}
-            setArchitectName={setArchitectName}
-            architectJustification={architectJustification}
-            setArchitectJustification={setArchitectJustification}
-            architectApproved={architectApproved}
-            setArchitectApproved={setArchitectApproved}
-            evidenceCompleteness={evidenceCompleteness}
-            buildSaveStatus={buildSaveStatus}
-            onTransferToGenerationStudio={handleTransferToGenerationStudio}
-          />
+          {/* Architect Sign-Off Inputs (only shown when standard candidates exist) */}
+          {hasStandardMatch ? (
+            <ArchitectSignOffSection
+              architectName={architectName}
+              setArchitectName={setArchitectName}
+              architectJustification={architectJustification}
+              setArchitectJustification={setArchitectJustification}
+              architectApproved={architectApproved}
+              setArchitectApproved={setArchitectApproved}
+              evidenceCompleteness={evidenceCompleteness}
+              buildSaveStatus={buildSaveStatus}
+              onTransferToGenerationStudio={handleTransferToGenerationStudio}
+            />
+          ) : (
+            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '8px' }}>
+              <button
+                type="button"
+                disabled={evidenceCompleteness < 50 || buildSaveStatus === 'SAVING'}
+                onClick={handleTransferToGenerationStudio}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                  padding: '10px 20px',
+                  borderRadius: '8px',
+                  border: 'none',
+                  background: evidenceCompleteness < 50 ? '#CBD5E1' : 'linear-gradient(180deg, #1A75FF 0%, #005CE6 100%)',
+                  color: '#FFFFFF',
+                  fontSize: '13.5px',
+                  fontWeight: 600,
+                  cursor: evidenceCompleteness < 50 ? 'not-allowed' : 'pointer'
+                }}
+              >
+                {buildSaveStatus === 'SAVING' ? 'Opening Generation Studio...' : 'Proceed to Generation Studio →'}
+              </button>
+            </div>
+          )}
         </div>
       )}
 

@@ -16,6 +16,7 @@ import crypto from 'node:crypto';
 import util from 'node:util';
 import { JwtVerifier } from '../infrastructure/security/jwtVerifier.js';
 import { defaultTokenRevocationStore } from '../infrastructure/security/tokenRevocationStore.js';
+import { DurableTokenRevocationStore } from '../infrastructure/security/durableTokenRevocationStore.js';
 
 const scryptAsync = util.promisify(crypto.scrypt);
 
@@ -449,7 +450,7 @@ export class AuthService {
     }
     this.jwtSecret = effectiveSecret || 'Fiorify-enterprise-auth-secret-key-2026';
     this.tokenTtlMs = options.tokenTtlMs || 24 * 60 * 60 * 1000; // 24 hours
-    this.revocationStore = options.revocationStore || defaultTokenRevocationStore;
+    this.revocationStore = options.revocationStore || new DurableTokenRevocationStore();
     this.revokedTokens = new Set();
     this.users = new Map(DEFAULT_USERS.map((u) => [u.email.toLowerCase(), { ...u }]));
     this.activeMigrations = new Map(); // Concurrency lock: userId -> Promise<string>
@@ -693,13 +694,15 @@ export class AuthService {
         .update(encodedPayload)
         .digest('base64url');
 
-      if (signature !== expectedSig) {
+      const sigBuf = Buffer.from(signature, 'utf8');
+      const expBuf = Buffer.from(expectedSig, 'utf8');
+      if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
         return null;
       }
 
       try {
         const payload = JSON.parse(Buffer.from(encodedPayload, 'base64url').toString('utf8'));
-        if (payload.exp && Date.now() > payload.exp) {
+        if (!payload.exp || Date.now() > payload.exp) {
           return null;
         }
         const isProduction = process.env.NODE_ENV === 'production';

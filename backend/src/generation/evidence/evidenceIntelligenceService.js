@@ -14,7 +14,8 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { extractInternally } from './extraction/extractors.js';
-import { deriveFindings, findingsFromVision, FINDING_REVIEW_STATUSES, FINDING_TYPES } from './extraction/findingRules.js';
+import { runLocalScreenshotOcr } from './localOcrExtractor.js';
+import { deriveFindings, findingsFromVision, findingsFromScreenshotOcr, FINDING_REVIEW_STATUSES, FINDING_TYPES } from './extraction/findingRules.js';
 import {
   describeProviders,
   evaluateProviderPermission,
@@ -23,6 +24,9 @@ import {
   PROVIDER_LOCALITY
 } from './providers.js';
 import { EVIDENCE_REVIEW_STATUSES } from './evidenceContract.js';
+import { defaultSecurityAuditLogger, SECURITY_ACTIONS } from '../../infrastructure/security/securityAuditLogger.js';
+
+export const CONSENT_POLICY_VERSION = '2026-12-01';
 
 export const PROCESSING_STATUSES = Object.freeze({
   NOT_PROCESSED: 'NOT_PROCESSED',
@@ -63,10 +67,11 @@ function findingKeyText(f) {
 }
 
 export class EvidenceIntelligenceService {
-  constructor({ evidenceService, env = process.env } = {}) {
+  constructor({ evidenceService, env = process.env, auditLogger = defaultSecurityAuditLogger } = {}) {
     if (!evidenceService) throw new Error('EvidenceIntelligenceService requires an evidenceService.');
     this.evidence = evidenceService;
     this.env = env;
+    this.auditLogger = auditLogger;
   }
 
   providerStatus() {
@@ -75,38 +80,136 @@ export class EvidenceIntelligenceService {
 
   // ---------------------------------------------------------------- consent
 
+  _requireAuthenticatedUser(user) {
+    const actorId = user?.id || user?.userId;
+    if (!actorId || actorId === 'anonymous') {
+      throw err('FORBIDDEN', 'An authenticated user is required to access or modify AI processing consent.');
+    }
+    return actorId;
+  }
+
   async getConsent(projectId, user) {
+    this._requireAuthenticatedUser(user);
     const project = await this.evidence._getProject(projectId, user);
-    return this.evidence._register(project).processingConsent || { status: 'NOT_GRANTED', providers: [], history: [] };
+    const stored = this.evidence._register(project).processingConsent;
+    return stored
+      ? { availableScopes: CONSENT_SCOPES, policyVersion: CONSENT_POLICY_VERSION, projectId: project.projectId, tenantId: project.tenantId || null, ...stored }
+      : {
+          status: 'NOT_GRANTED',
+          projectId: project.projectId,
+          tenantId: project.tenantId || null,
+          providers: [],
+          scopes: [],
+          availableScopes: CONSENT_SCOPES,
+          policyVersion: CONSENT_POLICY_VERSION,
+          history: []
+        };
   }
 
   /**
    * Records or revokes customer consent for external processing. Consent is
-   * per project and per provider, and always carries who, when and the
-   * statement the customer agreed to.
+   * per tenant, per project, per provider, and per explicit scope, and always
+   * carries who, when, policy version and the statement the customer agreed to.
    */
-  async setConsent(projectId, { decision, providers = [], scopes = CONSENT_SCOPES, statement = '', grantedOnBehalfOf = '' } = {}, user) {
+  async setConsent(projectId, { decision, providers = [], scopes = [], statement = '', grantedOnBehalfOf = '', expiresAt = null, reason = '' } = {}, user) {
+    const actorId = this._requireAuthenticatedUser(user);
     if (!['GRANT', 'REVOKE'].includes(decision)) throw err('VALIDATION_ERROR', 'decision must be GRANT or REVOKE.');
     if (decision === 'GRANT') {
       if (!Array.isArray(providers) || providers.length === 0) throw err('VALIDATION_ERROR', 'Name the provider(s) the consent covers.');
       if (String(statement).trim().length < 20) throw err('VALIDATION_ERROR', 'Record the consent statement the customer agreed to (at least 20 characters).');
       if (String(grantedOnBehalfOf).trim().length < 2) throw err('VALIDATION_ERROR', 'Record the customer organisation or person who gave consent.');
-      if (!scopes.every((s) => CONSENT_SCOPES.includes(s))) throw err('VALIDATION_ERROR', `Scopes must be within ${CONSENT_SCOPES.join(', ')}.`);
+      if (!Array.isArray(scopes) || scopes.length === 0 || !scopes.every((s) => CONSENT_SCOPES.includes(s))) {
+        throw err('VALIDATION_ERROR', `Select at least one explicit consent scope within ${CONSENT_SCOPES.join(', ')}.`);
+      }
+      if (expiresAt !== null && expiresAt !== undefined && expiresAt !== '') {
+        const parsed = Date.parse(expiresAt);
+        if (!Number.isFinite(parsed) || parsed <= Date.now()) {
+          throw err('VALIDATION_ERROR', 'expiresAt must be a valid future ISO timestamp.');
+        }
+      }
     }
     return this.evidence._withLock(projectId, async () => {
       const project = await this.evidence._getProject(projectId, user);
       const register = this.evidence._register(project);
       const now = new Date().toISOString();
-      const { actorId, actorName } = actor(user);
-      const previous = register.processingConsent || { status: 'NOT_GRANTED', providers: [], history: [] };
+      const { actorName } = actor(user);
+      const tenantId = project.tenantId || user?.tenantId || 'DEFAULT-TENANT-S21';
+      const previous = register.processingConsent || { status: 'NOT_GRANTED', providers: [], scopes: [], history: [] };
+      const normalizedProviders = decision === 'GRANT' ? [...new Set(providers.map((p) => String(p).trim()).filter(Boolean))] : [];
+      const normalizedScopes = decision === 'GRANT' ? [...new Set(scopes.map(String))] : [];
       const next = decision === 'GRANT'
-        ? { status: 'GRANTED', providers: [...new Set(providers.map(String))], scopes, statement: String(statement).trim(), grantedOnBehalfOf: String(grantedOnBehalfOf).trim(), recordedBy: actorId, recordedByName: actorName, recordedAt: now }
-        : { status: 'REVOKED', providers: [], scopes: [], statement: null, grantedOnBehalfOf: null, recordedBy: actorId, recordedByName: actorName, recordedAt: now };
-      next.history = [...(previous.history || []), { decision, providers: next.providers, by: actorId, at: now }];
+        ? {
+            status: 'GRANTED',
+            projectId: project.projectId,
+            tenantId,
+            policyVersion: CONSENT_POLICY_VERSION,
+            providers: normalizedProviders,
+            scopes: normalizedScopes,
+            statement: String(statement).trim(),
+            grantedOnBehalfOf: String(grantedOnBehalfOf).trim(),
+            expiresAt: expiresAt ? new Date(expiresAt).toISOString() : null,
+            recordedBy: actorId,
+            recordedByName: actorName,
+            recordedAt: now,
+            revokedBy: null,
+            revokedByName: null,
+            revokedAt: null,
+            revokeReason: null
+          }
+        : {
+            status: 'REVOKED',
+            projectId: project.projectId,
+            tenantId,
+            policyVersion: CONSENT_POLICY_VERSION,
+            providers: [],
+            scopes: [],
+            statement: null,
+            grantedOnBehalfOf: null,
+            expiresAt: null,
+            recordedBy: actorId,
+            recordedByName: actorName,
+            recordedAt: now,
+            revokedBy: actorId,
+            revokedByName: actorName,
+            revokedAt: now,
+            revokeReason: reason ? String(reason).trim().slice(0, 300) : null
+          };
+      next.history = [
+        ...(previous.history || []),
+        {
+          decision,
+          providers: next.providers,
+          scopes: next.scopes,
+          policyVersion: CONSENT_POLICY_VERSION,
+          by: actorId,
+          byName: actorName,
+          tenantId,
+          at: now
+        }
+      ];
       await this.evidence.projectStore.updateProject(projectId, {
         evidenceRegister: { ...register, processingConsent: next, revision: (register.revision || 1) + 1, updatedAt: now }
       }, user);
-      return next;
+
+      if (this.auditLogger && typeof this.auditLogger.logEvent === 'function') {
+        await this.auditLogger.logEvent({
+          actor: actorId,
+          tenantId,
+          action: decision === 'GRANT' ? SECURITY_ACTIONS.AI_CONSENT_GRANTED : SECURITY_ACTIONS.AI_CONSENT_REVOKED,
+          resource: `project/${project.projectId}/evidence/consent`,
+          outcome: 'SUCCESS',
+          details: {
+            projectId: project.projectId,
+            decision,
+            providers: next.providers,
+            scopes: next.scopes,
+            policyVersion: CONSENT_POLICY_VERSION,
+            expiresAt: next.expiresAt
+          }
+        }).catch(() => {});
+      }
+
+      return { availableScopes: CONSENT_SCOPES, ...next };
     });
   }
 
@@ -159,7 +262,7 @@ export class EvidenceIntelligenceService {
     // OCR only for pages without decodable text, and only with a permitted provider.
     if (item.detectedType === 'PDF' && Array.isArray(native.pagesNeedingOcr) && native.pagesNeedingOcr.length) {
       const ocr = getConfiguredOcrProvider(this.env);
-      const permission = evaluateProviderPermission(ocr, consent, this.env);
+      const permission = evaluateProviderPermission(ocr, consent, this.env, 'OCR');
       if (permission.allowed) {
         try {
           recordProvider(ocr, permission);
@@ -176,7 +279,7 @@ export class EvidenceIntelligenceService {
           status = PROCESSING_STATUSES.NEEDS_OCR;
         }
       } else {
-        warnings.push(`Pages ${native.pagesNeedingOcr.join(', ')} contain no extractable text (scanned images). OCR not applied: ${permission.reason}.`);
+        warnings.push(`Pages ${native.pagesNeedingOcr.join(', ')} contain no extractable text (scanned images). Scanned PDF OCR not supported yet.`);
         status = blocks.length ? PROCESSING_STATUSES.PARTIAL : PROCESSING_STATUSES.NEEDS_OCR;
       }
     }
@@ -184,14 +287,20 @@ export class EvidenceIntelligenceService {
     // Screenshots: vision provider when permitted; otherwise optional local OCR text.
     if (native.status === 'NEEDS_VISION') {
       const vision = getConfiguredVisionProvider(this.env);
-      const vPerm = evaluateProviderPermission(vision, consent, this.env);
+      const vPerm = evaluateProviderPermission(vision, consent, this.env, 'VISION');
       if (vPerm.allowed) {
         try {
           recordProvider(vision, vPerm);
           const screen = await vision.analyzeImage({ buffer, mimeType: item.mimeType });
-          const v = findingsFromVision({ evidenceId, providerId: vision.id, screen });
+          const v = findingsFromVision({
+            evidenceId,
+            providerId: vision.id,
+            screen,
+            sourceFilename: item.originalFilename,
+            provenance: vision.locality === PROVIDER_LOCALITY.MOCK ? 'MOCK_PROVIDER' : 'EXTERNAL_VISION_AI'
+          });
           methods.push(`VISION:${vision.id}`);
-          findings = findings.concat(v.findings.map((f) => (vision.locality === PROVIDER_LOCALITY.MOCK ? { ...f, provenance: 'MOCK_PROVIDER' } : f)));
+          findings = findings.concat(v.findings);
           warnings.push(...v.warnings);
           status = v.findings.length ? PROCESSING_STATUSES.EXTRACTED : PROCESSING_STATUSES.FAILED;
         } catch (e) {
@@ -199,21 +308,40 @@ export class EvidenceIntelligenceService {
           status = PROCESSING_STATUSES.FAILED;
         }
       } else {
-        warnings.push(`Screenshot not interpreted: ${vPerm.reason}. Describe the screen in requirements, or record consent for a vision provider.`);
         const ocr = getConfiguredOcrProvider(this.env);
-        const oPerm = evaluateProviderPermission(ocr, consent, this.env);
+        const oPerm = evaluateProviderPermission(ocr, consent, this.env, 'OCR');
         if (oPerm.allowed) {
           try {
             recordProvider(ocr, oPerm);
             const pages = await ocr.recognize({ buffer, detectedType: item.detectedType });
             methods.push(`OCR:${ocr.id}`);
             blocks = pages.flatMap((p) => p.lines.map((text, i) => ({ kind: 'PARAGRAPH', text, location: { line: i + 1, ocr: true } })));
+            findings = findings.concat(findingsFromScreenshotOcr({ evidenceId, providerId: ocr.id, pages, sourceFilename: item.originalFilename }));
             warnings.push('Screenshot text was read by OCR; layout (fields, buttons) is not recognised without a vision provider.');
+            status = PROCESSING_STATUSES.AWAITING_VISION;
           } catch (e) {
-            warnings.push(`OCR failed: ${e.message}`);
+            warnings.push(`OCR failed — Retry (${e.message})`);
+            status = PROCESSING_STATUSES.FAILED;
+          }
+        } else {
+          // C3: Offline local tesseract.js OCR fallback for PNG/JPEG/WEBP
+          try {
+            const localFindings = await runLocalScreenshotOcr(buffer, {
+              evidenceId,
+              sourceFilename: item.originalFilename
+            });
+            methods.push('LOCAL_OCR');
+            providersUsed.push({ id: 'tesseract-local', locality: 'LOCAL', permission: 'LOCAL_OFFLINE_OCR' });
+            findings = findings.concat(localFindings);
+            status = localFindings.length > 0 ? PROCESSING_STATUSES.EXTRACTED : PROCESSING_STATUSES.NO_TEXT;
+            if (localFindings.length === 0) {
+              warnings.push('Local OCR completed but found no readable SAP labels or actions.');
+            }
+          } catch (e) {
+            warnings.push(`OCR failed — Retry (${e.message})`);
+            status = PROCESSING_STATUSES.FAILED;
           }
         }
-        status = PROCESSING_STATUSES.AWAITING_VISION;
       }
     }
 
@@ -229,7 +357,23 @@ export class EvidenceIntelligenceService {
         .map((f) => [f.findingId, f]));
       const mergedFindings = findings.map((f) => {
         const prev = previousReviews.get(f.findingId);
-        return prev ? { ...f, reviewStatus: prev.reviewStatus, correctedValue: prev.correctedValue, reviewedBy: prev.reviewedBy, reviewedAt: prev.reviewedAt, reviewReason: prev.reviewReason } : f;
+        return prev
+          ? {
+              ...f,
+              reviewStatus: prev.reviewStatus,
+              correctedValue: prev.correctedValue,
+              correctedBy: prev.correctedBy,
+              correctedByName: prev.correctedByName,
+              correctedAt: prev.correctedAt,
+              correctionHistory: prev.correctionHistory,
+              reviewedBy: prev.reviewedBy,
+              reviewedAt: prev.reviewedAt,
+              reviewReason: prev.reviewReason,
+              promotedRequirementId: prev.promotedRequirementId,
+              promotedBy: prev.promotedBy,
+              promotedAt: prev.promotedAt
+            }
+          : f;
       });
 
       const completedAt = new Date().toISOString();
@@ -283,11 +427,30 @@ export class EvidenceIntelligenceService {
   // ----------------------------------------------------------------- review
 
   async reviewFinding(projectId, evidenceId, findingId, { decision, correctedValue, reason } = {}, user) {
+    this._requireAuthenticatedUser(user);
     const map = { ACCEPT: FINDING_REVIEW_STATUSES.ACCEPTED, REJECT: FINDING_REVIEW_STATUSES.REJECTED, CORRECT: FINDING_REVIEW_STATUSES.CORRECTED, RESET: FINDING_REVIEW_STATUSES.PROPOSED };
     const target = map[decision];
     if (!target) throw err('VALIDATION_ERROR', 'decision must be ACCEPT, REJECT, CORRECT or RESET.');
-    if (target === FINDING_REVIEW_STATUSES.CORRECTED && (!correctedValue || typeof correctedValue !== 'object')) {
-      throw err('VALIDATION_ERROR', 'CORRECT requires a correctedValue object.');
+
+    const FORBIDDEN_CORRECTION_KEYS = new Set([
+      'findingId', 'evidenceId', 'tenantId', 'projectId', 'confidence', 'confidenceLevel',
+      'provenance', 'method', 'location', 'rule', 'reviewStatus', 'reviewedBy', 'reviewedAt',
+      'promotedRequirementId', 'promotedBy', 'promotedAt'
+    ]);
+    let sanitizedCorrection = null;
+    if (target === FINDING_REVIEW_STATUSES.CORRECTED) {
+      if (!correctedValue || typeof correctedValue !== 'object' || Array.isArray(correctedValue)) {
+        throw err('VALIDATION_ERROR', 'CORRECT requires a correctedValue object.');
+      }
+      sanitizedCorrection = {};
+      for (const [k, v] of Object.entries(correctedValue)) {
+        if (!FORBIDDEN_CORRECTION_KEYS.has(k) && v !== undefined) {
+          sanitizedCorrection[k] = v;
+        }
+      }
+      if (Object.keys(sanitizedCorrection).length === 0) {
+        throw err('VALIDATION_ERROR', 'CORRECT requires at least one editable finding field in correctedValue.');
+      }
     }
     if (target === FINDING_REVIEW_STATUSES.REJECTED && String(reason || '').trim().length < 5) {
       throw err('VALIDATION_ERROR', 'A reason (at least 5 characters) is required to reject a finding.');
@@ -303,10 +466,26 @@ export class EvidenceIntelligenceService {
       const now = new Date().toISOString();
       const { actorId, actorName } = actor(user);
       const original = item.extraction.findings[fIdx];
+      if (original.promotedRequirementId && (target === FINDING_REVIEW_STATUSES.REJECTED || target === FINDING_REVIEW_STATUSES.PROPOSED)) {
+        throw err('INVALID_STATE_TRANSITION', `Finding "${findingId}" is already promoted to ${original.promotedRequirementId} and cannot be rejected or reset.`);
+      }
+      const correctionHistory = Array.isArray(original.correctionHistory) ? [...original.correctionHistory] : [];
+      if (target === FINDING_REVIEW_STATUSES.CORRECTED) {
+        correctionHistory.push({
+          correctedBy: actorId,
+          correctedByName: actorName,
+          correctedAt: now,
+          previousValue: original.correctedValue || original.value,
+          correctedFields: Object.keys(sanitizedCorrection),
+          reason: reason ? String(reason).slice(0, 500) : null
+        });
+      }
       const updated = {
         ...original,
         reviewStatus: target,
-        correctedValue: target === FINDING_REVIEW_STATUSES.CORRECTED ? { ...original.value, ...correctedValue } : (target === FINDING_REVIEW_STATUSES.PROPOSED ? undefined : original.correctedValue),
+        correctedValue: target === FINDING_REVIEW_STATUSES.CORRECTED ? { ...original.value, ...sanitizedCorrection } : (target === FINDING_REVIEW_STATUSES.PROPOSED ? undefined : original.correctedValue),
+        ...(target === FINDING_REVIEW_STATUSES.CORRECTED ? { correctedBy: actorId, correctedByName: actorName, correctedAt: now } : {}),
+        ...(correctionHistory.length ? { correctionHistory } : {}),
         reviewedBy: actorId,
         reviewedByName: actorName,
         reviewedAt: now,
@@ -455,6 +634,9 @@ export class EvidenceIntelligenceService {
       processing: register.items.map((i) => ({
         evidenceId: i.evidenceId,
         originalFilename: i.originalFilename,
+        detectedType: i.detectedType,
+        mimeType: i.mimeType,
+        image: i.extraction?.image || null,
         processingStatus: i.processingStatus,
         methods: i.extraction?.methods || [],
         warnings: i.extraction?.warnings || [],
@@ -473,43 +655,156 @@ export class EvidenceIntelligenceService {
    * DRAFT linked to its source; confirmation stays with the customer.
    */
   async promoteFindingToRequirement(projectId, evidenceId, findingId, requirementsService, user, overrides = {}) {
+    const actorId = this._requireAuthenticatedUser(user);
     const project = await this.evidence._getProject(projectId, user);
-    const item = this.evidence._register(project).items.find((i) => i.evidenceId === evidenceId);
+    const register = this.evidence._register(project);
+    const item = register.items.find((i) => i.evidenceId === evidenceId);
     const f = item?.extraction?.findings?.find((x) => x.findingId === findingId);
     if (!f) throw err('NOT_FOUND', `Finding "${findingId}" was not found on evidence "${evidenceId}".`);
-    if (f.reviewStatus === FINDING_REVIEW_STATUSES.REJECTED) throw err('VALIDATION_ERROR', 'A rejected finding cannot be promoted.');
+    if (f.reviewStatus === FINDING_REVIEW_STATUSES.REJECTED) throw err('INVALID_STATE_TRANSITION', 'A rejected finding cannot be promoted.');
+    if (overrides.requireAccepted && ![FINDING_REVIEW_STATUSES.ACCEPTED, FINDING_REVIEW_STATUSES.CORRECTED].includes(f.reviewStatus)) {
+      throw err('INVALID_STATE_TRANSITION', 'Only accepted or corrected findings can be promoted to requirements.');
+    }
+
+    // Idempotency: return existing linked requirement without creating duplicates or altering approved requirements.
+    const reqItems = project.requirementsSpec?.items || [];
+    const existingReq = (f.promotedRequirementId && reqItems.find((r) => r.requirementId === f.promotedRequirementId && !r.isSuperseded))
+      || reqItems.find((r) => !r.isSuperseded && Array.isArray(r.sourceFindingIds) && r.sourceFindingIds.includes(findingId));
+    if (existingReq) {
+      if (!f.promotedRequirementId) {
+        await this.evidence._withLock(projectId, async () => {
+          const fresh = await this.evidence._getProject(projectId, user);
+          const reg = this.evidence._register(fresh);
+          const iIdx = reg.items.findIndex((i) => i.evidenceId === evidenceId);
+          const fIdx = iIdx >= 0 ? (reg.items[iIdx].extraction?.findings || []).findIndex((x) => x.findingId === findingId) : -1;
+          if (iIdx >= 0 && fIdx >= 0) {
+            const now = new Date().toISOString();
+            const findings = [...reg.items[iIdx].extraction.findings];
+            findings[fIdx] = { ...findings[fIdx], promotedRequirementId: existingReq.requirementId };
+            const items = [...reg.items];
+            items[iIdx] = { ...reg.items[iIdx], extraction: { ...reg.items[iIdx].extraction, findings }, updatedAt: now };
+            await this.evidence.projectStore.updateProject(projectId, {
+              evidenceRegister: { ...reg, items, revision: (reg.revision || 1) + 1, updatedAt: now }
+            }, user);
+          }
+        });
+      }
+      return { ...existingReq, alreadyPromoted: true };
+    }
+
     const v = f.correctedValue || f.value;
     const categoryByType = {
-      PURPOSE_STATEMENT: 'BUSINESS', ROLE: 'PERSONA', FIELD_DEFINITION: 'FIELD', SCREEN_FIELD: 'FIELD', BUSINESS_RULE_STATEMENT: 'BUSINESS_RULE',
-      STATUS_VALUE: 'STATUS_LIFECYCLE', STATUS_TRANSITION_HINT: 'STATUS_LIFECYCLE', SCREEN: 'SCREEN', ACTION_CANDIDATE: 'ACTION',
-      NAVIGATION_HINT: 'UI_INTERACTION', TABLE_COLUMNS: 'TABLE', SAMPLE_RECORD_SET: 'ACCEPTANCE_SCENARIO'
+      PURPOSE_STATEMENT: 'BUSINESS', ROLE: 'PERSONA', FIELD_DEFINITION: 'FIELD', SCREEN_FIELD: 'FIELD', FIELD: 'FIELD', FIELD_LABEL: 'FIELD',
+      BUSINESS_RULE_STATEMENT: 'BUSINESS_RULE', VALIDATION_MESSAGE: 'VALIDATION_RULE',
+      STATUS_VALUE: 'STATUS_LIFECYCLE', STATUS_TRANSITION_HINT: 'STATUS_LIFECYCLE', STATUS_INDICATOR: 'STATUS_LIFECYCLE',
+      SCREEN: 'SCREEN', TAB: 'SCREEN', UI_SECTION: 'SCREEN',
+      ACTION_CANDIDATE: 'ACTION', BUTTON: 'ACTION',
+      NAVIGATION_HINT: 'UI_INTERACTION', TABLE_COLUMNS: 'TABLE', TABLE: 'TABLE', TABLE_COLUMN: 'TABLE',
+      SAMPLE_RECORD_SET: 'ACCEPTANCE_SCENARIO'
     };
     const title = overrides.title || ({
-      FIELD_DEFINITION: `Field ${v.entity ? `${v.entity}.` : ''}${v.name}`,
+      FIELD_DEFINITION: `Field ${v.entity ? `${v.entity}.` : ''}${v.label || v.name}`,
       SCREEN_FIELD: `Screen field ${v.label}`,
       ROLE: `Role ${v.role}`,
       STATUS_VALUE: `Status ${v.code}`,
+      STATUS_INDICATOR: `Status ${v.label}${v.value ? `: ${v.value}` : ''}`,
+      VALIDATION_MESSAGE: `Validation: ${String(v.text || '').slice(0, 80)}`,
       SCREEN: `Screen ${v.name}`,
-      ACTION_CANDIDATE: `Action ${v.label}${v.screen ? ` on ${v.screen}` : ''}`
+      TAB: `Tab ${v.label}`,
+      UI_SECTION: `Section ${v.title}`,
+      ACTION_CANDIDATE: `Action ${v.label}${v.screen ? ` on ${v.screen}` : ''}`,
+      TABLE_COLUMNS: `Table ${v.title || (Array.isArray(v.columns) ? v.columns.slice(0, 3).join(', ') : 'Columns')}`
     }[f.type] || String(v.statement || f.text || f.type).slice(0, 120));
-    const description = overrides.description || String(v.statement || v.responsibility || v.meaning || f.text || JSON.stringify(v)).slice(0, 1000);
+    const fieldDesc = f.type === FINDING_TYPES.FIELD_DEFINITION
+      ? [v.label || v.name, v.type && v.type !== 'Unknown' ? `${v.type}${v.length ? `(${v.length})` : ''}` : '', v.required === true || v.mandatory === true ? 'required' : ''].filter(Boolean).join(' · ')
+      : '';
+    const description = overrides.description || (fieldDesc || String(v.statement || v.responsibility || v.meaning || v.text || f.text || JSON.stringify(v))).slice(0, 1000);
+    const isActionFinding = f.type === FINDING_TYPES.ACTION_CANDIDATE || f.type === FINDING_TYPES.BUTTON;
+    let synthesizedActionSpec = null;
+    if (isActionFinding && !overrides.actionSpec) {
+      const rawLabel = String(v.label || 'Execute Action').trim();
+      const camel = rawLabel.replace(/[^A-Za-z0-9]+(.)/g, (_, c) => c.toUpperCase()).replace(/[^A-Za-z0-9]/g, '');
+      const actionName = camel ? camel[0].toLowerCase() + camel.slice(1) : 'executeAction';
+      const toStatus = /reject/i.test(rawLabel)
+        ? 'REJECTED'
+        : /approve/i.test(rawLabel)
+          ? 'APPROVED'
+          : /submit/i.test(rawLabel)
+            ? 'SUBMITTED'
+            : /post/i.test(rawLabel)
+              ? 'POSTED'
+              : /close|complete/i.test(rawLabel)
+                ? 'COMPLETED'
+                : null;
+      const rootEntity =
+        project.dataModelSpec?.entities?.[0]?.name ||
+        project.assessmentContext?.sourceIntelligence?.rootEntity ||
+        v.entity ||
+        v.screen ||
+        'MainEntity';
+      synthesizedActionSpec = {
+        name: actionName,
+        label: rawLabel,
+        entity: rootEntity,
+        fromStatuses: [],
+        toStatus
+      };
+    }
+
     const payload = {
       title,
       description,
       category: overrides.category || categoryByType[f.type] || 'OTHER',
       priority: overrides.priority || 'SHOULD_HAVE',
+      status: 'DRAFT',
       sourceType: 'MANUAL_INPUT',
       evidenceClassification: 'CUSTOMER_PROVIDED',
-      acceptanceCriteria: overrides.acceptanceCriteria || [],
-      relatedEvidenceReferences: [{ evidenceId, location: JSON.stringify(f.location || {}).slice(0, 200), note: `From finding ${findingId} (${f.type}, ${f.confidenceLevel} confidence)` }],
+      acceptanceCriteria: overrides.acceptanceCriteria || (synthesizedActionSpec ? [`Action "${synthesizedActionSpec.label}" executes and persists cleanly.`] : []),
+      relatedEvidenceReferences: [{
+        evidenceId,
+        location: JSON.stringify(f.location || {}).slice(0, 200),
+        note: `From finding ${findingId} (${f.type}, ${f.confidenceLevel} confidence${f.provenance ? `, ${f.provenance}` : ''})`
+      }],
       sourceFindingIds: [findingId],
       ...(f.type === FINDING_TYPES.FIELD_DEFINITION ? { fieldSpec: { entity: v.entity, name: v.name, label: v.label, type: v.type, length: v.length, precision: v.precision, scale: v.scale, mandatory: v.required === true } } : {}),
+      ...(f.type === FINDING_TYPES.SCREEN_FIELD ? { fieldSpec: { entity: v.entity || undefined, name: v.name || String(v.label || '').replace(/[^A-Za-z0-9]+/g, ''), label: v.label, type: v.type || 'String', mandatory: v.required === true } } : {}),
       ...(overrides.ruleSpec ? { ruleSpec: overrides.ruleSpec } : {}),
-      ...(overrides.actionSpec ? { actionSpec: overrides.actionSpec } : {}),
+      ...(overrides.actionSpec || synthesizedActionSpec ? { actionSpec: overrides.actionSpec || synthesizedActionSpec } : {}),
       ...(overrides.statusSpec ? { statusSpec: overrides.statusSpec } : {}),
       ...(overrides.entitySpec ? { entitySpec: overrides.entitySpec } : {}),
       ...(overrides.personaSpec ? { personaSpec: overrides.personaSpec } : {})
     };
-    return requirementsService.createRequirement(projectId, payload, user);
+    const created = await requirementsService.createRequirement(projectId, payload, user);
+    const createdReq = created?.requirement || created;
+
+    await this.evidence._withLock(projectId, async () => {
+      const fresh = await this.evidence._getProject(projectId, user);
+      const reg = this.evidence._register(fresh);
+      const iIdx = reg.items.findIndex((i) => i.evidenceId === evidenceId);
+      const fIdx = iIdx >= 0 ? (reg.items[iIdx].extraction?.findings || []).findIndex((x) => x.findingId === findingId) : -1;
+      if (iIdx >= 0 && fIdx >= 0) {
+        const now = new Date().toISOString();
+        const { actorName } = actor(user);
+        const findings = [...reg.items[iIdx].extraction.findings];
+        findings[fIdx] = {
+          ...findings[fIdx],
+          promotedRequirementId: createdReq.requirementId,
+          promotedBy: actorId,
+          promotedAt: now
+        };
+        const items = [...reg.items];
+        items[iIdx] = {
+          ...reg.items[iIdx],
+          extraction: { ...reg.items[iIdx].extraction, findings },
+          history: [...(reg.items[iIdx].history || []), { action: 'FINDING_PROMOTED', actorId, actorName, at: now, details: { findingId, requirementId: createdReq.requirementId } }],
+          updatedAt: now
+        };
+        await this.evidence.projectStore.updateProject(projectId, {
+          evidenceRegister: { ...reg, items, revision: (reg.revision || 1) + 1, updatedAt: now }
+        }, user);
+      }
+    });
+
+    return created;
   }
 }

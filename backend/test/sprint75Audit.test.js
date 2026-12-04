@@ -149,20 +149,20 @@ describe('Fiorify Sprint 7.5 — Failure and Cache Behavior Quality Audit', () =
     try {
       // With empty memory cache and empty disk cache
       const emptyAdapter = new OfficialFioriCatalogueAdapter({ cacheFilePath: 'non_existent_file.json' });
-      const missRes = await emptyAdapter.getAppById('F1612');
+      const missRes = await emptyAdapter.getAppById('F9999');
       assert.strictEqual(missRes.success, false);
       assert.strictEqual(missRes.statusCode, 'LIVE_SOURCE_FAILED');
 
       // With cached record available
-      emptyAdapter.memoryCache.set('F1612', {
-        appId: 'F1612',
+      emptyAdapter.memoryCache.set('F9999', {
+        appId: 'F9999',
         appName: 'Post Outgoing Payments (Cached)',
         appType: 'Transactional',
         uiTechnology: 'SAP Fiori (SAPUI5)',
         odataServices: ['FAP_PAYMENT_POST_SRV']
       });
 
-      const hitRes = await emptyAdapter.getAppById('F1612');
+      const hitRes = await emptyAdapter.getAppById('F9999');
       assert.strictEqual(hitRes.success, true);
       assert.strictEqual(hitRes.fromCache, true);
       assert.strictEqual(hitRes.provenance, 'OFFICIAL_CATALOGUE_CACHED');

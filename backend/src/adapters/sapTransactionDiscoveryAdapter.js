@@ -793,6 +793,8 @@ export class SapTransactionDiscoveryAdapter {
           program: details?.program || null,
           screenNumber: details?.screenNumber || null,
           description: details?.description || (descMatch ? this._decodeXmlEntities(descMatch[1]) : null),
+          softwareComponent: details?.softwareComponent || null,
+          abapSignals: details?.abapSignals || null,
           uri: uriMatch ? uriMatch[1] : null,
           provenance: 'LIVE_SAP_S21_ADT'
         };
@@ -808,6 +810,8 @@ export class SapTransactionDiscoveryAdapter {
           program: directDetails.program || null,
           screenNumber: directDetails.screenNumber || null,
           description: directDetails.description || null,
+          softwareComponent: directDetails.softwareComponent || null,
+          abapSignals: directDetails.abapSignals || null,
           provenance: 'LIVE_SAP_S21_ADT'
         };
       }

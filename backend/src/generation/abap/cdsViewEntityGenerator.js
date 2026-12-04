@@ -166,8 +166,8 @@ export function generateCdsEntities(project, architecture) {
     if (!isRoot && parentRel) {
       cds += `  _${rootEntity.name}\n`;
     } else {
-      // Remove trailing comma if no parent association
-      cds = cds.replace(/,\n$/, '\n');
+      // Remove trailing comma even when followed by comments/blank lines
+      cds = cds.replace(/,(\s*(?:\/\*[\s\S]*?\*\/\s*)*)$/, '$1');
     }
 
     cds += `}\n`;
@@ -283,7 +283,7 @@ export function generateCdsEntities(project, architecture) {
       projCds += `  /* Redirected Parent */\n`;
       projCds += `  _${rootEntity.name} : redirected to parent ${rootProjectionName}\n`;
     } else {
-      projCds = projCds.replace(/,\n$/, '\n');
+      projCds = projCds.replace(/,(\s*)$/, '$1');
     }
 
     projCds += `}\n`;
@@ -322,7 +322,8 @@ export function generateCdsEntities(project, architecture) {
       for (const cr of childRels) {
         const targetEnt = entities.find((e) => e.entityId === cr.targetEntityId);
         const relName = cr.name.startsWith('_') ? cr.name : `_${cr.name}`;
-        mde += `   ,{ id: 'ItemsData', purpose: #STANDARD, type: #LINEITEM_REFERENCE, label: '${targetEnt?.businessName || 'Items'}', position: ${facetPos}, targetElement: '${relName}' }\n`;
+        const facetId = childRels.length === 1 ? 'ItemsData' : `ItemsData_${targetEnt?.name || facetPos}`;
+        mde += `   ,{ id: '${facetId}', purpose: #STANDARD, type: #LINEITEM_REFERENCE, label: '${targetEnt?.businessName || 'Items'}', position: ${facetPos}, targetElement: '${relName}' }\n`;
         facetPos += 10;
       }
       mde += `  ]\n\n`;

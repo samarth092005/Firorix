@@ -28,7 +28,7 @@ import { DurableTokenRevocationStore } from '../src/infrastructure/security/dura
 import { RefreshTokenService } from '../src/infrastructure/security/refreshTokenService.js';
 import { AssessmentStore } from '../src/services/assessmentStore.js';
 import { GenerationHandoffStore } from '../src/services/generationHandoffStore.js';
-import { USER_ROLES } from '../src/services/authService.js';
+import { AuthService, USER_ROLES } from '../src/services/authService.js';
 
 describe('Fiorify Milestone 3: Security Master Regression Suite (SEC-001 to SEC-012)', () => {
   let server;
@@ -283,7 +283,7 @@ describe('Fiorify Milestone 3: Security Master Regression Suite (SEC-001 to SEC-
 
     it('2. Logs sequenced audit events and verifies unbroken cryptographic hash chain', async () => {
       const logger = defaultSecurityAuditLogger;
-      const tenant = 'AUDIT-CHAIN-TEST-TENANT';
+      const tenant = `AUDIT-CHAIN-TEST-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
       const e1 = await logger.logEvent({ actor: 'Admin', tenantId: tenant, action: 'LOGIN_SUCCESS', outcome: 'SUCCESS' });
       const e2 = await logger.logEvent({ actor: 'Admin', tenantId: tenant, action: 'DISCOVERY_EXECUTED', outcome: 'SUCCESS' });
@@ -303,11 +303,35 @@ describe('Fiorify Milestone 3: Security Master Regression Suite (SEC-001 to SEC-
   // SEC-010: Request Size Limiting (DoS Protection)
   // ========================================================
   describe('SEC-010: Request Size Limiting (100KB Body Limit)', () => {
-    it('1. POST /api/v1/assessments rejects payload exceeding 100KB with HTTP 413', async () => {
+    it('1. Unauthenticated POST /api/v1/assessments is rejected with HTTP 403 before body processing', async () => {
       const largeBlob = 'X'.repeat(110 * 1024); // 110KB
       const res = await fetch(`${baseUrl}/api/v1/assessments`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tcode: 'VA01', overflow: largeBlob })
+      });
+
+      assert.strictEqual(res.status, 403);
+      const data = await res.json();
+      assert.strictEqual(data.statusCode, 'FORBIDDEN');
+    });
+
+    it('2. Authenticated POST /api/v1/assessments rejects payload exceeding 100KB with HTTP 413', async () => {
+      const authSvc = new AuthService();
+      const consultantToken = authSvc.generateToken({
+        id: 'USR-CONSULTANT-01',
+        email: 'consultant@fiorify.corp',
+        name: 'SAP Consultant',
+        role: USER_ROLES.SAP_CONSULTANT,
+        tenantId: 'DEFAULT-TENANT-S21'
+      });
+      const largeBlob = 'X'.repeat(110 * 1024); // 110KB
+      const res = await fetch(`${baseUrl}/api/v1/assessments`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${consultantToken}`
+        },
         body: JSON.stringify({ tcode: 'VA01', overflow: largeBlob })
       });
 

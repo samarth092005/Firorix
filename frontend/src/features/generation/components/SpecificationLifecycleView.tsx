@@ -294,7 +294,8 @@ export const SpecificationLifecycleView: React.FC<SpecificationLifecycleViewProp
         const hasArtifacts = Array.isArray(rawRegistry)
           ? rawRegistry.length > 0
           : Boolean(rawRegistry && Object.keys(rawRegistry).length > 0);
-        const nextTarget = hasArtifacts ? 'preview-validation' : 'abap-generator';
+        const isCustom = /^[ZY]/i.test(String(project?.sourceTransactionCode || '').trim());
+        const nextTarget = isCustom ? 'ui-generator' : 'abap-generator';
 
         return (
           <div

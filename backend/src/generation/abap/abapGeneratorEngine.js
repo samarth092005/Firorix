@@ -9,7 +9,7 @@
 import { generatePersistenceTables } from './persistenceTableGenerator.js';
 import { generateCdsEntities } from './cdsViewEntityGenerator.js';
 import { generateBehaviorDefinition } from './rapBehaviorGenerator.js';
-import { generateBehaviorImplementationClass } from './behaviorClassGenerator.js';
+import { generateBehaviorImplementationClass, generateBehaviorImplementationClassHybrid } from './behaviorClassGenerator.js';
 import { generateServiceDefinition } from './serviceDefinitionGenerator.js';
 import { generateServiceBindingProposal } from './serviceBindingProposalGenerator.js';
 import { generateDclAccessControl } from './dclAccessControlGenerator.js';
@@ -19,6 +19,7 @@ import { createAbapArtifact, ABAP_ARTIFACT_TYPES } from './abapArtifactContract.
 import { defaultGenerationProjectStore } from '../projects/generationProjectStore.js';
 import { defaultArchitectureDecisionEngine } from '../architecture/architectureDecisionEngine.js';
 import { LIFECYCLE_STATUSES } from '../contracts/generationProjectContract.js';
+import { domainModelToDataModelSpec } from '../datamodel/dataModelService.js';
 
 export class AbapGeneratorEngine {
   constructor(projectStore = defaultGenerationProjectStore, archEngine = defaultArchitectureDecisionEngine) {
@@ -57,6 +58,14 @@ export class AbapGeneratorEngine {
       throw err;
     }
 
+    // Sync from domainModelSpec if dataModelSpec is empty (Single Canonical Model)
+    if ((!project.dataModelSpec?.entities || project.dataModelSpec.entities.length === 0) && project.domainModelSpec?.entities?.length > 0) {
+      const synced = domainModelToDataModelSpec(project.domainModelSpec);
+      if (synced) {
+        project.dataModelSpec = synced;
+      }
+    }
+
     // Verify architecture spec exists or evaluate on-the-fly
     let architecture = project.architectureSpec;
     if (!architecture || architecture.status === 'EMPTY' || !architecture.selectedProfile) {
@@ -85,9 +94,15 @@ export class AbapGeneratorEngine {
     const bdefs = generateBehaviorDefinition(project, architecture);
     generatedArtifacts.push(...bdefs);
 
-    // 4. Behavior Implementation Class Skeleton
+    // 4. Behavior Implementation Class Skeleton (Hybrid AI EML when enabled, deterministic fallback otherwise)
     if (bdefs.length > 0) {
-      const classSkeleton = generateBehaviorImplementationClass(project, architecture);
+      const useHybrid = options.useHybridAi === true || process.env.FIORIFY_HYBRID_ABAP_AI === 'true';
+      const classSkeleton = useHybrid
+        ? await generateBehaviorImplementationClassHybrid(project, architecture, undefined, {
+            aiOverrides: options.aiOverrides,
+            apiKey: options.apiKey
+          })
+        : generateBehaviorImplementationClass(project, architecture, { aiOverrides: options.aiOverrides });
       generatedArtifacts.push(...classSkeleton);
     }
 

@@ -6,6 +6,7 @@
 
 import http from 'node:http';
 import { defaultRequirementsService } from '../requirements/requirementsService.js';
+import { validateBusinessRule } from '../requirements/businessRuleValidator.js';
 import { defaultDataModelService } from '../datamodel/dataModelService.js';
 import { defaultCapBackendOrchestrator } from '../cap/capBackendOrchestrator.js';
 import { defaultQualityEngineeringService } from '../quality/qualityEngineeringService.js';
@@ -30,6 +31,8 @@ import { defaultSapPreflightService } from '../../infrastructure/connectivity/sa
 import { defaultSapArtifactCompatibilityEngine } from '../validation/sapArtifactCompatibilityEngine.js';
 import { defaultSapPostDeploymentVerifier } from '../deployment/sapPostDeploymentVerifier.js';
 import { readJsonBody } from '../../api/index.js';
+import { sanitizeProtectedFields } from '../../middleware/securityFieldSanitizer.js';
+import { verifyPreviewCsrf, sanitizeWebappPath } from '../preview/previewSecurity.js';
 import { setSessionCookie } from '../../infrastructure/security/sessionCookie.js';
 
 function sendJson(res, statusCode, data) {
@@ -211,6 +214,29 @@ export async function handleGenerationRoutes(req, res, url, context = {}) {
     try {
       const result = await requirementsService.listRequirements(projectId, currentUser);
       sendJson(res, 200, result);
+    } catch (err) {
+      sendError(res, err);
+    }
+    return true;
+  }
+
+  // 6b. POST /api/v1/generation/projects/:projectId/rules/validate (S16-04)
+  const ruleValidateMatch = pathname.match(/^\/api\/v1\/generation\/projects\/([^/]+)\/rules\/validate$/);
+  if (req.method === 'POST' && ruleValidateMatch) {
+    if (!requirePermission(PERMISSIONS.GENERATION_MANAGE)) return true;
+    const projectId = decodeURIComponent(ruleValidateMatch[1]);
+    try {
+      const project = await generationProjectService.getProject(projectId, currentUser);
+      if (!project) {
+        sendJson(res, 404, { success: false, statusCode: 'NOT_FOUND', errorMessage: `Project "${projectId}" was not found.` });
+        return true;
+      }
+      const body = await readJsonBody(req);
+      const validation = validateBusinessRule(body?.ruleSpec || body, {
+        requirements: project.requirementsSpec?.items || [],
+        entityFields: project.dataModelSpec?.entities?.[0]?.fields || []
+      });
+      sendJson(res, validation.valid ? 200 : 400, { success: validation.valid, ...validation });
     } catch (err) {
       sendError(res, err);
     }
@@ -796,7 +822,8 @@ export async function handleGenerationRoutes(req, res, url, context = {}) {
     if (!requirePermission(PERMISSIONS.GENERATION_MANAGE)) return true;
     const projectId = decodeURIComponent(fioriConfigMatch[1]);
     try {
-      const patch = await readJsonBody(req);
+      const rawPatch = await readJsonBody(req);
+      const patch = sanitizeProtectedFields(rawPatch, { strict: false });
       const project = await generationProjectService.getProject(projectId, currentUser);
       const updatedConfig = { ...(project.fioriConfig || {}), ...patch };
       await generationProjectService.updateProject(projectId, {
@@ -1164,13 +1191,42 @@ export async function handleGenerationRoutes(req, res, url, context = {}) {
   if (prevContentMatch) {
     const projectId = decodeURIComponent(prevContentMatch[1]);
     const subPath = prevContentMatch[2] || '/';
-    let session = previewManager.sessionStore?.getSession?.(projectId);
 
     if (!currentUser || currentUser.isUnauthenticated) {
       res.writeHead(401, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ success: false, statusCode: 'UNAUTHORIZED', error: 'Authentication required to access preview content.' }));
       return true;
     }
+
+    if (!requirePermission(PERMISSIONS.GENERATION_MANAGE)) return true;
+
+    try {
+      verifyPreviewCsrf(req);
+      sanitizeWebappPath(decodeURIComponent(subPath));
+    } catch (secErr) {
+      res.writeHead(secErr.statusCode || 403, {
+        'Content-Type': 'application/json',
+        'X-Frame-Options': 'SAMEORIGIN',
+        'Content-Security-Policy': "frame-ancestors 'self'"
+      });
+      res.end(JSON.stringify({ success: false, statusCode: secErr.code || 'FORBIDDEN', errorMessage: secErr.message }));
+      return true;
+    }
+
+    // Enforce project ownership and tenant isolation before touching any running session
+    try {
+      const ownedProject = await projectStore.getProject(projectId, currentUser);
+      if (!ownedProject) {
+        res.writeHead(404, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ success: false, statusCode: 'NOT_FOUND', errorMessage: `Project "${projectId}" was not found.` }));
+        return true;
+      }
+    } catch (tenantErr) {
+      sendError(res, tenantErr);
+      return true;
+    }
+
+    let session = previewManager.sessionStore?.getSession?.(projectId);
 
     // Auto-start preview session if not currently running (e.g. after container restart)
     if (!session || session.status !== 'RUNNING') {
@@ -1194,12 +1250,13 @@ export async function handleGenerationRoutes(req, res, url, context = {}) {
 
     const targetUrl = `http://127.0.0.1:${session.port}${subPath}${url.search || ''}`;
     try {
+      const forwardedHeaders = { ...req.headers, host: `127.0.0.1:${session.port}` };
+      delete forwardedHeaders.cookie;
+      delete forwardedHeaders.authorization;
+      delete forwardedHeaders['x-forwarded-host'];
       const proxyReq = http.request(targetUrl, {
         method: req.method,
-        headers: {
-          ...req.headers,
-          host: `127.0.0.1:${session.port}`
-        }
+        headers: forwardedHeaders
       }, (proxyRes) => {
         const outHeaders = { ...proxyRes.headers };
         outHeaders['x-frame-options'] = 'SAMEORIGIN';
@@ -1446,7 +1503,7 @@ export async function handleGenerationRoutes(req, res, url, context = {}) {
     if (!requirePermission(PERMISSIONS.GENERATION_MANAGE)) return true;
     const projectId = decodeURIComponent(deployReadinessMatch[1]);
     try {
-      const project = await projectStore.getProject(projectId, currentUser.tenantId);
+      const project = await projectStore.getProject(projectId, currentUser);
       if (!project) {
         res.writeHead(404, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ success: false, error: 'Project not found' }));
@@ -1466,7 +1523,7 @@ export async function handleGenerationRoutes(req, res, url, context = {}) {
     if (!requirePermission(PERMISSIONS.GENERATION_MANAGE)) return true;
     const projectId = decodeURIComponent(deployPlanMatch[1]);
     try {
-      const project = await projectStore.getProject(projectId, currentUser.tenantId);
+      const project = await projectStore.getProject(projectId, currentUser);
       if (!project) {
         res.writeHead(404, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ success: false, error: 'Project not found' }));

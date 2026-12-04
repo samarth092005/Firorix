@@ -1,0 +1,262 @@
+/* Scoped Design System Tokens for Requirements V2 (Section 4) */
+.req-v2 {
+  --req-fs-caption: 12px;
+  --req-fs-body: 14px;
+  --req-fs-section: 16px;
+  --req-fs-page: 20px;
+
+  --req-fw-regular: 400;
+  --req-fw-semibold: 600;
+
+  --req-text-primary: #1F2937;
+  --req-text-secondary: #6B7280;
+  --req-text-disabled: #9CA3AF;
+
+  --req-accent: #0066FF;
+  --req-accent-hover: #0052CC;
+  --req-accent-soft: #EFF6FF;
+
+  --req-bg-page: #F9FAFB;
+  --req-bg-card: #FFFFFF;
+  --req-bg-subtle: #F3F4F6;
+  --req-bg-disabled: #E5E7EB;
+  --req-border: #E5E7EB;
+
+  --req-success-bg: #ECFDF5;
+  --req-success-fg: #065F46;
+  --req-warn-bg: #FFFBEB;
+  --req-warn-fg: #92400E;
+  --req-danger-bg: #FEF2F2;
+  --req-danger-fg: #991B1B;
+  --req-info-bg: #F3F4F6;
+  --req-info-fg: #374151;
+
+  --req-radius-card: 8px;
+  --req-radius-input: 6px;
+  --req-radius-chip: 999px;
+
+  --req-space-1: 4px;
+  --req-space-2: 8px;
+  --req-space-3: 12px;
+  --req-space-4: 16px;
+  --req-space-6: 24px;
+  --req-space-8: 32px;
+
+  font-size: var(--req-fs-body);
+  font-weight: var(--req-fw-regular);
+  color: var(--req-text-primary);
+  background-color: var(--req-bg-page);
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+  gap: var(--req-space-4);
+  padding: var(--req-space-4);
+  border-radius: var(--req-radius-card);
+}
+
+.req-v2 *,
+.req-v2 *::before,
+.req-v2 *::after {
+  box-sizing: border-box;
+}
+
+.req-v2-stepper {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--req-space-3);
+  flex-wrap: wrap;
+  padding: var(--req-space-3) var(--req-space-4);
+  background-color: var(--req-bg-card);
+  border-bottom: 1px solid var(--req-border);
+  border-radius: var(--req-radius-card);
+}
+
+.req-v2-steps {
+  display: flex;
+  align-items: center;
+  gap: var(--req-space-2);
+  flex-wrap: wrap;
+}
+
+.req-v2-step-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--req-space-2);
+  padding: var(--req-space-1) var(--req-space-3);
+  border-radius: var(--req-radius-chip);
+  border: 1px solid transparent;
+  background-color: var(--req-bg-subtle);
+  color: var(--req-text-secondary);
+  font-size: var(--req-fs-caption);
+  font-weight: var(--req-fw-semibold);
+  cursor: pointer;
+}
+
+.req-v2-step-btn.active {
+  background-color: var(--req-accent-soft);
+  color: var(--req-accent);
+  border-color: var(--req-accent);
+}
+
+.req-v2-step-btn.done {
+  background-color: var(--req-success-bg);
+  color: var(--req-success-fg);
+}
+
+.req-v2-step-btn:disabled {
+  background-color: var(--req-bg-disabled);
+  color: var(--req-text-disabled);
+  cursor: not-allowed;
+}
+
+.req-v2-header {
+  display: flex;
+  flex-direction: column;
+  gap: var(--req-space-1);
+}
+
+.req-v2-h1 {
+  margin: 0;
+  font-size: var(--req-fs-page);
+  font-weight: var(--req-fw-semibold);
+  color: var(--req-text-primary);
+  line-height: 1.3;
+}
+
+.req-v2-hint {
+  margin: 0;
+  font-size: var(--req-fs-body);
+  font-weight: var(--req-fw-regular);
+  color: var(--req-text-secondary);
+}
+
+.req-v2-card {
+  background-color: var(--req-bg-card);
+  border: 1px solid var(--req-border);
+  border-radius: var(--req-radius-card);
+  padding: var(--req-space-6);
+}
+
+.req-v2-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 var(--req-space-2);
+  border-radius: var(--req-radius-chip);
+  font-size: var(--req-fs-caption);
+  font-weight: var(--req-fw-semibold);
+}
+
+.req-v2-btn-primary {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--req-space-2);
+  padding: var(--req-space-2) var(--req-space-4);
+  border-radius: var(--req-radius-input);
+  border: none;
+  background-color: var(--req-accent);
+  color: var(--req-bg-card);
+  font-size: var(--req-fs-body);
+  font-weight: var(--req-fw-semibold);
+  cursor: pointer;
+}
+
+.req-v2-btn-primary:hover:not(:disabled) {
+  background-color: var(--req-accent-hover);
+}
+
+.req-v2-btn-primary:disabled {
+  background-color: var(--req-bg-disabled);
+  color: var(--req-text-disabled);
+  cursor: not-allowed;
+}
+
+.req-v2-btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--req-space-2);
+  padding: var(--req-space-2) var(--req-space-3);
+  border-radius: var(--req-radius-input);
+  border: 1px solid var(--req-border);
+  background-color: var(--req-bg-card);
+  color: var(--req-text-primary);
+  font-size: var(--req-fs-body);
+  font-weight: var(--req-fw-semibold);
+  cursor: pointer;
+}
+
+.req-v2-btn-secondary:disabled {
+  background-color: var(--req-bg-disabled);
+  color: var(--req-text-disabled);
+  cursor: not-allowed;
+}
+
+.req-v2-footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--req-space-4);
+  padding: var(--req-space-3) var(--req-space-4);
+  background-color: var(--req-bg-card);
+  border-top: 1px solid var(--req-border);
+  border-radius: var(--req-radius-card);
+  margin-top: auto;
+}
+
+.req-v2-footer-status {
+  font-size: var(--req-fs-caption);
+  color: var(--req-text-secondary);
+  text-align: center;
+  flex: 1;
+}
+
+.req-v2-banner-warn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--req-space-3);
+  padding: var(--req-space-3) var(--req-space-4);
+  background-color: var(--req-warn-bg);
+  color: var(--req-warn-fg);
+  border-radius: var(--req-radius-input);
+  font-size: var(--req-fs-caption);
+  font-weight: var(--req-fw-semibold);
+}
+
+.req-v2-banner-info {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--req-space-3);
+  padding: var(--req-space-2) var(--req-space-4);
+  background-color: var(--req-info-bg);
+  color: var(--req-info-fg);
+  border-radius: var(--req-radius-input);
+  font-size: var(--req-fs-caption);
+}
+
+.req-v2-drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  background-color: rgba(31, 41, 55, 0.35);
+  z-index: 1200;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.req-v2-drawer {
+  width: 420px;
+  max-width: 92vw;
+  height: 100%;
+  background-color: var(--req-bg-card);
+  border-left: 1px solid var(--req-border);
+  padding: var(--req-space-6);
+  display: flex;
+  flex-direction: column;
+  gap: var(--req-space-4);
+  overflow-y: auto;
+}

@@ -4,7 +4,7 @@
 
 import { SECURITY_ACTIONS } from '../infrastructure/security/securityAuditLogger.js';
 import { readJsonBody } from '../api/index.js';
-import { setSessionCookie, clearSessionCookie } from '../infrastructure/security/sessionCookie.js';
+import { setSessionCookie, clearSessionCookie, parseCookieHeader, SESSION_COOKIE_NAME } from '../infrastructure/security/sessionCookie.js';
 
 const loginRateLimitMap = new Map();
 const RATE_LIMIT_WINDOW_MS = 10 * 60 * 1000;
@@ -97,8 +97,12 @@ export async function handleAuthRoutes(req, res, url, context = {}) {
 
   if (req.method === 'POST' && url.pathname === '/api/v1/auth/logout') {
     const authHeader = req.headers.authorization;
+    const cookieToken = parseCookieHeader(req.headers.cookie)[SESSION_COOKIE_NAME] || null;
     if (authHeader) {
-      authService.logout(authHeader);
+      await authService.logout(authHeader);
+    }
+    if (cookieToken && cookieToken !== authHeader?.replace(/^Bearer\s+/i, '').trim()) {
+      await authService.logout(cookieToken);
     }
     clearSessionCookie(req, res);
     if (securityAuditLogger) {
@@ -108,7 +112,7 @@ export async function handleAuthRoutes(req, res, url, context = {}) {
         action: 'LOGOUT',
         resource: '/api/v1/auth/logout',
         outcome: 'SUCCESS',
-        details: { tokenRevoked: Boolean(authHeader) }
+        details: { tokenRevoked: Boolean(authHeader || cookieToken) }
       }).catch(() => {});
     }
     res.writeHead(200, { 'Content-Type': 'application/json' });

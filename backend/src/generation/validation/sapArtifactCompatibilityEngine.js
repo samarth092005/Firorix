@@ -125,6 +125,9 @@ export class SapArtifactCompatibilityEngine {
     // Check Behavior Definitions (BDEF)
     const bdefs = artifacts.filter(a => a.artifactType === 'RAP_BEHAVIOR_DEFINITION');
     for (const bdef of bdefs) {
+      const isProjectionBdef = /^\s*projection\b/im.test(bdef.content || '');
+      if (isProjectionBdef) continue;
+
       // Check managed implementation
       if (!bdef.content.includes('managed') && !bdef.content.includes('unmanaged')) {
         findings.push({

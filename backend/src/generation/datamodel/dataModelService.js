@@ -23,6 +23,69 @@ import { defaultCapCdsGenerator } from '../cap/capCdsGenerator.js';
 import { defaultCapCdsValidator } from '../cap/capCdsValidator.js';
 import { ArtifactRegistry } from '../artifacts/artifactRegistry.js';
 
+/**
+ * Converts a CAP-oriented domainModelSpec into canonical dataModelSpec format
+ * so ABAP/RAP and Fiori Elements generators share the same entity/field model.
+ */
+export function domainModelToDataModelSpec(domainModelSpec) {
+  if (!domainModelSpec || !Array.isArray(domainModelSpec.entities) || domainModelSpec.entities.length === 0) {
+    return null;
+  }
+
+  const nameToId = new Map();
+  const entities = domainModelSpec.entities.map((ent, idx) => {
+    const isRoot = ent.role === 'PRIMARY' || idx === 0;
+    const entityId = `ENT-SYNC-${idx + 1}`;
+    nameToId.set(ent.name, entityId);
+    const fields = (ent.attributes || []).map((attr, fIdx) => ({
+      fieldId: `FLD-SYNC-${idx + 1}-${fIdx + 1}`,
+      name: attr.name,
+      label: attr.label || attr.name,
+      type: attr.type || 'abap.char',
+      length: attr.length,
+      precision: attr.precision,
+      scale: attr.scale,
+      isKey: Boolean(attr.isKey),
+      isMandatory: Boolean(attr.mandatory || attr.isKey),
+      semanticRole: attr.semanticRole || (attr.isKey ? 'KEY' : 'GENERAL')
+    }));
+    if (fields.length > 0 && !fields.some((f) => f.isKey)) {
+      fields.unshift({
+        fieldId: `FLD-SYNC-${idx + 1}-0`,
+        name: `${ent.name}UUID`,
+        label: `${ent.name} UUID`,
+        type: 'sysuuid_x16',
+        isKey: true,
+        isMandatory: true,
+        semanticRole: 'KEY'
+      });
+    }
+    return {
+      entityId,
+      name: ent.name,
+      businessName: ent.businessName || ent.label || ent.name,
+      entityType: isRoot ? ENTITY_TYPES.ROOT : ENTITY_TYPES.CHILD,
+      isRoot,
+      tableName: `Z${String(ent.name || 'ENT').toUpperCase().replace(/[^A-Z0-9_]/g, '').slice(0, 15)}`,
+      fields,
+      provenance: ent.provenance || 'SYNCED_FROM_DOMAIN_MODEL'
+    };
+  });
+
+  const relationships = (domainModelSpec.relationships || [])
+    .filter((rel) => nameToId.has(rel.from) && nameToId.has(rel.to))
+    .map((rel, rIdx) => ({
+      relationshipId: `REL-SYNC-${rIdx + 1}`,
+      name: rel.name || `_${rel.to}`,
+      sourceEntityId: nameToId.get(rel.from),
+      targetEntityId: nameToId.get(rel.to),
+      relationshipType: rel.type === 'ASSOCIATION' ? RELATIONSHIP_TYPES.ASSOCIATION : RELATIONSHIP_TYPES.COMPOSITION,
+      cardinality: rel.cardinality || '[0..*]'
+    }));
+
+  return { entities, relationships };
+}
+
 export class DataModelService {
   constructor(options = {}) {
     this.projectStore = options.projectStore || defaultGenerationProjectStore;
@@ -54,9 +117,16 @@ export class DataModelService {
     const project = await this._loadProjectForMutation(projectId, userContext);
 
     const domainModelSpec = this.domainEngine.buildDomainModel(project);
+    const updatePayload = { domainModelSpec };
+    if (!project.dataModelSpec?.entities || project.dataModelSpec.entities.length === 0) {
+      const synced = domainModelToDataModelSpec(domainModelSpec);
+      if (synced) {
+        updatePayload.dataModelSpec = synced;
+      }
+    }
     const updated = await this.projectStore.updateProject(
       projectId,
-      { domainModelSpec },
+      updatePayload,
       userContext
     );
 

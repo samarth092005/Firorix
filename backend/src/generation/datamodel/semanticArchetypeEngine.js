@@ -87,7 +87,7 @@ export class SemanticArchetypeEngine {
 
     // 6. MM - Materials Management & Purchasing
     if (
-      /^(ME|MM|MIGO|MIRO|MB|MR|MN|EBAN|EKKO|PO|PR)/i.test(effectiveT) ||
+      /^(ME|MM|MIGO|MIRO|MB|MR|MN|EBAN|EKKO|PO)/i.test(effectiveT) ||
       /purchas|procure|material master|goods receipt|inventory|supplier invoice|requisition|sourcing|vendor|supplier|freight/i.test(combined)
     ) {
       return DOMAIN_ARCHETYPES.MM;
@@ -103,7 +103,7 @@ export class SemanticArchetypeEngine {
 
     // 8. FI - Financial Accounting & Controlling
     if (
-      /^(FB|F-|FS|BK|BS|KO0|KS0|FBL|FK|FD|FI|GL|AP|AR)/i.test(effectiveT) ||
+      /^(FB|F-|F110|FS|BK|BS|KO0|KS0|FBL|FK|FD|FI|GL|AP|AR)/i.test(effectiveT) ||
       /financ|general ledger|gl account|journal entry|accounts payable|accounts receivable|payment|clearing|controlling|cost center|profit center|tax|billing|invoice/i.test(combined)
     ) {
       return DOMAIN_ARCHETYPES.FI;
@@ -111,7 +111,7 @@ export class SemanticArchetypeEngine {
 
     // 9. SD - Sales & Distribution
     if (
-      /^(VA|VF|VL|XD|VK|VD|VBAK|VBAP|SD|SO)/i.test(effectiveT) ||
+      /^(VA|VF|VL|XD|VK|VD|OV|VBAK|VBAP|SD)/i.test(effectiveT) ||
       /sales order|sales and distribution|outbound delivery|shipping|customer quote|customer contract/i.test(combined)
     ) {
       return DOMAIN_ARCHETYPES.SD;
@@ -125,11 +125,33 @@ export class SemanticArchetypeEngine {
    * Synthesizes full multi-entity data model, requirements, and architecture baseline.
    */
   synthesizeArchetype(context = {}) {
-    const { tcode = 'ZCUSTOM', description = '', businessArea = '', targetRelease = 'SAP S/4HANA 2023 Private Edition' } = context;
+    const {
+      tcode = 'ZCUSTOM',
+      description = '',
+      businessArea = '',
+      targetRelease = 'SAP S/4HANA 2023 Private Edition',
+      evidenceFindings = [],
+      suppressModuleArchetype = false
+    } = context;
     const cleanTcode = tcode.replace(/[^a-zA-Z0-9]/g, '').toUpperCase() || 'CUSTOM';
-    const domain = this.classifyDomain(tcode, description, businessArea);
+    const isCustomZ = /^[ZY]/i.test(String(tcode || '').trim());
+    let domain = this.classifyDomain(tcode, description, businessArea);
 
-    switch (domain) {
+    // B2/B4: For Custom Z*/Y* transactions with accepted evidence (or explicit suppression),
+    // do not fall into module-prefix Purchasing templates unless the evidence itself is about purchase orders.
+    const hasEvidence = Array.isArray(evidenceFindings) && evidenceFindings.length > 0;
+    if (isCustomZ && (suppressModuleArchetype || hasEvidence) && domain === DOMAIN_ARCHETYPES.MM) {
+      const evidenceCorpus = evidenceFindings
+        .map((f) => JSON.stringify(f?.correctedValue || f?.value || ''))
+        .join(' ');
+      const corroboratedByEvidence = /\b(purchase\s+order|purchasing\s+order|ekko|eban|me21n)\b/i.test(evidenceCorpus);
+      if (!corroboratedByEvidence) {
+        domain = DOMAIN_ARCHETYPES.UNIVERSAL;
+      }
+    }
+
+    const result = (() => {
+      switch (domain) {
       case DOMAIN_ARCHETYPES.BASIS: {
         const upperT = String(tcode || '').trim().toUpperCase();
         if (upperT === 'SM13') {
@@ -162,7 +184,19 @@ export class SemanticArchetypeEngine {
       case DOMAIN_ARCHETYPES.UNIVERSAL:
       default:
         return this._buildUniversalArchetype(cleanTcode, tcode, description, targetRelease);
+      }
+    })();
+
+    if (isCustomZ && hasEvidence && Array.isArray(result?.initialRequirements)) {
+      result.initialRequirements = result.initialRequirements.map((r) => ({
+        ...r,
+        status: 'DRAFT',
+        evidenceClassification: r.sourceFindingIds?.length ? 'CUSTOMER_PROVIDED' : 'AI_INFERRED',
+        ...(r.sourceFindingIds?.length ? {} : { inferredNote: 'Inferred — not in customer evidence' })
+      }));
     }
+
+    return result;
   }
 
   // =========================================================================

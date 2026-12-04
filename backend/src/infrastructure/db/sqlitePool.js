@@ -186,17 +186,24 @@ export class SqlitePool {
         continue;
       }
       if (/^\s*BEGIN\b/i.test(stmtSql)) {
+        this._txDepth = (this._txDepth || 0) + 1;
         this._inTx = true;
-        this.db.run('BEGIN;');
+        if (this._txDepth === 1) {
+          this.db.run('BEGIN;');
+        }
         continue;
       }
       if (/^\s*COMMIT\b/i.test(stmtSql)) {
-        this._inTx = false;
-        this.db.run('COMMIT;');
-        mutated = true;
+        this._txDepth = Math.max(0, (this._txDepth || 1) - 1);
+        if (this._txDepth === 0) {
+          this._inTx = false;
+          this.db.run('COMMIT;');
+          mutated = true;
+        }
         continue;
       }
       if (/^\s*ROLLBACK\b/i.test(stmtSql)) {
+        this._txDepth = 0;
         this._inTx = false;
         try { this.db.run('ROLLBACK;'); } catch {}
         continue;

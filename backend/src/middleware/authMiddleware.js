@@ -19,7 +19,8 @@ export function normalizeUserRole(role) {
   if (upper === 'APPROVER') return USER_ROLES.APPROVER;
   if (upper === 'CONSULTANT' || upper === 'SAP_CONSULTANT') return USER_ROLES.SAP_CONSULTANT;
   if (upper === 'DEVELOPER') return USER_ROLES.SAP_CONSULTANT;
-  if (upper === 'REQUESTER' || upper === 'VIEWER') return USER_ROLES.VIEWER;
+  if (upper === 'REQUESTER') return USER_ROLES.REQUESTER;
+  if (upper === 'VIEWER') return USER_ROLES.VIEWER;
   return upper;
 }
 

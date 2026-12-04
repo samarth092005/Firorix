@@ -99,44 +99,37 @@ export const OverviewPage: React.FC = () => {
     return Array.from(modules).sort();
   }, [assessments]);
 
-  // Derived counts based on actual assessment outcomes
+  // Mutually exclusive outcome classification so the 3 KPI cards always sum to totalAssessed
+  const classifyAssessment = (a: AssessmentRecord): 'DIRECT' | 'PARTIAL' | 'CUSTOM' => {
+    const res = a.assessmentResult || (a as AssessmentRecord & { result?: string }).result || '';
+    if (['RELEASE_INCOMPATIBLE', 'CUSTOM_RAP_REQUIRED', 'CUSTOM_BUILD', 'BUILD', 'TECHNICAL_ANALYSIS_REQUIRED', 'NO_VERIFIED_MATCH'].includes(res)) {
+      return 'CUSTOM';
+    }
+    if (['EXPLICIT_SUCCESSOR', 'STANDARD_FIT', 'VERIFIED_FIT', 'FIT'].includes(res)) {
+      return 'DIRECT';
+    }
+    if (['FUNCTIONAL_ALTERNATIVE', 'PARTIAL_FIT', 'WEBGUI_COMPATIBLE', 'PENDING_VERIFICATION', 'INVESTIGATE_CATALOGUE_INFO'].includes(res)) {
+      return 'PARTIAL';
+    }
+    if (a.matchingFioriApp && !a.matchingFioriApp.appId?.startsWith('GEN-')) {
+      return 'DIRECT';
+    }
+    return 'CUSTOM';
+  };
+
   const totalAssessed = summary?.totalAssessed ?? assessments.length;
-  const directReplacements = assessments.filter((a) => {
-    const res = a.assessmentResult || a.result;
-    return ['EXPLICIT_SUCCESSOR', 'STANDARD_FIT', 'VERIFIED_FIT', 'FIT'].includes(res) ||
-      (a.matchingFioriApp && !a.matchingFioriApp.appId?.startsWith('GEN-') && res !== 'CUSTOM_RAP_REQUIRED');
-  }).length;
-  const partialFits = assessments.filter((a) => {
-    const res = a.assessmentResult || a.result;
-    return ['FUNCTIONAL_ALTERNATIVE', 'PARTIAL_FIT', 'WEBGUI_COMPATIBLE', 'PENDING_VERIFICATION', 'INVESTIGATE_CATALOGUE_INFO'].includes(res) &&
-      !['EXPLICIT_SUCCESSOR', 'STANDARD_FIT'].includes(res) &&
-      res !== 'CUSTOM_RAP_REQUIRED';
-  }).length;
-  const customOrIncompatible = assessments.filter((a) => {
-    const res = a.assessmentResult || a.result;
-    return ['RELEASE_INCOMPATIBLE', 'CUSTOM_RAP_REQUIRED', 'CUSTOM_BUILD', 'BUILD', 'TECHNICAL_ANALYSIS_REQUIRED'].includes(res) ||
-      (!a.matchingFioriApp && res !== 'PENDING_VERIFICATION');
-  }).length;
+  const directReplacements = assessments.filter((a) => classifyAssessment(a) === 'DIRECT').length;
+  const partialFits = assessments.filter((a) => classifyAssessment(a) === 'PARTIAL').length;
+  const customOrIncompatible = assessments.filter((a) => classifyAssessment(a) === 'CUSTOM').length;
 
   // Filtered assessments based on search, status tab, and module
   const filteredAssessments = useMemo(() => {
     return assessments.filter((a) => {
       // 1. Status Filter
-      const resType = a.assessmentResult || a.result;
-      if (statusFilter === 'EXPLICIT_SUCCESSOR') {
-        const isDirect = ['EXPLICIT_SUCCESSOR', 'STANDARD_FIT', 'VERIFIED_FIT', 'FIT'].includes(resType) ||
-          (a.matchingFioriApp && !a.matchingFioriApp.appId?.startsWith('GEN-') && resType !== 'CUSTOM_RAP_REQUIRED');
-        if (!isDirect) return false;
-      } else if (statusFilter === 'FUNCTIONAL_ALTERNATIVE') {
-        const isAlternative = ['FUNCTIONAL_ALTERNATIVE', 'PARTIAL_FIT', 'WEBGUI_COMPATIBLE', 'PENDING_VERIFICATION', 'INVESTIGATE_CATALOGUE_INFO'].includes(resType) &&
-          !['EXPLICIT_SUCCESSOR', 'STANDARD_FIT'].includes(resType) &&
-          resType !== 'CUSTOM_RAP_REQUIRED';
-        if (!isAlternative) return false;
-      } else if (statusFilter === 'RELEASE_INCOMPATIBLE') {
-        const isCustom = ['RELEASE_INCOMPATIBLE', 'CUSTOM_RAP_REQUIRED', 'CUSTOM_BUILD', 'BUILD', 'TECHNICAL_ANALYSIS_REQUIRED'].includes(resType) ||
-          (!a.matchingFioriApp && resType !== 'PENDING_VERIFICATION');
-        if (!isCustom) return false;
-      }
+      const bucket = classifyAssessment(a);
+      if (statusFilter === 'EXPLICIT_SUCCESSOR' && bucket !== 'DIRECT') return false;
+      if (statusFilter === 'FUNCTIONAL_ALTERNATIVE' && bucket !== 'PARTIAL') return false;
+      if (statusFilter === 'RELEASE_INCOMPATIBLE' && bucket !== 'CUSTOM') return false;
 
       // 2. Module Filter
       if (selectedModule !== 'ALL' && a.businessArea !== selectedModule) {

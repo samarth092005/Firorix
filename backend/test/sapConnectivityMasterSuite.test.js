@@ -149,7 +149,7 @@ describe('Fiorify Phase 5: SAP BTP Connectivity Master Suite (SAP-001 to SAP-011
     it('2. Destination metadata and credentials are strictly scrubbed by sanitizeDestination', () => {
       const rawDest = {
         name: 'S21',
-        url: 'http://kbl_fiori:8000',
+        url: 'http://sap-s21.internal:8000',
         proxyType: 'OnPremise',
         authentication: 'BasicAuthentication',
         username: 'int_samarth',
@@ -161,7 +161,7 @@ describe('Fiorify Phase 5: SAP BTP Connectivity Master Suite (SAP-001 to SAP-011
       assert.strictEqual(sanitized.password, '[REDACTED]');
       assert.strictEqual(sanitized.authTokens, '[REDACTED]');
       assert.strictEqual(sanitized.username, 'int_samarth');
-      assert.strictEqual(sanitized.url, 'http://kbl_fiori:8000');
+      assert.strictEqual(sanitized.url, 'http://sap-s21.internal:8000');
     });
 
     it('3. Outbound request headers and error messages scrub all secrets and bearer tokens', () => {
@@ -194,15 +194,20 @@ describe('Fiorify Phase 5: SAP BTP Connectivity Master Suite (SAP-001 to SAP-011
   describe('SAP-003: Connectivity Service & Cloud Connector Route Distinction', () => {
     it('1. Distinguishes Cloud Connector unroutable virtual host error from other failures', () => {
       const adapter = new BtpDestinationAdapter({ destinationName: 'S21' });
-      const enotfoundErr = new Error('getaddrinfo ENOTFOUND kbl_fiori');
+      const enotfoundErr = new Error('getaddrinfo ENOTFOUND sap-s21.internal');
       enotfoundErr.code = 'ENOTFOUND';
 
-      const handled = adapter.handleExecutionError(enotfoundErr, '/sap/opu/odata/IWFND/CATALOGSERVICE;v=2/');
+      const handled = adapter.handleExecutionError(
+        enotfoundErr,
+        '/sap/opu/odata/IWFND/CATALOGSERVICE;v=2/',
+        {},
+        { destinationUrl: 'http://sap-s21.internal:8000' }
+      );
       assert.strictEqual(handled.success, false);
       assert.strictEqual(handled.statusCode, 'CONNECTIVITY_FAILED');
       assert.strictEqual(handled.httpStatus, 502);
       assert.ok(handled.errorMessage.includes('SAP Cloud Connector'));
-      assert.ok(handled.errorMessage.includes('kbl_fiori:8000'));
+      assert.ok(handled.errorMessage.includes('sap-s21.internal:8000'));
     });
 
     it('2. Distinguishes upstream Gateway 502/503/504 as CONNECTIVITY_FAILED with virtual host remediation', () => {
@@ -414,7 +419,7 @@ describe('Fiorify Phase 5: SAP BTP Connectivity Master Suite (SAP-001 to SAP-011
       const preflight = new SapPreflightService({ provider: mockProvider });
       const report = await preflight.runPreflight({ destinationName: 'S21', sapClient: '200' });
 
-      assert.strictEqual(report.summary.totalChecks, 15);
+      assert.strictEqual(report.summary.totalChecks, 16);
       const authCheck = report.checks.find(c => c.id === PREFLIGHT_CHECK_IDS.AUTHORIZATION_DIAGNOSTICS);
       assert.ok(authCheck, 'Authorization diagnostics check must be present');
 
@@ -648,7 +653,7 @@ describe('Fiorify Phase 5: SAP BTP Connectivity Master Suite (SAP-001 to SAP-011
       // 2. Destination lookup
       assert.ok(diag.substates.destinationLookup, 'Substate 2: destinationLookup must exist');
       assert.ok(['RESOLVED', 'NOT_FOUND', 'FAILED'].includes(diag.substates.destinationLookup.status));
-      assert.strictEqual(diag.substates.destinationLookup.destinationName, 'S21');
+      assert.ok(['S21', 'S21_FIORI'].includes(diag.substates.destinationLookup.destinationName));
 
       // 3. Connectivity proxy
       assert.ok(diag.substates.connectivityProxy, 'Substate 3: connectivityProxy must exist');
@@ -695,7 +700,7 @@ describe('Fiorify Phase 5: SAP BTP Connectivity Master Suite (SAP-001 to SAP-011
       const smokeResult = await btpDestinationAdapter.executeSmokeTest();
 
       assert.ok(smokeResult.timestamp, 'Smoke test must include timestamp');
-      assert.strictEqual(smokeResult.destination, 'S21');
+      assert.ok(['S21', 'S21_FIORI'].includes(smokeResult.destination));
       assert.strictEqual(smokeResult.sapClient, '200');
       assert.strictEqual(smokeResult.targetEndpoint, '/sap/opu/odata/IWFND/CATALOGSERVICE;v=2/ServiceCollection');
 

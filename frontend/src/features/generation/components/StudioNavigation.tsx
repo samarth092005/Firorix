@@ -12,9 +12,11 @@ import {
   Send,
   Wrench,
   Check,
+  Lock,
   LucideIcon
 } from 'lucide-react';
 import { GenerationProject, StudioInternalView } from '../types';
+import { evaluateRequirementsJourney, getRequirementCounts } from '../services/requirementsJourney';
 
 interface StudioNavigationProps {
   activeView: StudioInternalView;
@@ -105,10 +107,42 @@ export const StudioNavigation: React.FC<StudioNavigationProps> = ({
 
   // Find stage containing the active view, defaulting to Stage 1 if unknown or in environment
   const currentStage = STAGES.find((s) => s.views.includes(activeView)) || STAGES[0];
-  // Standard SAP transactions keep the original navigation; the Specification & Design
-  // sub-view exists only for custom Z*/Y* transactions.
+  // Specification & Design runs automatically behind Build; hide the manual sub-tab from main navigation.
   const isCustom = /^[ZY]/i.test(String(project?.sourceTransactionCode || '').trim());
-  const visibleSubItems = isCustom ? currentStage.subItems : currentStage.subItems.filter((sub) => sub.id !== 'application-spec');
+  const visibleSubItems = currentStage.subItems.filter((sub) => sub.id !== 'application-spec');
+  const journey = project
+    ? (() => {
+        const reqs = project.requirementsSpec?.items || [];
+        const counts = getRequirementCounts(reqs);
+        const specAny = project.requirementsSpec as any;
+        const currentVer = specAny?.version ?? specAny?.specVersion ?? 1;
+        const approvedVer = specAny?.approvedSpecVersion ?? specAny?.approval?.specVersion;
+        const isSpecApproved = Boolean(specAny?.approvedAt || specAny?.approval?.approved);
+        const isStale = isSpecApproved && approvedVer !== undefined && currentVer > approvedVer;
+        const evItems = ((project as any).evidenceRegister?.items || []) as Array<{ extraction?: { findings?: Array<{ reviewStatus?: string }> } }>;
+        const acceptedFindingsCount = evItems.flatMap((i) => i?.extraction?.findings || []).filter((f) => f.reviewStatus === 'ACCEPTED' || f.reviewStatus === 'CORRECTED').length;
+        const noEvidenceLock = isCustom && isSpecApproved && acceptedFindingsCount === 0;
+        const isGateSatisfied =
+          counts.mustHaveUnconfirmed === 0 &&
+          counts.missingAcceptanceCriteria === 0 &&
+          counts.confirmedOrApproved > 0;
+        return evaluateRequirementsJourney({
+          isCustomZTcode: isCustom,
+          totalFindingsCount: acceptedFindingsCount,
+          awaitingFindingsCount: 0,
+          requirementsCount: counts.total,
+          confirmedRequirementsCount: counts.confirmedOrApproved,
+          mustHaveUnconfirmed: counts.mustHaveUnconfirmed,
+          missingAcceptanceCriteria: counts.missingAcceptanceCriteria,
+          functionalApproved: isSpecApproved && !isStale && !noEvidenceLock && counts.mustHaveUnconfirmed === 0 && counts.missingAcceptanceCriteria === 0,
+          uiApproved: Boolean(project.requirementsSpec?.uiPreferences?.uiApproved) && !noEvidenceLock,
+          hasUiPreferences: Boolean(project.requirementsSpec?.uiPreferences?.floorplan),
+          isSpecApproved: isSpecApproved && !noEvidenceLock,
+          isStaleApproval: isStale,
+          isGateSatisfied
+        });
+      })()
+    : null;
 
   // Helper to determine stage completion from canonical project status
   const isStageCompleted = (stageId: number): boolean => {
@@ -120,21 +154,18 @@ export const StudioNavigation: React.FC<StudioNavigationProps> = ({
     const hasArtifacts = artifacts.length > 0;
     const lifecycle = project.lifecycleStatus || '';
 
-    const reqItems = project.requirementsSpec?.items || [];
-    const hasPendingReqs = reqItems.some((r) => r.status === 'DRAFT');
-    const hasConfirmedReqs = reqItems.some((r) => r.status === 'CONFIRMED');
     const hasEntities = (project.dataModelSpec?.entities?.length || 0) > 0;
 
     switch (stageId) {
       case 1:
-        return (hasConfirmedReqs && !hasPendingReqs) || hasArtifacts;
+        return Boolean(journey?.canUnlockDataModel);
       case 2:
-        return hasEntities || hasArtifacts;
+        return hasEntities;
       case 3:
         if (isCustom && (project.applicationSpec?.versions as Array<{ status?: string }> | undefined)?.some((v) => v.status === 'APPROVED') && project.applicationDesign?.current) return true;
         return Boolean(project.approvedBy) || lifecycle === 'READY_FOR_GENERATION' || lifecycle === 'GENERATED' || lifecycle === 'VALIDATION_COMPLETED' || lifecycle === 'EXPORTED';
       case 4:
-        return lifecycle === 'GENERATED' || lifecycle === 'VALIDATION_COMPLETED' || lifecycle === 'EXPORTED' || hasArtifacts;
+        return (lifecycle === 'GENERATED' || lifecycle === 'VALIDATION_COMPLETED' || lifecycle === 'EXPORTED') || (hasArtifacts && Boolean(journey?.canUnlockDataModel));
       case 5:
         return lifecycle === 'VALIDATION_COMPLETED' || lifecycle === 'EXPORTED';
       case 6:
@@ -181,14 +212,15 @@ export const StudioNavigation: React.FC<StudioNavigationProps> = ({
   }
 
   return (
-    <div className="studio-stepper-container" aria-label="Generation Studio 4-Stage Stepper Navigation">
+    <div className="studio-stepper-container" aria-label="Generation Studio 6-Stage Stepper Navigation">
       {/* ========================================================================= */}
-      {/* TIER 1: 4-STAGE PIPELINE STEPPER                                          */}
+      {/* TIER 1: 6-STAGE PIPELINE STEPPER                                          */}
       {/* ========================================================================= */}
       <div className="studio-stage-stepper" role="tablist" aria-label="Generation Pipeline">
         {STAGES.map((stage) => {
           const isActiveStage = currentStage.id === stage.id && !isEnvironment;
-          const isCompleted = isStageCompleted(stage.id);
+          const isLocked = isCustom && stage.id > 1 && !journey?.canUnlockDataModel;
+          const isCompleted = !isLocked && isStageCompleted(stage.id);
 
           return (
             <button
@@ -196,18 +228,20 @@ export const StudioNavigation: React.FC<StudioNavigationProps> = ({
               type="button"
               role="tab"
               aria-selected={isActiveStage}
-              disabled={!hasActiveProject}
+              disabled={!hasActiveProject || isLocked}
               onClick={() => {
-                // If clicked, open the stage's default view
+                if (isLocked) return;
+                // If clicked, open the stage's default view (custom Z*/Y* Build goes directly to ApplicationBuildPanel)
                 if (!isActiveStage) {
-                  onSelectView(stage.defaultView);
+                  onSelectView(stage.id === 4 && isCustom ? 'ui-generator' : stage.defaultView);
                 }
               }}
               className={`studio-stage-step ${isActiveStage ? 'active' : ''} ${isCompleted ? 'completed' : ''}`}
-              title={stage.subtitle}
+              title={isLocked ? (journey?.dataModelLockReason || 'Approve Functional & UI Design first') : stage.subtitle}
+              style={isLocked ? { opacity: 0.5, cursor: 'not-allowed' } : undefined}
             >
               <div className="studio-step-indicator">
-                {isCompleted ? <Check size={14} strokeWidth={2.5} /> : stage.id}
+                {isLocked ? <Lock size={12} /> : isCompleted ? <Check size={14} strokeWidth={2.5} /> : stage.id}
               </div>
               <div className="studio-step-text">
                 <span className="studio-step-title">{stage.title}</span>

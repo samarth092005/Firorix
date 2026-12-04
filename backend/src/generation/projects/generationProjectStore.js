@@ -483,7 +483,7 @@ export class GenerationProjectStore {
       return await this.repository.duplicateProject(sourceProjectId, options, userContext, tenantId);
     }
 
-    const sourceProject = await this.getProject(sourceProjectId);
+    const sourceProject = await this.getProject(sourceProjectId, userContext);
     if (!sourceProject) {
       const err = new Error(`Source project "${sourceProjectId}" was not found.`);
       err.code = 'NOT_FOUND';
@@ -522,6 +522,19 @@ export class GenerationProjectStore {
   async deleteProject(projectId, options = {}) {
     if (this.repository) {
       const tenantId = options?.userContext?.tenantId || this.tenantId;
+      const existing = await this.getProject(projectId, options?.userContext);
+      if (!existing) {
+        const err = new Error(`Project "${projectId}" was not found.`);
+        err.code = 'NOT_FOUND';
+        throw err;
+      }
+      const hasArtifacts = Object.keys(existing.artifactRegistry?.artifacts || {}).length > 0;
+      const isExported = existing.lifecycleStatus === LIFECYCLE_STATUSES.EXPORTED;
+      if ((hasArtifacts || isExported) && !options.confirmed) {
+        const err = new Error('Cannot delete a project with generated artifacts or exported status without explicit confirmation (confirmed: true).');
+        err.code = 'CONFIRMATION_REQUIRED';
+        throw err;
+      }
       const success = await this.repository.deleteProject(projectId, tenantId);
       try {
         const { projectDir } = this._getProjectFilePath(projectId);
@@ -861,9 +874,9 @@ export class GenerationProjectStore {
             [tenantId]
           );
         } else {
-          await this.repository.pool.query(
-            'TRUNCATE TABLE generation_artifacts, generation_specifications, generation_projects CASCADE'
-          );
+          const err = new Error('Refusing global resetDemoProjects without an explicit tenantId.');
+          err.code = 'VALIDATION_ERROR';
+          throw err;
         }
       } catch (err) {
         console.warn('[GenerationProjectStore] Postgres purge note:', err.message);

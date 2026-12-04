@@ -69,7 +69,7 @@ export function generateFreestyleUi5Artifacts(project, architecture, uiConfig = 
       return `              <Label text="${label}"${reqAttr} />\n              <Select selectedKey="{draft>/${f.name}}">\n                <core:Item key="DRAFT" text="Draft" xmlns:core="sap.ui.core" />\n                <core:Item key="PENDING_REVIEW" text="Pending Review" xmlns:core="sap.ui.core" />\n                <core:Item key="APPROVED" text="Approved" xmlns:core="sap.ui.core" />\n              </Select>`;
     }
     if (String(f.type || '').toLowerCase() === 'abap.cuky' || lower.includes('currency')) {
-      return `              <Label text="${label}"${reqAttr} />\n              <Select selectedKey="{draft>/${f.name}}">\n                <core:Item key="USD" text="USD" xmlns:core="sap.ui.core" />\n                <core:Item key="EUR" text="EUR" xmlns:core="sap.ui.core" />\n                <core:Item key="GBP" text="GBP" xmlns:core="sap.ui.core" />\n                <core:Item key="CHF" text="CHF" xmlns:core="sap.ui.core" />\n              </Select>`;
+      return `              <Label text="${label}"${reqAttr} />\n              <Select selectedKey="{draft>/${f.name}}">\n                <core:Item key="INR" text="INR" xmlns:core="sap.ui.core" />\n                <core:Item key="USD" text="USD" xmlns:core="sap.ui.core" />\n                <core:Item key="EUR" text="EUR" xmlns:core="sap.ui.core" />\n                <core:Item key="GBP" text="GBP" xmlns:core="sap.ui.core" />\n              </Select>`;
     }
     return `              <Label text="${label}"${reqAttr} />\n              <Input value="{draft>/${f.name}}" placeholder="Enter ${label}" />`;
   }).join('\n');
@@ -354,7 +354,7 @@ ${cellsXml}
       var oDraft = {};
       FIELD_META.forEach(function (f) {
         if (f.semanticRole === "STATUS" || f.name.toLowerCase().indexOf("status") >= 0) oDraft[f.name] = "DRAFT";
-        else if (String(f.type || "").toLowerCase() === "abap.cuky" || f.name.toLowerCase().indexOf("currency") >= 0) oDraft[f.name] = "USD";
+        else if (String(f.type || "").toLowerCase() === "abap.cuky" || f.name.toLowerCase().indexOf("currency") >= 0) oDraft[f.name] = "INR";
         else oDraft[f.name] = "";
       });
       this.getView().setModel(new JSONModel(oDraft), "draft");

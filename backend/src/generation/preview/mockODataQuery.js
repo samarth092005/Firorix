@@ -117,7 +117,43 @@ export function executeODataQuery(records, queryParams, options = {}) {
  * Supports: <field> eq <val>, <field> ne <val>, contains(<field>, <val>), startswith(<field>, <val>)
  */
 function applySafeFilter(records, filterStr) {
-  const clean = filterStr.trim();
+  let clean = filterStr.trim();
+  while (clean.startsWith('(') && clean.endsWith(')')) {
+    clean = clean.slice(1, -1).trim();
+  }
+
+  // Handle compound 'and' / 'or' outside quotes and parentheses
+  const splitTopLevel = (str, sep) => {
+    const parts = [];
+    let depth = 0, inQuote = false, start = 0;
+    for (let i = 0; i < str.length; i++) {
+      if (str[i] === "'") inQuote = !inQuote;
+      else if (!inQuote) {
+        if (str[i] === '(') depth++;
+        else if (str[i] === ')') depth = Math.max(0, depth - 1);
+        else if (depth === 0 && str.slice(i, i + sep.length).toLowerCase() === sep) {
+          parts.push(str.slice(start, i).trim());
+          i += sep.length - 1;
+          start = i + 1;
+        }
+      }
+    }
+    if (parts.length > 0) parts.push(str.slice(start).trim());
+    return parts;
+  };
+
+  const andParts = splitTopLevel(clean, ' and ');
+  if (andParts.length > 1) {
+    return andParts.reduce((acc, part) => applySafeFilter(acc, part), records);
+  }
+  const orParts = splitTopLevel(clean, ' or ');
+  if (orParts.length > 1) {
+    const matched = new Set();
+    for (const part of orParts) {
+      for (const r of applySafeFilter(records, part)) matched.add(r);
+    }
+    return records.filter((r) => matched.has(r));
+  }
   if (!clean) return records;
 
   // Check complexity
@@ -161,14 +197,22 @@ function applySafeFilter(records, filterStr) {
           return String(fieldVal) === String(targetVal);
         case 'ne':
           return String(fieldVal) !== String(targetVal);
-        case 'gt':
-          return Number(fieldVal) > Number(targetVal);
-        case 'ge':
-          return Number(fieldVal) >= Number(targetVal);
-        case 'lt':
-          return Number(fieldVal) < Number(targetVal);
-        case 'le':
-          return Number(fieldVal) <= Number(targetVal);
+        case 'gt': {
+          const nA = Number(fieldVal), nB = Number(targetVal);
+          return (!Number.isNaN(nA) && !Number.isNaN(nB)) ? nA > nB : String(fieldVal || '') > String(targetVal || '');
+        }
+        case 'ge': {
+          const nA = Number(fieldVal), nB = Number(targetVal);
+          return (!Number.isNaN(nA) && !Number.isNaN(nB)) ? nA >= nB : String(fieldVal || '') >= String(targetVal || '');
+        }
+        case 'lt': {
+          const nA = Number(fieldVal), nB = Number(targetVal);
+          return (!Number.isNaN(nA) && !Number.isNaN(nB)) ? nA < nB : String(fieldVal || '') < String(targetVal || '');
+        }
+        case 'le': {
+          const nA = Number(fieldVal), nB = Number(targetVal);
+          return (!Number.isNaN(nA) && !Number.isNaN(nB)) ? nA <= nB : String(fieldVal || '') <= String(targetVal || '');
+        }
         default:
           return true;
       }

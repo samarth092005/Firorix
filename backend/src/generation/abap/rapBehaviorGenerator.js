@@ -219,7 +219,7 @@ export function generateBehaviorDefinition(project, architecture) {
     projectId: project.projectId,
     artifactType: ABAP_ARTIFACT_TYPES.RAP_BEHAVIOR_DEFINITION,
     objectName: rootInterfaceName,
-    filePath: `src/bdef/${rootInterfaceName.toLowerCase()}.bdef.asbds`,
+    filePath: `src/bdef/${rootInterfaceName.toLowerCase()}.bdef.asbdef`,
     content: bdef,
     sourceEntityIds: entities.map((e) => e.entityId),
     sourceRequirementIds: requirements.filter((r) => r.status === 'CONFIRMED').map((r) => r.requirementId),
@@ -278,7 +278,7 @@ export function generateBehaviorDefinition(project, architecture) {
     projectId: project.projectId,
     artifactType: ABAP_ARTIFACT_TYPES.RAP_BEHAVIOR_DEFINITION,
     objectName: rootProjectionName,
-    filePath: `src/bdef/${rootProjectionName.toLowerCase()}.bdef.asbds`,
+    filePath: `src/bdef/${rootProjectionName.toLowerCase()}.bdef.asbdef`,
     content: projBdef,
     sourceEntityIds: entities.map((e) => e.entityId),
     dependencies: [rootProjectionName, rootInterfaceName]

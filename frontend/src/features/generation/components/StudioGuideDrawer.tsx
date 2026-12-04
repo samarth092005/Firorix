@@ -368,7 +368,7 @@ export const StudioGuideDrawer: React.FC<StudioGuideDrawerProps> = ({
           }}
         >
           <BookOpen size={14} />
-          <span>View 4-Stage Pipeline Overview</span>
+          <span>View 6-Stage Pipeline Overview</span>
         </button>
       </div>
     </aside>

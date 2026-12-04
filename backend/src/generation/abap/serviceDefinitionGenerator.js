@@ -35,7 +35,7 @@ export function generateServiceDefinition(project, architecture) {
     projectId: project.projectId,
     artifactType: ABAP_ARTIFACT_TYPES.RAP_SERVICE_DEFINITION,
     objectName: serviceName,
-    filePath: `src/srvd/${serviceName.toLowerCase()}.srvd.asrvds`,
+    filePath: `src/srvd/${serviceName.toLowerCase()}.srvd.srvdsrv`,
     content: srvd,
     sourceEntityIds: entities.map((e) => e.entityId),
     dependencies: [rootProjectionName, ...childProjNames]

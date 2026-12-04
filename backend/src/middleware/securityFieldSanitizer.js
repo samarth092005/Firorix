@@ -39,16 +39,52 @@ export const PROTECTED_SECURITY_FIELDS = Object.freeze([
   'scopes',
   'trustedScore',
   'verifiedEvidence',
-  'isProductionReady'
+  'isProductionReady',
+  'isEngineOperation',
+  'isOverride',
+  'overrideReason',
+  'author',
+  'actorId',
+  'actorRole',
+  'approvalProvenance'
 ]);
 
+const PROTECTED_SET = new Set(PROTECTED_SECURITY_FIELDS);
+const MAX_SANITIZE_DEPTH = 12;
+
+function sanitizeRecursive(node, currentPath, allowedSet, detectedViolations, depth) {
+  if (depth > MAX_SANITIZE_DEPTH || node === null || typeof node !== 'object') {
+    return node;
+  }
+  if (Array.isArray(node)) {
+    return node.map((item) => sanitizeRecursive(item, currentPath, allowedSet, detectedViolations, depth + 1));
+  }
+  const clone = {};
+  for (const [key, value] of Object.entries(node)) {
+    if (key === '__proto__' || key === 'constructor' || key === 'prototype') {
+      detectedViolations.push(currentPath ? `${currentPath}.${key}` : key);
+      continue;
+    }
+    const fieldPath = currentPath ? `${currentPath}.${key}` : key;
+    const isProtected = PROTECTED_SET.has(key);
+    const isAllowed = allowedSet.has(fieldPath) || (depth === 0 && allowedSet.has(key));
+    if (isProtected && !isAllowed) {
+      detectedViolations.push(fieldPath);
+      continue;
+    }
+    clone[key] = sanitizeRecursive(value, fieldPath, allowedSet, detectedViolations, depth + 1);
+  }
+  return clone;
+}
+
 /**
- * Sanitizes an object by stripping or detecting client-supplied protected security fields.
+ * Sanitizes an object recursively by stripping or detecting client-supplied protected security fields.
+ * Preserves legitimate nested business payloads while blocking nested lifecycle/approval/engine injections.
  *
  * @param {Record<string, any>} payload - Client request body
  * @param {object} options
  * @param {boolean} [options.strict=false] - If true, throws Error on finding protected fields
- * @param {string[]} [options.allowedFields=[]] - Specific fields permitted in this context
+ * @param {string[]} [options.allowedFields=[]] - Specific fields or dot-paths permitted in this context
  * @returns {Record<string, any>} Sanitized payload clone
  */
 export function sanitizeProtectedFields(payload, options = {}) {
@@ -57,15 +93,9 @@ export function sanitizeProtectedFields(payload, options = {}) {
   }
 
   const { strict = false, allowedFields = [] } = options;
-  const sanitized = { ...payload };
+  const allowedSet = new Set(allowedFields);
   const detectedViolations = [];
-
-  for (const field of PROTECTED_SECURITY_FIELDS) {
-    if (field in sanitized && !allowedFields.includes(field)) {
-      detectedViolations.push(field);
-      delete sanitized[field];
-    }
-  }
+  const sanitized = sanitizeRecursive(payload, '', allowedSet, detectedViolations, 0);
 
   if (typeof options.onViolation === 'function' && detectedViolations.length > 0) {
     options.onViolation(detectedViolations);

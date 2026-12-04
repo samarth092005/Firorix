@@ -326,7 +326,7 @@ export class PreviewCopilotService {
     let restarted = false;
     try {
       const status = await this.previewManager.getPreviewStatus(projectId, userContext);
-      if (status?.previewStatus?.status === 'RUNNING') {
+      if (status?.status === 'RUNNING' || status?.previewStatus?.status === 'RUNNING') {
         await this.previewManager.restartPreview(projectId, {}, userContext);
         restarted = true;
       }

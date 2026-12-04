@@ -6,10 +6,13 @@ applications:
     buildpacks:
       - nodejs_buildpack
     command: node backend/src/server.js
+    health-check-type: http
+    health-check-http-endpoint: /api/v1/health/liveness
     env:
       NODE_ENV: production
       FIORIFY_PERSISTENCE: hana
       FIORIFY_ENFORCE_AUTH: "true"
+      FIORIFY_TRUST_PROXY: "true"
       SAP_DESTINATION_NAME: S21_FIORI
       SAP_CLIENT: "200"
       SAP_TIMEOUT_MS: "15000"

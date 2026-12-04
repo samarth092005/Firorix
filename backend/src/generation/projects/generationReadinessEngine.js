@@ -177,7 +177,7 @@ export class GenerationReadinessEngine {
     if (!dataModelValid) blockingReasons.push('Data model requires at least one ROOT CDS business object entity.');
 
     // Gate 7: RAP Backend Specification Valid (BUILD only)
-    const rapValid = isAddAndConfigure ? true : Boolean(effectiveArchProfile && (arch.rapScenario || arch.behaviorOperations || entities.length > 0));
+    const rapValid = isAddAndConfigure ? true : Boolean(effectiveArchProfile && (arch.rapScenario || arch.behaviorOperations || arch.selectedProfile));
     checks.push({
       id: 'GATE_07_RAP_SPECIFICATION',
       name: 'RAP Backend Specification',
@@ -188,7 +188,7 @@ export class GenerationReadinessEngine {
 
     // Gate 8: OData Service Contract Valid
     const odataContract = project.odataContractSpec || project.architectureSpec?.serviceBinding || {};
-    const odataValid = isAddAndConfigure ? true : Boolean(odataContract.serviceName || odataContract.bindingType || entities.length > 0);
+    const odataValid = isAddAndConfigure ? true : Boolean(odataContract.serviceName || odataContract.bindingType);
     checks.push({
       id: 'GATE_08_ODATA_CONTRACT',
       name: 'OData Service Contract',
@@ -199,7 +199,7 @@ export class GenerationReadinessEngine {
 
     // Gate 9: Fiori UI Specification Valid
     const fioriSpec = project.fioriSpec || project.architectureSpec?.fioriFloorplan || {};
-    const fioriValid = isAddAndConfigure ? true : Boolean(fioriSpec.floorplan || fioriSpec.appType || entities.length > 0);
+    const fioriValid = isAddAndConfigure ? true : Boolean(fioriSpec.floorplan || fioriSpec.appType || project.requirementsSpec?.uiPreferences?.floorplan);
     checks.push({
       id: 'GATE_09_FIORI_UI_SPEC',
       name: 'Fiori UI Specification',
@@ -210,7 +210,7 @@ export class GenerationReadinessEngine {
 
     // Gate 10: Security & Authorizations Defined
     const sec = project.securitySpec || project.architectureSpec?.security || {};
-    const secDefined = Boolean(sec.authModel || sec.authorizationStrategy || project.targetRelease);
+    const secDefined = Boolean(sec.authModel || sec.authorizationStrategy);
     checks.push({
       id: 'GATE_10_SECURITY_ARCHITECTURE',
       name: 'Security & Authorizations Model',
@@ -221,7 +221,7 @@ export class GenerationReadinessEngine {
 
     // Gate 11: Traceability Checks Passed
     const unmappedReqs = reqs.filter(r => !r.targetEntity && entities.length > 0 && !entities.some(e => (r.title || '').includes(e.name)));
-    const traceabilityPassed = reqs.length === 0 ? true : (unmappedReqs.length === 0 || entities.length > 0);
+    const traceabilityPassed = reqs.length === 0 ? true : unmappedReqs.length === 0;
     checks.push({
       id: 'GATE_11_TRACEABILITY',
       name: 'End-to-End Requirement Traceability',

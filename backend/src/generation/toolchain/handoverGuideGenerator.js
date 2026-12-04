@@ -20,7 +20,7 @@ export function generateDeveloperHandoverGuide(project) {
 
   const targetSystem = 'S21';
   const targetClient = '200';
-  const profile = architecture.profile || 'MANAGED_RAP_WITH_DRAFT';
+  const profile = architecture.selectedProfile || architecture.profile || 'MANAGED_RAP_WITH_DRAFT';
   const isDraft = architecture.draftDecision?.enabled === true;
   const serviceName = `ZUI_${prefix}`.toUpperCase();
   const serviceBindingName = `ZUI_${prefix}_O4`.toUpperCase();

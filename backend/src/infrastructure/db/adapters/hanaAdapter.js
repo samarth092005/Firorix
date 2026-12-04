@@ -18,6 +18,9 @@ export class HanaAdapter extends DatabaseAdapter {
   constructor(options = {}) {
     super(options);
     this.client = null;
+    this.pool = options.pool || null;
+    this._createPoolFn = options.createPool || null;
+    this.poolSize = options.poolSize || 10;
     this.connectionParams = this._resolveConnectionParams(options);
     this.isMock = Boolean(options.mock || options.isMock);
     this._mockRows = options.mockRows || [];
@@ -99,7 +102,7 @@ export class HanaAdapter extends DatabaseAdapter {
   }
 
   async connect() {
-    if (this.isMock) {
+    if (this.isMock || this.pool) {
       return;
     }
 
@@ -118,16 +121,14 @@ export class HanaAdapter extends DatabaseAdapter {
     }
 
     try {
-      // Dynamic import of @sap/hana-client
-      const hanaClient = await import('@sap/hana-client');
-      const createConnection = hanaClient.default?.createConnection || hanaClient.createConnection;
-      this.client = createConnection();
-
-      await new Promise((resolve, reject) => {
-        this.client.connect(this.connectionParams, (err) => {
-          if (err) return reject(err);
-          resolve();
-        });
+      let createPool = this._createPoolFn;
+      if (!createPool) {
+        const hanaClient = await import('@sap/hana-client');
+        createPool = hanaClient.default?.createPool || hanaClient.createPool;
+      }
+      this.pool = createPool(this.connectionParams, {
+        maxConnectedOrPooled: this.poolSize,
+        maxWaitTimeoutIfPoolExhausted: 10000
       });
     } catch (importErr) {
       const isProduction = process.env.NODE_ENV === 'production';
@@ -138,6 +139,56 @@ export class HanaAdapter extends DatabaseAdapter {
     }
   }
 
+  _wrapConnection(conn) {
+    let released = false;
+    const execOnConn = (sql, params = []) => new Promise((resolve, reject) => {
+      conn.exec(sql, params, (err, rows) => {
+        if (err) return reject(err);
+        resolve({
+          rows: Array.isArray(rows) ? rows : (rows ? [rows] : []),
+          rowCount: Array.isArray(rows) ? rows.length : (rows ? 1 : 0)
+        });
+      });
+    });
+
+    return {
+      rawClient: conn,
+      query: async (text, params = []) => {
+        const trimmed = String(text || '').trim().replace(/;+$/, '');
+        if (/^BEGIN$/i.test(trimmed)) {
+          if (typeof conn.setAutoCommit === 'function') conn.setAutoCommit(false);
+          return { rows: [], rowCount: 0 };
+        }
+        if (/^COMMIT$/i.test(trimmed)) {
+          if (typeof conn.commit === 'function') {
+            await new Promise((resolve, reject) => conn.commit((e) => (e ? reject(e) : resolve())));
+          }
+          if (typeof conn.setAutoCommit === 'function') conn.setAutoCommit(true);
+          return { rows: [], rowCount: 0 };
+        }
+        if (/^ROLLBACK$/i.test(trimmed)) {
+          if (typeof conn.rollback === 'function') {
+            await new Promise((resolve, reject) => conn.rollback((e) => (e ? reject(e) : resolve())));
+          }
+          if (typeof conn.setAutoCommit === 'function') conn.setAutoCommit(true);
+          return { rows: [], rowCount: 0 };
+        }
+        const { sql: adaptedSql, params: expandedParams } = adaptParameterizedSql(text, params, 'hana');
+        return execOnConn(adaptedSql, expandedParams);
+      },
+      release: () => {
+        if (released) return;
+        released = true;
+        if (typeof conn.setAutoCommit === 'function') {
+          try { conn.setAutoCommit(true); } catch { /* ignore */ }
+        }
+        if (typeof conn.disconnect === 'function') {
+          conn.disconnect(() => {});
+        }
+      }
+    };
+  }
+
   async query(text, params = []) {
     if (this.isMock) {
       return {
@@ -146,44 +197,37 @@ export class HanaAdapter extends DatabaseAdapter {
       };
     }
 
-    if (!this.client) {
-      await this.connect();
+    const client = await this.getClient();
+    try {
+      return await client.query(text, params);
+    } finally {
+      client.release();
     }
-
-    if (!this.client) {
-      throw new Error('HanaAdapter connection is not available.');
-    }
-
-    const { sql: adaptedSql, params: expandedParams } = adaptParameterizedSql(text, params, 'hana');
-
-    return new Promise((resolve, reject) => {
-      this.client.exec(adaptedSql, expandedParams, (err, rows) => {
-        if (err) return reject(err);
-        resolve({
-          rows: Array.isArray(rows) ? rows : (rows ? [rows] : []),
-          rowCount: Array.isArray(rows) ? rows.length : (rows ? 1 : 0)
-        });
-      });
-    });
   }
 
   async getClient() {
     if (this.isMock) {
       return {
-        query: async (t, p = []) => ({ rows: this._mockRows, rowCount: this._mockRows.length }),
+        query: async () => ({ rows: this._mockRows, rowCount: this._mockRows.length }),
         release: () => {}
       };
     }
 
-    if (!this.client) {
+    if (!this.pool) {
       await this.connect();
     }
 
-    return {
-      rawClient: this.client,
-      query: (t, p = []) => this.query(t, p),
-      release: () => {} // Managed by pool / persistent client
-    };
+    if (!this.pool) {
+      throw new Error('HanaAdapter connection pool is not available.');
+    }
+
+    const conn = await new Promise((resolve, reject) => {
+      this.pool.getConnection((err, connection) => {
+        if (err) return reject(err);
+        resolve(connection);
+      });
+    });
+    return this._wrapConnection(conn);
   }
 
   async withTenantClient(tenantId, fn) {
@@ -195,11 +239,11 @@ export class HanaAdapter extends DatabaseAdapter {
 
     const clientWrapper = await this.getClient();
     try {
-      // In HANA, tenant isolation can use SESSION_CONTEXT or dedicated schema
-      await this.query("SET 'TENANT_ID' = ?", [tenantId]).catch(() => {});
+      // Isolated per-request pooled connection: SET/UNSET SESSION_CONTEXT never races across tenants
+      await clientWrapper.query("SET 'TENANT_ID' = ?", [tenantId]);
       return await fn(clientWrapper);
     } finally {
-      await this.query("UNSET 'TENANT_ID'").catch(() => {});
+      await clientWrapper.query("UNSET 'TENANT_ID'").catch(() => {});
       clientWrapper.release();
     }
   }

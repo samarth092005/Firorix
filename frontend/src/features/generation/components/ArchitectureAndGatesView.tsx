@@ -208,7 +208,7 @@ export const ArchitectureAndGatesView: React.FC<ArchitectureAndGatesViewProps> =
 
         <button
           type="button"
-          onClick={() => onNavigateView('abap-generator')}
+          onClick={() => onNavigateView(/^[ZY]/i.test(String(project?.sourceTransactionCode || '').trim()) ? 'ui-generator' : 'abap-generator')}
           style={{
             display: 'inline-flex',
             alignItems: 'center',

@@ -153,6 +153,10 @@ export async function handleEvidenceRoutes(req, res, url, context = {}) {
         sendJson(res, 200, { success: true, consent: await intelligence.setConsent(pid, body, currentUser) });
         return true;
       }
+      if (consentMatch && req.method === 'DELETE') {
+        sendJson(res, 200, { success: true, consent: await intelligence.setConsent(pid, { decision: 'REVOKE' }, currentUser) });
+        return true;
+      }
       if (processAllMatch && req.method === 'POST') {
         sendJson(res, 200, await intelligence.processAll(pid, currentUser));
         return true;
@@ -165,9 +169,9 @@ export async function handleEvidenceRoutes(req, res, url, context = {}) {
       if (promoteMatch && req.method === 'POST') {
         const body = await readJsonBody(req);
         const requirement = await intelligence.promoteFindingToRequirement(
-          pid, decodeURIComponent(promoteMatch[2]), decodeURIComponent(promoteMatch[3]), requirementsService, currentUser, body || {}
+          pid, decodeURIComponent(promoteMatch[2]), decodeURIComponent(promoteMatch[3]), requirementsService, currentUser, { ...(body || {}), requireAccepted: true }
         );
-        sendJson(res, 201, { success: true, requirement });
+        sendJson(res, requirement?.alreadyPromoted ? 200 : 201, { success: true, requirement, alreadyPromoted: Boolean(requirement?.alreadyPromoted) });
         return true;
       }
       if (findingMatch && req.method === 'PATCH') {

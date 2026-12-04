@@ -281,6 +281,7 @@ export async function handleSystemRoutes(req, res, url, context = {}) {
 
   // Diagnostic History Endpoint (S2)
   if (req.method === 'GET' && url.pathname.startsWith('/api/v1/systems/') && url.pathname.endsWith('/diagnostics/history')) {
+    if (requirePermission && !requirePermission('Fiorify.systems.read')) return true;
     const systemId = decodeURIComponent(url.pathname.slice('/api/v1/systems/'.length, -'/diagnostics/history'.length));
     const tenantId = currentUser?.tenantId || 'DEFAULT-TENANT-S21';
     const limit = Number(url.searchParams.get('limit')) || 20;
@@ -298,6 +299,7 @@ export async function handleSystemRoutes(req, res, url, context = {}) {
 
   // Gateway Metadata Test Endpoint (S2)
   if (req.method === 'GET' && url.pathname.startsWith('/api/v1/systems/') && url.pathname.endsWith('/gateway/metadata')) {
+    if (requirePermission && !requirePermission('Fiorify.systems.read')) return true;
     const systemId = decodeURIComponent(url.pathname.slice('/api/v1/systems/'.length, -'/gateway/metadata'.length));
     const servicePath = url.searchParams.get('service') || '/sap/opu/odata/IWFND/CATALOGSERVICE;v=2/$metadata';
     const tenantId = currentUser?.tenantId || 'DEFAULT-TENANT-S21';
@@ -315,6 +317,7 @@ export async function handleSystemRoutes(req, res, url, context = {}) {
 
   // ADT Reachability Test Endpoint (S2)
   if (req.method === 'GET' && url.pathname.startsWith('/api/v1/systems/') && url.pathname.endsWith('/adt/reachability')) {
+    if (requirePermission && !requirePermission('Fiorify.systems.read')) return true;
     const systemId = decodeURIComponent(url.pathname.slice('/api/v1/systems/'.length, -'/adt/reachability'.length));
     const tenantId = currentUser?.tenantId || 'DEFAULT-TENANT-S21';
 

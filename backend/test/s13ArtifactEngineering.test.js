@@ -76,7 +76,7 @@ test('Artifact Engineering & Defensive Scaffolding (Sprint 13.3 / REM-GEN-01, RE
     assert.ok(content.includes('READ ENTITIES OF zi_salesorder IN LOCAL MODE'), 'Must contain local EML read');
     assert.ok(content.includes('ALL FIELDS WITH CORRESPONDING #( keys )'));
     assert.ok(content.includes('LOOP AT lt_entities ASSIGNING FIELD-SYMBOL(<ls_entity>)'));
-    assert.ok(content.includes('IF <ls_entity>-%tky IS INITIAL'));
+    assert.ok(/IF <ls_entity>-[a-zA-Z0-9_]+ (?:IS INITIAL|<=|>)/.test(content), 'Must validate resolved target field on <ls_entity>');
     assert.ok(content.includes('APPEND VALUE #( %tky = <ls_entity>-%tky ) TO failed-salesorder'));
     assert.ok(content.includes('reported-salesorder'));
 

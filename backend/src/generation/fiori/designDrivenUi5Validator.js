@@ -111,7 +111,11 @@ export function validateDesignDrivenUi5({ files, contract, report }) {
       for (const k of c.matchAll(/getText\("([\w.]+)"/g)) used.add(k[1]);
     }
   }
+  const hasActions = (contract.entitySets || []).some((e) => (e.actions || []).length > 0);
+  const hasActionParams = (contract.entitySets || []).some((e) => (e.actions || []).some((a) => (a.parameters || []).length > 0));
   for (const k of used) {
+    if (k === 'action.' && !hasActions) continue;
+    if (k === 'param.' && !hasActionParams) continue;
     const ok = k.endsWith('.') ? [...keys].some((x) => x.startsWith(k)) : keys.has(k); // "prefix." = key built at runtime
     if (!ok) findings.push(finding('I18N_KEY_MISSING', 'ERROR', `i18n key ${k} is used but not defined`));
   }

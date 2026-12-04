@@ -41,7 +41,8 @@ export async function handleAssessmentRoutes(req, res, url, context = {}) {
     enterpriseService,
     securityAuditLogger,
     currentUser,
-    requireRole
+    requireRole,
+    requirePermission = () => true
   } = context;
 
   let requestCounter = context.requestCounter || 1;
@@ -50,7 +51,7 @@ export async function handleAssessmentRoutes(req, res, url, context = {}) {
   async function checkAssessmentTenant(assessmentId, resourcePath) {
     if (!currentUser?.tenantId) return { allowed: true };
     try {
-      const existing = await assessmentStore.getById(assessmentId);
+      const existing = await assessmentStore.getById(assessmentId, currentUser);
       if (!existing) return { allowed: true, notFound: true };
       if (existing.tenantId && existing.tenantId !== currentUser.tenantId) {
         if (securityAuditLogger) {
@@ -84,6 +85,7 @@ export async function handleAssessmentRoutes(req, res, url, context = {}) {
 
   // 1. POST /api/v1/assessments (Create Assessment)
   if (req.method === 'POST' && url.pathname === '/api/v1/assessments') {
+    if (!requirePermission(PERMISSIONS.ASSESSMENT_CREATE)) return true;
     const parsed = await parseJsonOrRespond(req, res);
     if (!parsed.ok) return true;
     const payload = parsed.payload;
@@ -171,8 +173,9 @@ export async function handleAssessmentRoutes(req, res, url, context = {}) {
 
   // 4. GET /api/v1/assessments/summary
   if (req.method === 'GET' && url.pathname === '/api/v1/assessments/summary') {
+    if (!requirePermission(PERMISSIONS.ASSESSMENT_VIEW)) return true;
     try {
-      const summary = await assessmentStore.getSummary();
+      const summary = await assessmentStore.getSummary(currentUser?.tenantId ? { tenantId: currentUser.tenantId } : {});
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ success: true, summary }, null, 2));
     } catch (err) {
@@ -226,6 +229,7 @@ export async function handleAssessmentRoutes(req, res, url, context = {}) {
 
   // 6. POST /api/v1/assessments/:id/archive
   if (req.method === 'POST' && url.pathname.startsWith('/api/v1/assessments/') && url.pathname.endsWith('/archive')) {
+    if (!requirePermission(PERMISSIONS.ASSESSMENT_EDIT)) return true;
     const assessmentId = decodeURIComponent(url.pathname.slice('/api/v1/assessments/'.length, -'/archive'.length));
     const tenantCheck = await checkAssessmentTenant(assessmentId, url.pathname);
     if (!tenantCheck.allowed) return true;
@@ -234,10 +238,14 @@ export async function handleAssessmentRoutes(req, res, url, context = {}) {
     const payload = parsed.payload;
 
     try {
+      const actor = (currentUser && !currentUser.isDefaultViewer)
+        ? (currentUser.name || currentUser.id)
+        : (payload.author || 'System Administrator');
       const archived = await assessmentStore.archive(
         assessmentId,
-        payload.author || 'System Administrator',
-        payload.comment || 'Assessment archived by user request.'
+        actor,
+        payload.comment || 'Assessment archived by user request.',
+        currentUser
       );
 
       res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -281,6 +289,7 @@ export async function handleAssessmentRoutes(req, res, url, context = {}) {
     !url.pathname.endsWith('/archive') &&
     !url.pathname.endsWith('/deployment-readiness')
   ) {
+    if (!requirePermission(PERMISSIONS.ASSESSMENT_EDIT)) return true;
     const assessmentId = decodeURIComponent(url.pathname.slice('/api/v1/assessments/'.length));
     const tenantCheck = await checkAssessmentTenant(assessmentId, url.pathname);
     if (!tenantCheck.allowed) return true;
@@ -574,9 +583,10 @@ export async function handleAssessmentRoutes(req, res, url, context = {}) {
 
   // 13. GET /api/v1/enterprise/portfolio
   if (req.method === 'GET' && url.pathname === '/api/v1/enterprise/portfolio') {
+    if (!requirePermission(PERMISSIONS.ASSESSMENT_VIEW)) return true;
     try {
       const systemId = url.searchParams.get('systemId') || undefined;
-      const portfolio = await enterpriseService.getPortfolioMetrics(systemId);
+      const portfolio = await enterpriseService.getPortfolioMetrics(systemId, currentUser?.tenantId);
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ success: true, portfolio }, null, 2));
     } catch (err) {
@@ -588,9 +598,10 @@ export async function handleAssessmentRoutes(req, res, url, context = {}) {
 
   // 14. GET /api/v1/enterprise/roadmap
   if (req.method === 'GET' && url.pathname === '/api/v1/enterprise/roadmap') {
+    if (!requirePermission(PERMISSIONS.ASSESSMENT_VIEW)) return true;
     try {
       const systemId = url.searchParams.get('systemId') || undefined;
-      const roadmap = await enterpriseService.generateRoadmap(systemId);
+      const roadmap = await enterpriseService.generateRoadmap(systemId, currentUser?.tenantId);
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ success: true, roadmap }, null, 2));
     } catch (err) {
@@ -619,11 +630,12 @@ export async function handleAssessmentRoutes(req, res, url, context = {}) {
 
   // 16. GET /api/v1/enterprise/reports/:id
   if (req.method === 'GET' && url.pathname.startsWith('/api/v1/enterprise/reports/')) {
+    if (!requirePermission(PERMISSIONS.ASSESSMENT_VIEW)) return true;
     const reportType = decodeURIComponent(url.pathname.slice('/api/v1/enterprise/reports/'.length));
     try {
       const systemId = url.searchParams.get('systemId') || undefined;
       const format = (url.searchParams.get('format') || 'json').toLowerCase();
-      const report = await enterpriseService.exportReport(reportType, { systemId });
+      const report = await enterpriseService.exportReport(reportType, { systemId, tenantId: currentUser?.tenantId });
       if (format === 'markdown' || format === 'md') {
         const md = enterpriseService.renderReportMarkdown(report);
         res.writeHead(200, { 'Content-Type': 'text/markdown; charset=utf-8' });
@@ -641,6 +653,7 @@ export async function handleAssessmentRoutes(req, res, url, context = {}) {
 
   // 17. POST /api/v1/assessments/:id/modernization-action
   if (req.method === 'POST' && url.pathname.startsWith('/api/v1/assessments/') && url.pathname.endsWith('/modernization-action')) {
+    if (!requirePermission(PERMISSIONS.ASSESSMENT_EDIT)) return true;
     const assessmentId = decodeURIComponent(url.pathname.slice('/api/v1/assessments/'.length, -'/modernization-action'.length));
     const tenantCheck = await checkAssessmentTenant(assessmentId, url.pathname);
     if (!tenantCheck.allowed) return true;
@@ -704,7 +717,7 @@ export async function handleAssessmentRoutes(req, res, url, context = {}) {
     }
 
     try {
-      const record = await assessmentStore.getById(assessmentId);
+      const record = await assessmentStore.getById(assessmentId, currentUser);
       if (!record) {
         res.writeHead(404, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ success: false, statusCode: 'NOT_FOUND', error: 'Not Found', errorMessage: `Assessment not found: ${assessmentId}` }));

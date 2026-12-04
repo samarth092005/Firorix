@@ -573,6 +573,7 @@ export const DataModelDesigner: React.FC<DataModelDesignerProps> = ({
             fieldId: `FLD-${idx}-${fIdx}-${Date.now()}`,
             name: String(p.name || `Field${fIdx + 1}`).replace(/[^a-zA-Z0-9_]/g, ''),
             label: p.label || p.name || `Field ${fIdx + 1}`,
+            type: mapped.abapType,
             abapType: mapped.abapType,
             length: p.maxLength ? Number(p.maxLength) || mapped.length : mapped.length,
             decimals: mapped.decimals,
@@ -768,6 +769,10 @@ export const DataModelDesigner: React.FC<DataModelDesignerProps> = ({
             onClick={async () => {
               if (!validationReport) {
                 await handleValidate();
+              }
+              if (validationReport && validationReport.errorCount > 0) {
+                setError(`Fix ${validationReport.errorCount} validation error(s) before proceeding to Architecture & Gates.`);
+                return;
               }
               onNavigateView('architecture');
             }}

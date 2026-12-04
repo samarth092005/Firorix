@@ -27,7 +27,10 @@ export const SECURITY_ACTIONS = Object.freeze({
   ARTIFACT_EXPORTED: 'ARTIFACT_EXPORTED',
   SECURITY_CONFIG_CHANGED: 'SECURITY_CONFIG_CHANGED',
   ADMIN_OVERRIDE: 'ADMIN_OVERRIDE',
-  GOVERNANCE_OVERRIDE: 'GOVERNANCE_OVERRIDE'
+  GOVERNANCE_OVERRIDE: 'GOVERNANCE_OVERRIDE',
+  AI_CONSENT_GRANTED: 'AI_CONSENT_GRANTED',
+  AI_CONSENT_REVOKED: 'AI_CONSENT_REVOKED',
+  AI_CONSENT_DENIED: 'AI_CONSENT_DENIED'
 });
 
 export class SecurityAuditLogger {
@@ -87,14 +90,21 @@ export class SecurityAuditLogger {
             event_id, timestamp, actor, tenant_id, action, resource,
             correlation_id, outcome, details, previous_hash, integrity_hash
           ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-          RETURNING id, event_id, timestamp, actor, action, outcome, integrity_hash;
+          RETURNING id, event_id, timestamp, actor, action, outcome, previous_hash, integrity_hash;
         `, [
           eventId, timestamp, actor, tenantId, action, resource,
           correlationId, outcome, JSON.stringify(sanitizedDetails), previousHash, integrityHash
         ]);
 
         await client.query('COMMIT;');
-        return insertRes.rows[0];
+        const row = insertRes.rows[0] || {};
+        return {
+          ...row,
+          eventId: row.event_id || eventId,
+          previousHash: row.previous_hash || previousHash,
+          integrityHash: row.integrity_hash || integrityHash,
+          persistedInDb: true
+        };
       } catch (err) {
         await client.query('ROLLBACK;');
         throw err;

@@ -47,7 +47,7 @@ export class GenerationProjectService {
       };
     }
 
-    const assessment = await this.assessmentStore.getById(assessmentId.trim());
+    const assessment = await this.assessmentStore.getById(assessmentId.trim(), userContext);
     if (!assessment) {
       return {
         isValid: false,
@@ -185,31 +185,11 @@ export class GenerationProjectService {
     if (assessment.leadArchitectApproval?.signature) {
       const verifyRes = await defaultCryptographicSignatureService.verifyApproval(assessment, assessment.leadArchitectApproval);
       if (!verifyRes.valid) {
-        if (isActorAuthorized) {
-          // Re-sign server-side with fresh manifest if authorized architect/admin is commissioning
-          try {
-            const reSigned = await defaultCryptographicSignatureService.signApproval(
-              assessment,
-              userContext,
-              { approvalScope: 'BUILD' }
-            );
-            assessment.leadArchitectApproval.signature = reSigned.signature;
-            assessment.leadArchitectApproval.signatureAlgorithm = reSigned.signatureAlgorithm;
-            assessment.leadArchitectApproval.canonicalPayload = reSigned.canonicalPayload;
-          } catch {
-            return {
-              isValid: false,
-              unapproved: true,
-              error: `Cryptographic Approval Verification Failed at generation boundary: ${verifyRes.reason}. Tampering, expiry, or manifest mismatch detected.`
-            };
-          }
-        } else {
-          return {
-            isValid: false,
-            unapproved: true,
-            error: `Cryptographic Approval Verification Failed at generation boundary: ${verifyRes.reason}. Tampering, expiry, or manifest mismatch detected.`
-          };
-        }
+        return {
+          isValid: false,
+          unapproved: true,
+          error: `Cryptographic Approval Verification Failed at generation boundary: ${verifyRes.reason}. Tampering, expiry, or manifest mismatch detected.`
+        };
       }
     } else if (process.env.NODE_ENV === 'production') {
       return {
@@ -318,11 +298,15 @@ export class GenerationProjectService {
       : `GEN-${cleanTcode}-${randSuffix}`;
 
     // Intelligently synthesize authentic enterprise domain archetype
+    const evidenceFindings = (payload.evidenceRegister?.items || [])
+      .flatMap((i) => i?.extraction?.findings || [])
+      .filter((f) => f && f.reviewStatus !== 'REJECTED');
     const archetype = semanticArchetypeEngine.synthesizeArchetype({
       tcode: sourceTCode,
       description: cleanDesc,
       businessArea: businessDomain || assessment.businessArea || '',
-      targetRelease
+      targetRelease,
+      evidenceFindings
     });
 
     const rootEntityName = archetype.rootEntityName || `Z_I_${cleanTcode}`;

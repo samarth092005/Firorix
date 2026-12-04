@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   FileText,
   Plus,
@@ -37,8 +38,12 @@ import {
 import { defaultFrontendGenerationProjectService } from '../services/generationProjectService';
 import { CATEGORY_LABELS, PRIORITY_BADGES, STATUS_CONFIG, EVIDENCE_BADGES } from './requirementConstants';
 import { EvidenceWorkspacePanel } from './EvidenceWorkspacePanel';
-import { FindingsReviewPanel } from './ApplicationLifecyclePanels';
-import { applicationClient } from '../services/applicationService';
+import { EvidenceConsentBanner } from './EvidenceConsentBanner';
+import { FindingsReviewPanel, type FindingsSummarySnapshot } from './ApplicationLifecyclePanels';
+import { applicationClient, type EvidenceFinding } from '../services/applicationService';
+import { evaluateRequirementsJourney, getRequirementCounts, getBoxStatuses, getRequirementConflictFlags } from '../services/requirementsJourney';
+import { isRequirementsV2Enabled } from './requirements/requirementsSteps';
+import { RequirementsV2Shell } from './requirements/RequirementsV2Shell';
 
 interface RequirementsDesignerProps {
   project: GenerationProject;
@@ -46,7 +51,22 @@ interface RequirementsDesignerProps {
   onNavigateView: (view: StudioInternalView) => void;
 }
 
-export const RequirementsDesigner: React.FC<RequirementsDesignerProps> = ({
+export const RequirementsDesigner: React.FC<RequirementsDesignerProps> = (props) => {
+  const [searchParams] = useSearchParams();
+  const isCustomZTcode = /^[ZY]/i.test((props.project.sourceTransactionCode || '').trim());
+  if (isCustomZTcode && isRequirementsV2Enabled(searchParams)) {
+    return (
+      <RequirementsV2Shell
+        project={props.project}
+        onProjectUpdated={props.onProjectUpdated}
+        onNavigateView={props.onNavigateView}
+      />
+    );
+  }
+  return <RequirementsDesignerLegacy {...props} />;
+};
+
+const RequirementsDesignerLegacy: React.FC<RequirementsDesignerProps> = ({
   project,
   onProjectUpdated,
   onNavigateView
@@ -64,11 +84,77 @@ export const RequirementsDesigner: React.FC<RequirementsDesignerProps> = ({
   const [findingsRefreshKey, setFindingsRefreshKey] = useState<number>(0);
   const [evidenceProcessing, setEvidenceProcessing] = useState<boolean>(false);
   const [functionalApproved, setFunctionalApproved] = useState<boolean>(false);
-  const [uiApproved, setUiApproved] = useState<boolean>(false);
+  const [uiApproved, setUiApproved] = useState<boolean>(() => Boolean(project.requirementsSpec?.uiPreferences?.uiApproved));
   const [customActionInput, setCustomActionInput] = useState<string>('');
 
   // Case 3 Custom Z*/Y* Intent & AI Blueprint Synthesis (only shown for Z*/Y* T-Codes)
   const isCustomZTcode = /^[ZY]/i.test((project.sourceTransactionCode || '').trim());
+  const approvalMeta = (project.requirementsSpec as any)?.approval;
+  const currentSpecVersion = Number((project.requirementsSpec as any)?.specVersion || 0);
+  const approvedSpecVersion = Number(approvalMeta?.specVersion || 0);
+  const isServerSpecApproved = Boolean(approvalMeta?.approved || summary?.isSpecApproved);
+  const isStaleApproval = Boolean(approvalMeta?.approved && approvedSpecVersion > 0 && currentSpecVersion > approvedSpecVersion);
+  const reqCounts = useMemo(() => getRequirementCounts(requirements), [requirements]);
+  const isIncomplete = reqCounts.mustHaveUnconfirmed > 0 || reqCounts.missingAcceptanceCriteria > 0;
+
+  const [logsApproved, setLogsApproved] = useState<boolean>(() => {
+    if (!/^[ZY]/i.test((project.sourceTransactionCode || '').trim())) return true;
+    return Boolean((project.requirementsSpec as any)?.approval?.approved);
+  });
+  const [findingsSummary, setFindingsSummary] = useState<FindingsSummarySnapshot>({
+    findings: 0,
+    awaitingReview: 0,
+    acceptedOrCorrected: 0,
+    rejected: 0,
+    promoted: 0
+  });
+  const [acceptedFindings, setAcceptedFindings] = useState<EvidenceFinding[]>([]);
+  const [flaggedOnly, setFlaggedOnly] = useState<boolean>(false);
+
+  useEffect(() => {
+    let active = true;
+    applicationClient.getIntelligence(project.projectId)
+      .then((res) => {
+        if (!active) return;
+        setAcceptedFindings((res.findings || []).filter((f) => f.reviewStatus === 'ACCEPTED' || f.reviewStatus === 'CORRECTED'));
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [project.projectId, findingsRefreshKey]);
+
+  const conflictFlags = useMemo(
+    () => getRequirementConflictFlags(requirements, acceptedFindings, {
+      isCustomZTcode,
+      targetArchitecture: (project as any).targetArchitecture,
+      isDraftEnabled: (project.architectureSpec as any)?.isDraftEnabled
+    }),
+    [requirements, acceptedFindings, isCustomZTcode, project]
+  );
+
+  const journey = evaluateRequirementsJourney({
+    isCustomZTcode,
+    awaitingFindingsCount: findingsSummary.awaitingReview,
+    totalFindingsCount: findingsSummary.findings,
+    requirementsCount: reqCounts.total,
+    confirmedRequirementsCount: reqCounts.confirmedOrApproved,
+    mustHaveUnconfirmed: reqCounts.mustHaveUnconfirmed,
+    missingAcceptanceCriteria: reqCounts.missingAcceptanceCriteria,
+    functionalApproved,
+    uiApproved,
+    hasUiPreferences: Boolean(project.requirementsSpec?.uiPreferences?.floorplan),
+    isSpecApproved: isServerSpecApproved,
+    isStaleApproval,
+    isGateSatisfied: Boolean(summary?.isGateSatisfied)
+  });
+
+  const boxStatuses = getBoxStatuses({
+    counts: reqCounts,
+    isSpecApproved: isServerSpecApproved,
+    isStaleApproval,
+    uiApproved,
+    hasUiPreferences: Boolean(project.requirementsSpec?.uiPreferences?.floorplan)
+  });
+
   const [customIntentText, setCustomIntentText] = useState<string>('');
   const [customPatternChoice, setCustomPatternChoice] = useState<string>(
     project.requirementsSpec?.uiPreferences?.floorplan || 'LIST_REPORT_OBJECT_PAGE'
@@ -88,88 +174,215 @@ export const RequirementsDesigner: React.FC<RequirementsDesignerProps> = ({
   const [ruleOperator, setRuleOperator] = useState<string>('MANDATORY');
   const [ruleValueInput, setRuleValueInput] = useState<string>('');
   const [ruleVhEntity, setRuleVhEntity] = useState<string>('I_SupplierStdVH');
+  const [ruleNameInput, setRuleNameInput] = useState<string>('');
+  const [ruleLinkedReqId, setRuleLinkedReqId] = useState<string>('');
+  const [ruleSeverity, setRuleSeverity] = useState<'ERROR' | 'WARNING'>('ERROR');
+  const [ruleCustomMessage, setRuleCustomMessage] = useState<string>('');
+  const [showAdvancedRule, setShowAdvancedRule] = useState<boolean>(false);
+  const [ruleValidationPreview, setRuleValidationPreview] = useState<{ valid: boolean; executable: boolean; errors: string[]; warnings: string[] } | null>(null);
   const [isAddingRule, setIsAddingRule] = useState<boolean>(false);
+  const [convertingFinding, setConvertingFinding] = useState<EvidenceFinding | null>(null);
+  const [showAdvancedBuilder, setShowAdvancedBuilder] = useState<boolean>(false);
 
-  const handleCreateExecutableRule = async () => {
+  const guessRuleFromStatement = (finding: EvidenceFinding) => {
+    const val = (finding.correctedValue || finding.value || {}) as Record<string, any>;
+    const statement = String(val.statement || val.text || val.label || val.name || val.title || '').trim();
+    const lower = statement.toLowerCase();
+
+    const matchedField = rootEntityFields.find((f) => {
+      const fName = f.name.toLowerCase();
+      const fLabel = (f.label || '').toLowerCase();
+      return (fName.length > 2 && lower.includes(fName)) || (fLabel.length > 2 && lower.includes(fLabel));
+    });
+    const targetField = matchedField?.name || rootEntityFields[0]?.name || '';
+
+    const isWorkflow = /\b(approve|reject|submit|workflow|release|post|action)\b/i.test(statement);
+    let operator = 'MANDATORY';
+    let guessedValue = '';
+
+    if (!isWorkflow) {
+      const numMatch = statement.match(/(?:<=|<|>=|>|=|max(?:imum)?|min(?:imum)?|limit|exceed)\s*\$?\s*(\d+(?:\.\d+)?)/i) || statement.match(/\b(\d+(?:\.\d+)?)\b/);
+      if (/\b(positive|greater than 0|>\s*0)\b/i.test(statement)) {
+        operator = 'POSITIVE';
+      } else if (/(?:<=|max(?:imum)?|at most|not exceed|limit)/i.test(statement) && numMatch) {
+        operator = 'MAX_VALUE';
+        guessedValue = numMatch[1];
+      } else if (/(?:>|greater than|more than|above)/i.test(statement) && numMatch) {
+        operator = 'GREATER_THAN';
+        guessedValue = numMatch[1];
+      } else if (/(?:<|less than|below|under)/i.test(statement) && numMatch) {
+        operator = 'LESS_THAN';
+        guessedValue = numMatch[1];
+      } else if (/\b(equals?|must be)\b/i.test(statement) && numMatch) {
+        operator = 'EQUALS';
+        guessedValue = numMatch[1];
+      } else if (/\b(not empty|non-empty|required|mandatory|must not be blank)\b/i.test(statement)) {
+        operator = 'MANDATORY';
+      }
+    } else {
+      const actWord = statement.match(/\b(Approve|Reject|Submit|Release|Post|Close|Complete)\b/i);
+      guessedValue = actWord ? actWord[1] : 'Approve';
+    }
+
+    setConvertingFinding(finding);
+    setRuleTypeChoice(isWorkflow ? 'WORKFLOW_ACTION' : 'FIELD_VALIDATION');
+    setRuleTargetField(targetField);
+    setRuleOperator(operator);
+    setRuleValueInput(guessedValue);
+    setRuleNameInput(statement.slice(0, 80) || 'Converted Business Rule');
+    setRuleCustomMessage(statement);
+    setRuleValidationPreview(null);
+    setLogsApproved(true);
+    setActiveReqCard(null);
+    setShowAdvancedBuilder(true);
+  };
+
+  const buildRulePayloadFromForm = () => {
     const fieldName = ruleTargetField || rootEntityFields[0]?.name || 'Status';
-    setIsAddingRule(true);
+    const fieldMeta = rootEntityFields.find((f) => f.name === fieldName);
+    const isCap = ((project as any).targetArchitecture === 'CAP' || (project as any).targetArchitecture === 'SAP_CAP');
+    let title = '';
+    let description = '';
+    let category: GenerationRequirement['category'] = 'VALIDATION';
+    let ruleSpec: Record<string, any> = { ruleType: ruleTypeChoice, targetField: fieldName };
+
+    if (ruleTypeChoice === 'FIELD_VALIDATION') {
+      category = 'VALIDATION';
+      const opLabel = ruleOperator === 'POSITIVE'
+        ? '> 0'
+        : ruleOperator === 'MAX_VALUE'
+          ? `<= ${ruleValueInput || '10000'}`
+          : ['EQUALS', 'NOT_EQUALS', 'GREATER_THAN', 'LESS_THAN', 'CONTAINS'].includes(ruleOperator)
+            ? `${ruleOperator} ${ruleValueInput}`
+            : ruleOperator === 'IS_EMPTY'
+              ? 'Is Empty'
+              : ruleOperator === 'IS_NOT_EMPTY'
+                ? 'Is Not Empty'
+                : 'Mandatory';
+      title = ruleNameInput.trim() || `Validate ${fieldName} (${opLabel})`;
+      description = isCap
+        ? `Enforce CAP validation on save for ${fieldName}: ${opLabel}.`
+        : `Enforce RAP validation on save for ${fieldName}: ${opLabel}.`;
+      ruleSpec = {
+        ruleType: 'FIELD_VALIDATION',
+        ruleName: title,
+        targetField: fieldName,
+        ...(fieldMeta?.type ? { fieldType: fieldMeta.type } : {}),
+        operator: ruleOperator,
+        ...(['EQUALS', 'NOT_EQUALS', 'GREATER_THAN', 'LESS_THAN', 'CONTAINS'].includes(ruleOperator) ? { value: ruleValueInput } : {}),
+        threshold: ruleOperator === 'MAX_VALUE' ? Number(ruleValueInput || 10000) : 0,
+        severity: ruleSeverity,
+        outcome: ruleSeverity === 'WARNING' ? 'WARN' : 'BLOCK_SAVE',
+        active: true,
+        ...(ruleLinkedReqId ? { requirementId: ruleLinkedReqId } : {}),
+        errorMessage: ruleCustomMessage.trim() || `${fieldName} failed rule (${opLabel}).`
+      };
+    } else if (ruleTypeChoice === 'WORKFLOW_ACTION') {
+      category = 'ACTION';
+      const actLabel = ruleValueInput.trim() || 'Approve';
+      const targetSt = /reject/i.test(actLabel) ? 'REJECTED' : /post/i.test(actLabel) ? 'POSTED' : /close|complete/i.test(actLabel) ? 'COMPLETED' : 'APPROVED';
+      title = ruleNameInput.trim() || `Action: ${actLabel}`;
+      description = isCap
+        ? `Execute CAP bound action "${actLabel}" updating ${fieldName} to ${targetSt}.`
+        : `Execute RAP instance action "${actLabel}" updating ${fieldName} to ${targetSt}.`;
+      ruleSpec = {
+        ruleType: 'WORKFLOW_ACTION',
+        ruleName: title,
+        targetField: fieldName,
+        targetValue: targetSt,
+        active: true,
+        ...(ruleLinkedReqId ? { requirementId: ruleLinkedReqId } : {})
+      };
+    } else if (ruleTypeChoice === 'VALUE_HELP_BINDING') {
+      category = 'UI_INTERACTION';
+      const vhMap: Record<string, string> = {
+        I_SupplierStdVH: 'Supplier',
+        I_CompanyCodeStdVH: 'CompanyCode',
+        I_CurrencyStdVH: 'Currency',
+        I_PlantStdVH: 'Plant',
+        I_ProductStdVH: 'Product'
+      };
+      title = ruleNameInput.trim() || `Value Help: ${fieldName} -> ${ruleVhEntity}`;
+      description = `Bind SAP C1 released value help ${ruleVhEntity} to ${fieldName} in CDS projection.`;
+      ruleSpec = {
+        ruleType: 'VALUE_HELP_BINDING',
+        ruleName: title,
+        targetField: fieldName,
+        valueHelpEntity: ruleVhEntity,
+        valueHelpElement: vhMap[ruleVhEntity] || fieldName,
+        active: true,
+        ...(ruleLinkedReqId ? { requirementId: ruleLinkedReqId } : {})
+      };
+    } else {
+      category = 'DETERMINATION';
+      const defVal = ruleValueInput.trim() || 'DRAFT';
+      title = ruleNameInput.trim() || `Derive Default ${fieldName} = ${defVal}`;
+      description = isCap
+        ? `Set default value "${defVal}" on ${fieldName} via CAP before-create/update handler.`
+        : `Set default value "${defVal}" on ${fieldName} via RAP determination on modify.`;
+      ruleSpec = {
+        ruleType: 'DERIVATION_DETERMINATION',
+        ruleName: title,
+        targetField: fieldName,
+        targetValue: defVal,
+        active: true,
+        ...(ruleLinkedReqId ? { requirementId: ruleLinkedReqId } : {})
+      };
+    }
+    return { fieldName, isCap, title, description, category, ruleSpec };
+  };
+
+  const handleValidateRulePreview = async () => {
     setError(null);
     try {
-      let title = '';
-      let description = '';
-      let category: GenerationRequirement['category'] = 'VALIDATION';
-      let ruleSpec: Record<string, any> = { ruleType: ruleTypeChoice, targetField: fieldName };
+      const { ruleSpec } = buildRulePayloadFromForm();
+      const res = await applicationClient.validateRule(project.projectId, ruleSpec);
+      setRuleValidationPreview({ valid: res.valid, executable: res.executable, errors: res.errors || [], warnings: res.warnings || [] });
+    } catch (err: any) {
+      setError(err?.message || 'Unable to validate rule.');
+    }
+  };
 
-      const isCap = ((project as any).targetArchitecture === 'CAP' || (project as any).targetArchitecture === 'SAP_CAP');
-      if (ruleTypeChoice === 'FIELD_VALIDATION') {
-        category = 'VALIDATION';
-        const opLabel = ruleOperator === 'POSITIVE' ? '> 0' : ruleOperator === 'MAX_VALUE' ? `<= ${ruleValueInput || '10000'}` : 'Mandatory';
-        title = `Validate ${fieldName} (${opLabel})`;
-        description = isCap
-          ? `Enforce CAP validation on save for ${fieldName}: ${opLabel}.`
-          : `Enforce RAP validation on save for ${fieldName}: ${opLabel}.`;
-        ruleSpec = {
-          ruleType: 'FIELD_VALIDATION',
-          targetField: fieldName,
-          operator: ruleOperator,
-          threshold: ruleOperator === 'MAX_VALUE' ? Number(ruleValueInput || 10000) : 0,
-          errorMessage: `${fieldName} failed rule (${opLabel}).`
-        };
-      } else if (ruleTypeChoice === 'WORKFLOW_ACTION') {
-        category = 'ACTION';
-        const actLabel = ruleValueInput.trim() || 'Approve';
-        const targetSt = /reject/i.test(actLabel) ? 'REJECTED' : /post/i.test(actLabel) ? 'POSTED' : /close|complete/i.test(actLabel) ? 'COMPLETED' : 'APPROVED';
-        title = `Action: ${actLabel}`;
-        description = isCap
-          ? `Execute CAP bound action "${actLabel}" updating ${fieldName} to ${targetSt}.`
-          : `Execute RAP instance action "${actLabel}" updating ${fieldName} to ${targetSt}.`;
-        ruleSpec = { ruleType: 'WORKFLOW_ACTION', targetField: fieldName, targetValue: targetSt };
-      } else if (ruleTypeChoice === 'VALUE_HELP_BINDING') {
-        category = 'UI_INTERACTION';
-        const vhMap: Record<string, string> = {
-          I_SupplierStdVH: 'Supplier',
-          I_CompanyCodeStdVH: 'CompanyCode',
-          I_CurrencyStdVH: 'Currency',
-          I_PlantStdVH: 'Plant',
-          I_ProductStdVH: 'Product'
-        };
-        title = `Value Help: ${fieldName} -> ${ruleVhEntity}`;
-        description = `Bind SAP C1 released value help ${ruleVhEntity} to ${fieldName} in CDS projection.`;
-        ruleSpec = {
-          ruleType: 'VALUE_HELP_BINDING',
-          targetField: fieldName,
-          valueHelpEntity: ruleVhEntity,
-          valueHelpElement: vhMap[ruleVhEntity] || fieldName
-        };
+  const handleCreateExecutableRule = async () => {
+    const { fieldName, isCap, title, description, category, ruleSpec } = buildRulePayloadFromForm();
+    setIsAddingRule(true);
+    setError(null);
+    setRuleValidationPreview(null);
+    try {
+      if (convertingFinding) {
+        await applicationClient.promoteFinding(
+          project.projectId,
+          convertingFinding.evidenceId,
+          convertingFinding.findingId,
+          { title, description, category, ruleSpec }
+        );
+        setConvertingFinding(null);
+        setFindingsRefreshKey((k) => k + 1);
       } else {
-        category = 'DETERMINATION';
-        const defVal = ruleValueInput.trim() || 'DRAFT';
-        title = `Derive Default ${fieldName} = ${defVal}`;
-        description = isCap
-          ? `Set default value "${defVal}" on ${fieldName} via CAP before-create/update handler.`
-          : `Set default value "${defVal}" on ${fieldName} via RAP determination on modify.`;
-        ruleSpec = { ruleType: 'DERIVATION_DETERMINATION', targetField: fieldName, targetValue: defVal };
+        await defaultFrontendGenerationProjectService.createRequirement(project.projectId, {
+          title,
+          description,
+          category,
+          priority: 'MUST_HAVE',
+          status: 'CONFIRMED',
+          acceptanceCriteria: [
+            isCap
+              ? `Verified in CAP service handler or CDS projection for ${fieldName}.`
+              : `Verified in BDEF/EML or CDS projection for ${fieldName}.`
+          ],
+          ruleSpec
+        });
       }
-
-      await defaultFrontendGenerationProjectService.createRequirement(project.projectId, {
-        title,
-        description,
-        category,
-        priority: 'MUST_HAVE',
-        status: 'CONFIRMED',
-        acceptanceCriteria: [
-          isCap
-            ? `Verified in CAP service handler or CDS projection for ${fieldName}.`
-            : `Verified in BDEF/EML or CDS projection for ${fieldName}.`
-        ],
-        ruleSpec
-      });
       await loadRequirements();
       setRuleValueInput('');
+      setRuleNameInput('');
+      setRuleCustomMessage('');
       setActionSuccess(
-        isCap
-          ? `Added executable rule "${title}" (generates CAP handler & CDS code).`
-          : `Added executable rule "${title}" (generates real ABAP/CDS code).`
+        convertingFinding
+          ? `Converted finding into structured rule "${title}" and linked to requirement.`
+          : isCap
+            ? `Added executable rule "${title}" (generates CAP handler & CDS code).`
+            : `Added executable rule "${title}" (generates real ABAP/CDS code).`
       );
     } catch (err: any) {
       setError(err?.message || 'Failed to add executable business rule.');
@@ -290,9 +503,24 @@ export const RequirementsDesigner: React.FC<RequirementsDesignerProps> = ({
     }
   }, [selectedRequirement]);
 
-  // Filtered requirements
+  const formatRequirementDescription = (req: GenerationRequirement): string => {
+    const raw = (req.description || '').trim();
+    const spec = (req as any).fieldSpec || (raw.startsWith('{') ? (() => { try { return JSON.parse(raw); } catch { return null; } })() : null);
+    if (spec && (spec.label || spec.name)) {
+      const label = spec.label || spec.name;
+      const len = spec.length ? `(${spec.length})` : spec.precision ? `(${spec.precision}${spec.scale ? `,${spec.scale}` : ''})` : '';
+      const typePart = spec.type ? `${spec.type}${len}` : '';
+      const reqPart = spec.mandatory === true || spec.required === true ? 'required' : '';
+      return [label, typePart, reqPart].filter(Boolean).join(' · ');
+    }
+    return raw;
+  };
+
+  // Filtered requirements (exclude superseded items so list matches canonical counts)
   const filteredRequirements = useMemo(() => {
     return requirements.filter((r) => {
+      if (r.isSuperseded) return false;
+      if (flaggedOnly && !conflictFlags.has(r.requirementId)) return false;
       const matchesSearch =
         searchQuery === '' ||
         r.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -304,7 +532,33 @@ export const RequirementsDesigner: React.FC<RequirementsDesignerProps> = ({
 
       return matchesSearch && matchesCat && matchesStatus;
     });
-  }, [requirements, searchQuery, categoryFilter, statusFilter]);
+  }, [requirements, searchQuery, categoryFilter, statusFilter, flaggedOnly, conflictFlags]);
+
+  const handleRejectFlagged = async () => {
+    const flaggedIds = Array.from(conflictFlags.keys());
+    if (flaggedIds.length === 0) return;
+    const confirmed = window.confirm(
+      `Reject ${flaggedIds.length} flagged requirement(s) that conflict with the stack or are not in customer evidence?`
+    );
+    if (!confirmed) return;
+    setIsLoading(true);
+    setError(null);
+    try {
+      for (const reqId of flaggedIds) {
+        const reason = conflictFlags.get(reqId) || 'Possible conflict / not in customer evidence';
+        await defaultFrontendGenerationProjectService.confirmRequirement(project.projectId, reqId, 'REJECT', reason);
+      }
+      await loadRequirements();
+      setFlaggedOnly(false);
+      setActionSuccess(`Rejected ${flaggedIds.length} flagged requirement(s).`);
+      const updated = await defaultFrontendGenerationProjectService.getProject(project.projectId);
+      onProjectUpdated(updated);
+    } catch (err: any) {
+      setError(err?.message || 'Failed to reject flagged requirements.');
+    } finally {
+      setIsLoading(false);
+    }
+  };
 
   // Import from Discovery assessment
   const handleImportAssessment = async () => {
@@ -441,11 +695,13 @@ export const RequirementsDesigner: React.FC<RequirementsDesignerProps> = ({
     }
   };
 
-  // Batch confirm all unconfirmed requirements
+  // Batch confirm all actionable unconfirmed requirements (never APPROVED/REJECTED/DEFERRED)
   const handleConfirmAllRequirements = async () => {
-    const unconfirmed = requirements.filter((r) => r.status !== 'CONFIRMED');
+    const unconfirmed = requirements.filter(
+      (r) => !r.isSuperseded && !['CONFIRMED', 'APPROVED', 'REJECTED', 'DEFERRED'].includes(r.status)
+    );
     if (unconfirmed.length === 0) {
-      setActionSuccess('All requirements are already confirmed!');
+      setActionSuccess('All actionable requirements are already confirmed or approved!');
       return;
     }
     setIsLoading(true);
@@ -489,9 +745,80 @@ export const RequirementsDesigner: React.FC<RequirementsDesignerProps> = ({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', gap: '16px' }}>
-      {/* Clean Overview Header (shown on 2-card overview, matching Architecture & Build) */}
+      {isCustomZTcode && (
+        <nav
+          aria-label="Requirements workflow steps"
+          data-testid="custom-requirements-stepper"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '8px',
+            flexWrap: 'wrap',
+            padding: '10px 16px',
+            backgroundColor: '#FFFFFF',
+            border: '1px solid #E2E8F0',
+            borderRadius: '10px',
+            fontSize: '12.5px',
+            fontWeight: 600
+          }}
+        >
+          {[
+            {
+              num: 1,
+              label: 'Upload & Findings',
+              active: !logsApproved,
+              done: logsApproved,
+              onClick: () => {
+                setLogsApproved(false);
+                setActiveReqCard(null);
+              }
+            },
+            {
+              num: 2,
+              label: 'Review & Approve',
+              active: logsApproved && !journey.canUnlockDataModel,
+              done: logsApproved && journey.canUnlockDataModel,
+              onClick: logsApproved ? () => setActiveReqCard(null) : undefined
+            },
+            {
+              num: 3,
+              label: 'Configure & Unlock',
+              active: logsApproved && journey.canUnlockDataModel,
+              done: false,
+              onClick: journey.canUnlockDataModel ? () => onNavigateView('data-model') : undefined
+            }
+          ].map((step, idx, arr) => (
+            <React.Fragment key={step.num}>
+              <button
+                type="button"
+                disabled={!step.onClick}
+                onClick={step.onClick}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  padding: '4px 10px',
+                  borderRadius: '999px',
+                  border: step.active ? '1px solid #0066FF' : '1px solid transparent',
+                  backgroundColor: step.active ? '#EFF6FF' : step.done ? '#F0FDF4' : '#F8FAFC',
+                  color: step.active ? '#0066FF' : step.done ? '#166534' : '#64748B',
+                  cursor: step.onClick ? 'pointer' : 'default',
+                  fontSize: '12px',
+                  fontWeight: 600
+                }}
+              >
+                <span>{step.done ? '✓' : step.num}</span>
+                <span>{step.label}</span>
+              </button>
+              {idx < arr.length - 1 && <ChevronRight size={14} color="#94A3B8" />}
+            </React.Fragment>
+          ))}
+        </nav>
+      )}
+      {/* Clean Workspace Entry Header (No 4-Tab Bar) */}
       {activeReqCard === null && (
         <div
+          data-testid="requirements-journey-header"
           style={{
             padding: '16px 20px',
             backgroundColor: '#FFFFFF',
@@ -505,44 +832,136 @@ export const RequirementsDesigner: React.FC<RequirementsDesignerProps> = ({
           }}
         >
           <div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '4px' }}>
+              <span style={{ fontSize: '12px', fontWeight: 700, color: '#0066FF', backgroundColor: '#EFF6FF', padding: '2px 8px', borderRadius: '999px' }}>
+                {project.sourceTransactionCode || 'Application'}
+              </span>
+              <span style={{ fontSize: '11.5px', fontWeight: 600, color: isCustomZTcode ? '#7C3AED' : '#0369A1', backgroundColor: isCustomZTcode ? '#F5F3FF' : '#E0F2FE', padding: '2px 8px', borderRadius: '999px' }}>
+                {isCustomZTcode ? 'Custom Application' : 'Standard SAP Scope'}
+              </span>
+              {isServerSpecApproved && (
+                <span
+                  data-testid="spec-approval-badge"
+                  title={
+                    isStaleApproval
+                      ? `Approved at v${approvedSpecVersion}, currently v${currentSpecVersion}`
+                      : `Approved at v${approvedSpecVersion || currentSpecVersion}`
+                  }
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '4px',
+                    fontSize: '11.5px',
+                    fontWeight: 600,
+                    color: isStaleApproval ? '#92400E' : '#16A34A',
+                    backgroundColor: isStaleApproval ? '#FEF3C7' : '#F0FDF4',
+                    padding: '2px 8px',
+                    borderRadius: '999px',
+                    border: `1px solid ${isStaleApproval ? '#FDE68A' : '#BBF7D0'}`
+                  }}
+                >
+                  <CheckCircle2 size={12} /> {isStaleApproval ? 'Approved (outdated)' : 'Approved'}
+                </span>
+              )}
+              {isIncomplete && (
+                <span
+                  data-testid="spec-incomplete-badge"
+                  title={`${reqCounts.mustHaveUnconfirmed} MUST_HAVE unconfirmed · ${reqCounts.missingAcceptanceCriteria} missing acceptance criteria`}
+                  style={{
+                    fontSize: '11.5px',
+                    fontWeight: 600,
+                    color: '#991B1B',
+                    backgroundColor: '#FEF2F2',
+                    padding: '2px 8px',
+                    borderRadius: '999px',
+                    border: '1px solid #FECACA'
+                  }}
+                >
+                  Action needed
+                </span>
+              )}
+            </div>
             <h2 style={{ margin: 0, fontSize: '17px', fontWeight: 700, color: '#0F172A' }}>
-              Requirements &amp; UI Design
+              {project.projectName} — Requirements &amp; UI Design
             </h2>
             <p style={{ margin: '3px 0 0', fontSize: '13px', color: '#64748B' }}>
-              Click a card to review functional scope or design your Fiori UI layout, columns, and actions.
+              {!logsApproved
+                ? 'Upload screenshots or evidence, review the extraction log & findings, then click Logs Approved to configure requirements and UI.'
+                : `${reqCounts.confirmedOrApproved} of ${reqCounts.total} requirements confirmed or approved · Open each box below to configure and approve.`}
             </p>
           </div>
 
-          <button
-            type="button"
-            disabled={isLoading}
-            onClick={async () => {
-              if (requirements.some((r) => r.status === 'DRAFT')) {
-                await handleConfirmAllRequirements();
-              }
-              onNavigateView('data-model');
-            }}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '6px',
-              padding: '9px 16px',
-              background: isLoading
-                ? '#CBD5E1'
-                : summary?.allConfirmedOrResolved
-                  ? 'linear-gradient(180deg, #1A75FF 0%, #005CE6 100%)'
-                  : '#0F172A',
-              color: isLoading ? '#475569' : '#FFFFFF',
-              border: 'none',
-              borderRadius: '8px',
-              fontSize: '13px',
-              fontWeight: 600,
-              cursor: isLoading ? 'not-allowed' : 'pointer',
-              opacity: isLoading ? 0.75 : 1
-            }}
-          >
-            <span>Next: CDS Model</span> <ArrowRight size={14} />
-          </button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+            {isCustomZTcode && logsApproved && (
+              <button
+                type="button"
+                data-testid="back-to-evidence-logs-btn"
+                onClick={() => setLogsApproved(false)}
+                style={{
+                  padding: '8px 12px',
+                  borderRadius: '8px',
+                  border: '1px solid #CBD5E1',
+                  backgroundColor: '#FFFFFF',
+                  color: '#334155',
+                  fontSize: '12.5px',
+                  fontWeight: 600,
+                  cursor: 'pointer'
+                }}
+              >
+                ← Back to Evidence &amp; Logs
+              </button>
+            )}
+
+            {logsApproved && (
+              <button
+                type="button"
+                data-testid="continue-to-data-model-btn"
+                disabled={!journey.canUnlockDataModel || isLoading}
+                title={journey.dataModelLockReason || 'Proceed to Data Model'}
+                onClick={() => {
+                  if (journey.canUnlockDataModel) onNavigateView('data-model');
+                }}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  padding: '9px 16px',
+                  background: journey.canUnlockDataModel
+                    ? 'linear-gradient(180deg, #1A75FF 0%, #005CE6 100%)'
+                    : isStaleApproval
+                      ? '#FEF3C7'
+                      : '#CBD5E1',
+                  color: journey.canUnlockDataModel ? '#FFFFFF' : isStaleApproval ? '#92400E' : '#475569',
+                  border: isStaleApproval && !journey.canUnlockDataModel ? '1px solid #F59E0B' : 'none',
+                  borderRadius: '8px',
+                  fontSize: '13px',
+                  fontWeight: 600,
+                  cursor: journey.canUnlockDataModel ? 'pointer' : 'not-allowed'
+                }}
+              >
+                <span>Next: CDS Model</span> <ArrowRight size={14} />
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* R36: Stale Approval Amber Banner */}
+      {activeReqCard === null && isStaleApproval && (
+        <div
+          data-testid="stale-approval-banner"
+          role="status"
+          style={{
+            padding: '10px 16px',
+            backgroundColor: '#FFFBEB',
+            border: '1px solid #FDE68A',
+            color: '#92400E',
+            borderRadius: '8px',
+            fontSize: '13px',
+            fontWeight: 500
+          }}
+        >
+          Requirements changed after approval (approved on v{approvedSpecVersion}, now v{currentSpecVersion}) — review and re-approve.
         </div>
       )}
 
@@ -575,41 +994,34 @@ export const RequirementsDesigner: React.FC<RequirementsDesignerProps> = ({
         </div>
       )}
 
-      {/* Custom Z- / Y- transactions: share material (screenshots, documents, field lists).
-          Standard SAP transactions keep the original requirements page without uploads. */}
-      {isCustomZTcode && activeReqCard === null && (
-        <section aria-labelledby="custom-material-heading" style={{ marginBottom: '16px', padding: '20px 22px', backgroundColor: '#FFFFFF', border: '1px solid #E2E8F0', borderRadius: '12px' }}>
+      {/* Step 1: Evidence & Screenshot Upload + Live Processing Log (shown until Logs Approved) */}
+      {isCustomZTcode && activeReqCard === null && !logsApproved && (
+        <section aria-labelledby="custom-material-heading" data-testid="stage-evidence-panel" style={{ marginBottom: '16px', padding: '20px 22px', backgroundColor: '#FFFFFF', border: '1px solid #E2E8F0', borderRadius: '12px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px', flexWrap: 'wrap', marginBottom: '12px' }}>
             <div>
-              <div style={{ fontSize: '11px', fontWeight: 700, letterSpacing: '0.06em', color: '#0066FF', textTransform: 'uppercase' }}>Step 1 · Share your material</div>
+              <div style={{ fontSize: '11px', fontWeight: 700, letterSpacing: '0.06em', color: '#0066FF', textTransform: 'uppercase' }}>Evidence &amp; Findings Review</div>
               <h3 id="custom-material-heading" style={{ margin: '4px 0 4px', fontSize: '16px', fontWeight: 700, color: '#0F172A' }}>
-                Upload what describes {project.sourceTransactionCode || 'your transaction'} today
+                Upload screenshots &amp; evidence for {project.sourceTransactionCode || 'your transaction'}
               </h3>
-              <p style={{ margin: 0, fontSize: '13px', color: '#64748B', maxWidth: '720px' }}>
-                The more complete the material, the better the generated app. Files are processed automatically; review the findings below and accept what is correct.
+              <p style={{ margin: 0, fontSize: '13px', color: '#64748B', maxWidth: '740px' }}>
+                Upload your SAP GUI or Fiori screenshots below, watch the extraction log complete, review findings, and click <strong>Logs Approved</strong> to open the configuration boxes.
               </p>
             </div>
             {evidenceProcessing && (
               <span role="status" style={{ fontSize: '12.5px', fontWeight: 600, color: '#0066FF', backgroundColor: '#EFF6FF', padding: '6px 10px', borderRadius: '999px' }}>
-                Reading your files…
+                Extracting findings…
               </span>
             )}
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '8px', marginBottom: '14px' }}>
-            {[
-              ['SAP GUI screenshots', 'Every screen and tab of the transaction'],
-              ['Process description', 'Steps, approvals and who does what'],
-              ['Field list (Excel / CSV)', 'Field names, types, mandatory fields'],
-              ['Rules & sample data', 'Checks, limits, example records']
-            ].map(([title, hint]) => (
-              <div key={title} style={{ padding: '10px 12px', border: '1px solid #E2E8F0', borderRadius: '8px', backgroundColor: '#F8FAFC' }}>
-                <div style={{ fontSize: '12.5px', fontWeight: 700, color: '#0F172A' }}>{title}</div>
-                <div style={{ fontSize: '12px', color: '#64748B' }}>{hint}</div>
-              </div>
-            ))}
-          </div>
+
+          <EvidenceConsentBanner
+            projectId={project.projectId}
+            onConsentChanged={() => setFindingsRefreshKey((k) => k + 1)}
+          />
+
           <EvidenceWorkspacePanel
             projectId={project.projectId}
+            refreshKey={findingsRefreshKey}
             onChanged={() => void loadRequirements()}
             onUploaded={async () => {
               setEvidenceProcessing(true);
@@ -624,14 +1036,55 @@ export const RequirementsDesigner: React.FC<RequirementsDesignerProps> = ({
               }
             }}
           />
-          <FindingsReviewPanel projectId={project.projectId} refreshKey={findingsRefreshKey} onChanged={() => void loadRequirements()} />
+
+          <FindingsReviewPanel
+            projectId={project.projectId}
+            requirements={requirements}
+            refreshKey={findingsRefreshKey}
+            onChanged={() => {
+              setFindingsRefreshKey((k) => k + 1);
+              void loadRequirements();
+            }}
+            onSummaryChanged={setFindingsSummary}
+            onNavigateToRequirement={(reqId) => {
+              setLogsApproved(true);
+              setSelectedReqId(reqId);
+              setActiveReqCard('functional');
+            }}
+            onConvertRuleFinding={guessRuleFromStatement}
+          />
+
+          <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '14px', paddingTop: '12px', borderTop: '1px solid #E2E8F0' }}>
+            <button
+              type="button"
+              data-testid="logs-approved-footer-btn"
+              onClick={() => setLogsApproved(true)}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                padding: '9px 18px',
+                background: 'linear-gradient(180deg, #16A34A 0%, #15803D 100%)',
+                color: '#FFFFFF',
+                border: 'none',
+                borderRadius: '8px',
+                fontSize: '13px',
+                fontWeight: 600,
+                cursor: 'pointer'
+              }}
+            >
+              <CheckCircle2 size={15} />
+              <span>Logs Approved — Open Configuration Boxes</span>
+            </button>
+          </div>
         </section>
       )}
 
-      {/* Case 3 Custom Z- / Y- Intent & AI Blueprint Strip (ONLY shown for Z- / Y- T-Codes) */}
-      {isCustomZTcode && activeReqCard === null && (
+      {/* Case 3 Custom Z- / Y- Intent & AI Blueprint Strip (ONLY shown after Logs Approved for Z- / Y- T-Codes) */}
+      {isCustomZTcode && activeReqCard === null && logsApproved && (showAdvancedBuilder || Boolean(convertingFinding)) && (
         <div
           style={{
+            order: 3,
             backgroundColor: '#F5F9FF',
             border: '1px solid #BFDBFE',
             borderRadius: '10px',
@@ -739,127 +1192,12 @@ export const RequirementsDesigner: React.FC<RequirementsDesignerProps> = ({
         </div>
       )}
 
-      {/* Deterministic Executable Business Rule Builder (Case 2 & Case 3) */}
-      {activeReqCard === null && (
-        <div
-          style={{
-            backgroundColor: '#FFFFFF',
-            border: '1px solid #E2E8F0',
-            borderRadius: '10px',
-            padding: '14px 18px',
-            marginBottom: '16px',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '10px'
-          }}
-        >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
-            <span style={{ fontSize: '13px', fontWeight: 700, color: '#0F172A' }}>
-              {((project as any).targetArchitecture === 'CAP' || (project as any).targetArchitecture === 'SAP_CAP')
-                ? '⚙️ Executable Business Rule Builder (Deterministic CAP / CDS)'
-                : '⚙️ Executable Business Rule Builder (Deterministic RAP / CDS)'}
-            </span>
-            <span style={{ fontSize: '11px', color: '#475569' }}>
-              {((project as any).targetArchitecture === 'CAP' || (project as any).targetArchitecture === 'SAP_CAP')
-                ? 'Directly compiles into CAP service handlers, CDS validations, or @Common.ValueList annotations'
-                : 'Directly compiles into BDEF validations, ABAP EML, or CDS @Consumption.valueHelpDefinition'}
-            </span>
-          </div>
-          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
-            <select
-              value={ruleTypeChoice}
-              onChange={(e) => setRuleTypeChoice(e.target.value as any)}
-              style={{ padding: '7px 10px', borderRadius: '6px', border: '1px solid #CBD5E1', fontSize: '12.5px', backgroundColor: '#F8FAFC' }}
-            >
-              <option value="FIELD_VALIDATION">
-                {((project as any).targetArchitecture === 'CAP' || (project as any).targetArchitecture === 'SAP_CAP') ? 'Field Validation (CAP + CDS)' : 'Field Validation (BDEF + EML)'}
-              </option>
-              <option value="WORKFLOW_ACTION">
-                {((project as any).targetArchitecture === 'CAP' || (project as any).targetArchitecture === 'SAP_CAP') ? 'Workflow Action (CAP + CDS)' : 'Workflow Action (BDEF + EML)'}
-              </option>
-              <option value="VALUE_HELP_BINDING">SAP C1 Value Help (CDS)</option>
-              <option value="DERIVATION_DETERMINATION">Auto-Derivation (Determination)</option>
-            </select>
+     
+      
 
-            <select
-              value={ruleTargetField}
-              onChange={(e) => setRuleTargetField(e.target.value)}
-              style={{ padding: '7px 10px', borderRadius: '6px', border: '1px solid #CBD5E1', fontSize: '12.5px', backgroundColor: '#FFFFFF' }}
-            >
-              {rootEntityFields.map((f) => (
-                <option key={f.name} value={f.name}>
-                  Field: {f.label || f.name} ({f.name})
-                </option>
-              ))}
-            </select>
-
-            {ruleTypeChoice === 'FIELD_VALIDATION' && (
-              <select
-                value={ruleOperator}
-                onChange={(e) => setRuleOperator(e.target.value)}
-                style={{ padding: '7px 10px', borderRadius: '6px', border: '1px solid #CBD5E1', fontSize: '12.5px', backgroundColor: '#FFFFFF' }}
-              >
-                <option value="MANDATORY">Mandatory (IS INITIAL check)</option>
-                <option value="POSITIVE">Must be &gt; 0</option>
-                <option value="MAX_VALUE">Max Threshold (&lt;= N)</option>
-              </select>
-            )}
-
-            {ruleTypeChoice === 'VALUE_HELP_BINDING' && (
-              <select
-                value={ruleVhEntity}
-                onChange={(e) => setRuleVhEntity(e.target.value)}
-                style={{ padding: '7px 10px', borderRadius: '6px', border: '1px solid #CBD5E1', fontSize: '12.5px', backgroundColor: '#FFFFFF' }}
-              >
-                <option value="I_SupplierStdVH">I_SupplierStdVH (Supplier)</option>
-                <option value="I_CompanyCodeStdVH">I_CompanyCodeStdVH (Company Code)</option>
-                <option value="I_CurrencyStdVH">I_CurrencyStdVH (Currency)</option>
-                <option value="I_PlantStdVH">I_PlantStdVH (Plant)</option>
-                <option value="I_ProductStdVH">I_ProductStdVH (Material/Product)</option>
-              </select>
-            )}
-
-            {(ruleTypeChoice === 'WORKFLOW_ACTION' || ruleTypeChoice === 'DERIVATION_DETERMINATION' || (ruleTypeChoice === 'FIELD_VALIDATION' && ruleOperator === 'MAX_VALUE')) && (
-              <input
-                type="text"
-                value={ruleValueInput}
-                onChange={(e) => setRuleValueInput(e.target.value)}
-                placeholder={
-                  ruleTypeChoice === 'WORKFLOW_ACTION'
-                    ? 'Action name (e.g. Approve, Reject, Post)'
-                    : ruleTypeChoice === 'DERIVATION_DETERMINATION'
-                      ? 'Default value (e.g. DRAFT, OPEN)'
-                      : 'Max numeric limit (e.g. 50000)'
-                }
-                style={{ flex: '1 1 180px', padding: '7px 10px', borderRadius: '6px', border: '1px solid #CBD5E1', fontSize: '12.5px' }}
-              />
-            )}
-
-            <button
-              type="button"
-              disabled={isAddingRule}
-              onClick={handleCreateExecutableRule}
-              style={{
-                padding: '7px 14px',
-                borderRadius: '6px',
-                border: 'none',
-                backgroundColor: '#0F172A',
-                color: '#FFFFFF',
-                fontSize: '12.5px',
-                fontWeight: 600,
-                cursor: isAddingRule ? 'not-allowed' : 'pointer',
-                opacity: isAddingRule ? 0.7 : 1
-              }}
-            >
-              {isAddingRule ? 'Adding...' : '+ Add Business Rule'}
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* 2-Card Overview Grid (when no card is zoomed out) */}
-      {activeReqCard === null && (
-        <div className="studio-zoom-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '16px' }}>
+      {/* 2-Card Overview Grid (shown after Logs Approved when no modal is open) */}
+      {activeReqCard === null && logsApproved && (
+        <div className="studio-zoom-grid" style={{ order: isCustomZTcode ? 1 : undefined, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '16px' }}>
           <div
             role="button"
             tabIndex={0}
@@ -885,35 +1223,73 @@ export const RequirementsDesigner: React.FC<RequirementsDesignerProps> = ({
               <div style={{ width: '40px', height: '40px', borderRadius: '10px', backgroundColor: '#EFF6FF', color: '#0066FF', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                 <FileText size={20} />
               </div>
-              {(project.requirementsSpec as any)?.approval?.approved || summary?.isSpecApproved ? (
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '12px', fontWeight: 600, color: '#16A34A', backgroundColor: '#F0FDF4', padding: '3px 9px', borderRadius: '999px', border: '1px solid #BBF7D0' }}>
-                  <CheckCircle2 size={13} /> Approved (Server)
-                </span>
-              ) : summary?.isGateSatisfied ? (
-                <button
-                  type="button"
-                  onClick={async (e) => {
-                    e.stopPropagation();
-                    try {
-                      const res = await defaultFrontendGenerationProjectService.approveRequirementsSpec(project.projectId);
-                      onProjectUpdated({ ...project, requirementsSpec: res.requirementsSpec });
-                      setActionSuccess('Requirements Specification approved and persisted on server.');
-                    } catch (err: any) {
-                      setError(err?.message || 'Failed to approve requirements specification.');
-                    }
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <span
+                  data-testid="functional-box-status"
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '4px',
+                    fontSize: '12px',
+                    fontWeight: 600,
+                    padding: '3px 9px',
+                    borderRadius: '999px',
+                    backgroundColor:
+                      boxStatuses.functionalStatus === 'Approved'
+                        ? '#F0FDF4'
+                        : boxStatuses.functionalStatus === 'Outdated'
+                          ? '#FEF3C7'
+                          : boxStatuses.functionalStatus === 'In progress'
+                            ? '#EFF6FF'
+                            : '#F1F5F9',
+                    color:
+                      boxStatuses.functionalStatus === 'Approved'
+                        ? '#16A34A'
+                        : boxStatuses.functionalStatus === 'Outdated'
+                          ? '#92400E'
+                          : boxStatuses.functionalStatus === 'In progress'
+                            ? '#0066FF'
+                            : '#475569',
+                    border: `1px solid ${
+                      boxStatuses.functionalStatus === 'Approved'
+                        ? '#BBF7D0'
+                        : boxStatuses.functionalStatus === 'Outdated'
+                          ? '#FDE68A'
+                          : boxStatuses.functionalStatus === 'In progress'
+                            ? '#BFDBFE'
+                            : '#E2E8F0'
+                    }`
                   }}
-                  style={{ fontSize: '11px', fontWeight: 700, padding: '4px 10px', borderRadius: '999px', border: '1px solid #16A34A', backgroundColor: '#16A34A', color: '#FFFFFF', cursor: 'pointer' }}
                 >
-                  Approve Specification
-                </button>
-              ) : null}
+                  {boxStatuses.functionalStatus === 'Approved' && <CheckCircle2 size={13} />}
+                  {boxStatuses.functionalStatus}
+                </span>
+                {(!isServerSpecApproved || isStaleApproval) && summary?.isGateSatisfied && !isIncomplete && (
+                  <button
+                    type="button"
+                    onClick={async (e) => {
+                      e.stopPropagation();
+                      try {
+                        const res = await defaultFrontendGenerationProjectService.approveRequirementsSpec(project.projectId);
+                        onProjectUpdated({ ...project, requirementsSpec: res.requirementsSpec });
+                        setActionSuccess('Requirements Specification approved and persisted on server.');
+                      } catch (err: any) {
+                        setError(err?.message || 'Failed to approve requirements specification.');
+                      }
+                    }}
+                    style={{ fontSize: '11px', fontWeight: 700, padding: '4px 10px', borderRadius: '999px', border: '1px solid #16A34A', backgroundColor: '#16A34A', color: '#FFFFFF', cursor: 'pointer' }}
+                  >
+                    {isStaleApproval ? 'Re-approve' : 'Approve Specification'}
+                  </button>
+                )}
+              </div>
             </div>
             <div>
               <h3 style={{ margin: '0 0 6px', fontSize: '16px', fontWeight: 700, color: '#0F172A' }}>
                 1. Functional &amp; Business Requirements
               </h3>
               <p style={{ margin: '0 0 10px', fontSize: '13px', color: '#64748B', lineHeight: 1.5 }}>
-                {requirements.length} requirement(s) · {requirements.filter((r) => r.status === 'CONFIRMED').length} confirmed. Review rules, actions, and validations.
+                {reqCounts.total} requirement(s) · {reqCounts.confirmedOrApproved} confirmed or approved. Review rules, actions, and validations.
               </p>
               <ul style={{ margin: 0, paddingLeft: '16px', fontSize: '12.5px', color: '#475569', lineHeight: 1.6 }}>
                 <li>
@@ -935,16 +1311,29 @@ export const RequirementsDesigner: React.FC<RequirementsDesignerProps> = ({
             role="button"
             tabIndex={0}
             className="studio-zoom-card"
-            onClick={() => setActiveReqCard('ui')}
+            onClick={() => {
+              if (!journey.canEnterUiDesign) {
+                setError(journey.uiDesignLockReason || 'Complete Functional & Business Requirements first.');
+                return;
+              }
+              setActiveReqCard('ui');
+            }}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') setActiveReqCard('ui');
+              if (e.key === 'Enter' || e.key === ' ') {
+                if (!journey.canEnterUiDesign) {
+                  setError(journey.uiDesignLockReason || 'Complete Functional & Business Requirements first.');
+                  return;
+                }
+                setActiveReqCard('ui');
+              }
             }}
             style={{
               padding: '22px',
               backgroundColor: '#FFFFFF',
               border: '1px solid #E2E8F0',
               borderRadius: '12px',
-              cursor: 'pointer',
+              cursor: journey.canEnterUiDesign ? 'pointer' : 'not-allowed',
+              opacity: journey.canEnterUiDesign ? 1 : 0.72,
               display: 'flex',
               flexDirection: 'column',
               justifyContent: 'space-between',
@@ -956,11 +1345,40 @@ export const RequirementsDesigner: React.FC<RequirementsDesignerProps> = ({
               <div style={{ width: '40px', height: '40px', borderRadius: '10px', backgroundColor: '#EFF6FF', color: '#0066FF', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                 <LayoutTemplate size={20} />
               </div>
-              {uiApproved && (
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '12px', fontWeight: 600, color: '#16A34A', backgroundColor: '#F0FDF4', padding: '3px 9px', borderRadius: '999px', border: '1px solid #BBF7D0' }}>
-                  <CheckCircle2 size={13} /> Approved
-                </span>
-              )}
+              <span
+                data-testid="ui-box-status"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '4px',
+                  fontSize: '12px',
+                  fontWeight: 600,
+                  padding: '3px 9px',
+                  borderRadius: '999px',
+                  backgroundColor:
+                    boxStatuses.uiStatus === 'Approved'
+                      ? '#F0FDF4'
+                      : boxStatuses.uiStatus === 'In progress'
+                        ? '#EFF6FF'
+                        : '#F1F5F9',
+                  color:
+                    boxStatuses.uiStatus === 'Approved'
+                      ? '#16A34A'
+                      : boxStatuses.uiStatus === 'In progress'
+                        ? '#0066FF'
+                        : '#475569',
+                  border: `1px solid ${
+                    boxStatuses.uiStatus === 'Approved'
+                      ? '#BBF7D0'
+                      : boxStatuses.uiStatus === 'In progress'
+                        ? '#BFDBFE'
+                        : '#E2E8F0'
+                  }`
+                }}
+              >
+                {boxStatuses.uiStatus === 'Approved' && <CheckCircle2 size={13} />}
+                {boxStatuses.uiStatus}
+              </span>
             </div>
             <div>
               <h3 style={{ margin: '0 0 6px', fontSize: '16px', fontWeight: 700, color: '#0F172A' }}>
@@ -999,6 +1417,31 @@ export const RequirementsDesigner: React.FC<RequirementsDesignerProps> = ({
         </div>
       )}
 
+      {isCustomZTcode && activeReqCard === null && logsApproved && (
+        <div style={{ order: 2, display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 14px', backgroundColor: '#F8FAFC', borderRadius: '8px', border: '1px solid #E2E8F0' }}>
+          <span style={{ fontSize: '12.5px', fontWeight: 600, color: '#334155' }}>
+            Advanced: Executable Business Rule Builder &amp; AI Blueprint Tailor
+          </span>
+          <button
+            type="button"
+            data-testid="toggle-advanced-builder"
+            onClick={() => setShowAdvancedBuilder((v) => !v)}
+            style={{
+              padding: '5px 12px',
+              borderRadius: '6px',
+              border: '1px solid #CBD5E1',
+              backgroundColor: '#FFFFFF',
+              color: '#0F172A',
+              fontSize: '12px',
+              fontWeight: 600,
+              cursor: 'pointer'
+            }}
+          >
+            {showAdvancedBuilder || Boolean(convertingFinding) ? 'Hide Advanced Tools' : 'Show Advanced Tools'}
+          </button>
+        </div>
+      )}
+
       {/* BOX 1: Functional & Business Requirements (Zoomed-Out Full Workspace) */}
       {activeReqCard === 'functional' && (
       <div
@@ -1027,13 +1470,13 @@ export const RequirementsDesigner: React.FC<RequirementsDesignerProps> = ({
                 1. Functional &amp; Business Requirements
               </div>
               <div style={{ fontSize: '12px', color: '#64748B' }}>
-                {requirements.length} requirement(s) · {requirements.filter((r) => r.status === 'CONFIRMED').length} confirmed
+                {reqCounts.total} requirement(s) · {reqCounts.confirmedOrApproved} confirmed or approved ({reqCounts.confirmed} confirmed, {reqCounts.approved} approved)
               </div>
             </div>
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            {requirements.some((r) => r.status !== 'CONFIRMED') && (
+            {reqCounts.actionableUnconfirmed > 0 && (
               <button
                 type="button"
                 onClick={handleConfirmAllRequirements}
@@ -1053,7 +1496,7 @@ export const RequirementsDesigner: React.FC<RequirementsDesignerProps> = ({
                 }}
               >
                 <Check size={13} />
-                <span>Confirm All ({requirements.filter((r) => r.status !== 'CONFIRMED').length})</span>
+                <span>Confirm All ({reqCounts.actionableUnconfirmed})</span>
               </button>
             )}
             {!requirements.some((r) => r.sourceType === 'FIT_GAP_FINDING' || String(r.requirementId).includes('-GAP-')) && (
@@ -1081,9 +1524,16 @@ export const RequirementsDesigner: React.FC<RequirementsDesignerProps> = ({
             )}
             <button
               type="button"
+              data-testid="functional-approve-back-btn"
+              disabled={isIncomplete || isLoading}
+              title={
+                isIncomplete
+                  ? `Resolve ${reqCounts.mustHaveUnconfirmed} unconfirmed MUST_HAVE and ${reqCounts.missingAcceptanceCriteria} missing acceptance criteria first.`
+                  : 'Approve Functional & Business Requirements and return'
+              }
               onClick={async () => {
                 try {
-                  if (requirements.some((r) => r.status === 'DRAFT' || r.status === 'HUMAN_EDITED' || r.status === 'IN_REVIEW')) {
+                  if (reqCounts.actionableUnconfirmed > 0) {
                     await handleConfirmAllRequirements();
                   }
                   const res = await defaultFrontendGenerationProjectService.approveRequirementsSpec(project.projectId);
@@ -1102,11 +1552,11 @@ export const RequirementsDesigner: React.FC<RequirementsDesignerProps> = ({
                 padding: '6px 12px',
                 borderRadius: '6px',
                 border: 'none',
-                backgroundColor: '#16A34A',
-                color: '#FFFFFF',
+                backgroundColor: isIncomplete ? '#CBD5E1' : '#16A34A',
+                color: isIncomplete ? '#475569' : '#FFFFFF',
                 fontSize: '12.5px',
                 fontWeight: 600,
-                cursor: 'pointer'
+                cursor: isIncomplete ? 'not-allowed' : 'pointer'
               }}
             >
               <CheckCircle2 size={14} />
@@ -1136,6 +1586,62 @@ export const RequirementsDesigner: React.FC<RequirementsDesignerProps> = ({
         </div>
 
         <div style={{ padding: '14px 16px', borderTop: '1px solid #E2E8F0' }}>
+          {/* R31 Legend + R32/R33 Pre-Approval Checklist */}
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '10px', fontSize: '11.5px', color: '#475569' }}>
+            <span>
+              <strong style={{ color: '#065F46' }}>Confirmed:</strong> reviewer verified, pending spec freeze ·{' '}
+              <strong style={{ color: '#3730A3' }}>Approved:</strong> frozen in approved specification
+            </span>
+          </div>
+          {isIncomplete && (
+            <div
+              data-testid="pre-approval-checklist"
+              style={{ marginBottom: '12px', padding: '10px 12px', borderRadius: '8px', backgroundColor: '#FEF2F2', border: '1px solid #FECACA', fontSize: '12px', color: '#991B1B', display: 'flex', flexDirection: 'column', gap: '6px' }}
+            >
+              <strong>Resolve before approving Functional Requirements:</strong>
+              {reqCounts.mustHaveUnconfirmed > 0 && (
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center' }}>
+                  <span>{reqCounts.mustHaveUnconfirmed} MUST_HAVE unconfirmed:</span>
+                  {reqCounts.mustHaveUnconfirmedIds.map((id) => {
+                    const reqObj = requirements.find((r) => r.requirementId === id);
+                    const chipTitle = reqObj?.title ? (reqObj.title.length > 36 ? `${reqObj.title.slice(0, 35)}…` : reqObj.title) : id;
+                    return (
+                      <button
+                        key={`mh-${id}`}
+                        type="button"
+                        title={id}
+                        onClick={() => setSelectedReqId(id)}
+                        style={{ padding: '2px 7px', borderRadius: '4px', border: '1px solid #FCA5A5', backgroundColor: '#FFFFFF', color: '#991B1B', fontSize: '11px', fontWeight: 600, cursor: 'pointer' }}
+                      >
+                        {chipTitle} →
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+              {reqCounts.missingAcceptanceCriteria > 0 && (
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center' }}>
+                  <span>{reqCounts.missingAcceptanceCriteria} missing acceptance criteria:</span>
+                  {reqCounts.missingAcceptanceCriteriaIds.map((id) => {
+                    const reqObj = requirements.find((r) => r.requirementId === id);
+                    const chipTitle = reqObj?.title ? (reqObj.title.length > 36 ? `${reqObj.title.slice(0, 35)}…` : reqObj.title) : id;
+                    return (
+                      <button
+                        key={`ac-${id}`}
+                        type="button"
+                        title={id}
+                        onClick={() => setSelectedReqId(id)}
+                        style={{ padding: '2px 7px', borderRadius: '4px', border: '1px solid #FCA5A5', backgroundColor: '#FFFFFF', color: '#991B1B', fontSize: '11px', fontWeight: 600, cursor: 'pointer' }}
+                      >
+                        {chipTitle} →
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Main Two-Column Layout */}
           <div className="studio-req-two-col">
         {/* Left Column: Requirements Backlog */}
@@ -1221,6 +1727,45 @@ export const RequirementsDesigner: React.FC<RequirementsDesignerProps> = ({
                 ))}
               </select>
             </div>
+            {conflictFlags.size > 0 && (
+              <div style={{ display: 'flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  data-testid="flagged-filter-chip"
+                  onClick={() => setFlaggedOnly((v) => !v)}
+                  style={{
+                    padding: '3px 9px',
+                    borderRadius: '999px',
+                    border: flaggedOnly ? '1px solid #D97706' : '1px solid #FCD34D',
+                    backgroundColor: flaggedOnly ? '#FEF3C7' : '#FFFBEB',
+                    color: '#92400E',
+                    fontSize: '11px',
+                    fontWeight: 700,
+                    cursor: 'pointer'
+                  }}
+                >
+                  Flagged ({conflictFlags.size})
+                </button>
+                <button
+                  type="button"
+                  data-testid="reject-flagged-btn"
+                  disabled={isLoading}
+                  onClick={() => void handleRejectFlagged()}
+                  style={{
+                    padding: '3px 9px',
+                    borderRadius: '6px',
+                    border: '1px solid #FCA5A5',
+                    backgroundColor: '#FEF2F2',
+                    color: '#991B1B',
+                    fontSize: '11px',
+                    fontWeight: 600,
+                    cursor: 'pointer'
+                  }}
+                >
+                  Reject flagged ({conflictFlags.size})
+                </button>
+              </div>
+            )}
           </div>
 
           {/* List items */}
@@ -1257,6 +1802,7 @@ export const RequirementsDesigner: React.FC<RequirementsDesignerProps> = ({
                         {req.title}
                       </div>
                       <span
+                        title={statusCfg.tooltip}
                         style={{
                           fontSize: '10px',
                           fontWeight: 600,
@@ -1271,7 +1817,7 @@ export const RequirementsDesigner: React.FC<RequirementsDesignerProps> = ({
                     </div>
 
                     <div style={{ fontSize: '11px', color: '#64748b', marginTop: '4px', lineClamp: 2, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
-                      {req.description}
+                      {formatRequirementDescription(req)}
                     </div>
 
                     <div style={{ display: 'flex', gap: '6px', marginTop: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
@@ -1324,6 +1870,23 @@ export const RequirementsDesigner: React.FC<RequirementsDesignerProps> = ({
                           {req.relatedGapReference}
                         </span>
                       )}
+                      {conflictFlags.has(req.requirementId) && (
+                        <span
+                          data-testid={`conflict-flag-${req.requirementId}`}
+                          title={conflictFlags.get(req.requirementId)}
+                          style={{
+                            fontSize: '10px',
+                            padding: '2px 6px',
+                            borderRadius: '4px',
+                            fontWeight: 600,
+                            background: '#FEF3C7',
+                            color: '#92400E',
+                            border: '1px solid #FDE68A'
+                          }}
+                        >
+                          ⚠ Possible conflict / not in evidence
+                        </span>
+                      )}
                     </div>
                   </div>
                 );
@@ -1367,53 +1930,58 @@ export const RequirementsDesigner: React.FC<RequirementsDesignerProps> = ({
                 </div>
 
                 <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                  <button
-                    onClick={() =>
-                      setActionDialog({
-                        open: true,
-                        action: 'CONFIRM',
-                        reqId: selectedRequirement.requirementId,
-                        reason: ''
-                      })
-                    }
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '4px',
-                      padding: '6px 12px',
-                      background: '#16a34a',
-                      color: '#fff',
-                      border: 'none',
-                      borderRadius: '6px',
-                      fontSize: '12px',
-                      fontWeight: 600,
-                      cursor: 'pointer'
-                    }}
-                  >
-                    <Check size={14} /> Confirm
-                  </button>
+                  {!['CONFIRMED', 'APPROVED'].includes(selectedRequirement.status) && (
+                    <button
+                      data-testid="req-confirm-btn"
+                      onClick={() =>
+                        setActionDialog({
+                          open: true,
+                          action: 'CONFIRM',
+                          reqId: selectedRequirement.requirementId,
+                          reason: ''
+                        })
+                      }
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '4px',
+                        padding: '6px 12px',
+                        background: '#16a34a',
+                        color: '#fff',
+                        border: 'none',
+                        borderRadius: '6px',
+                        fontSize: '12px',
+                        fontWeight: 600,
+                        cursor: 'pointer'
+                      }}
+                    >
+                      <Check size={14} /> Confirm
+                    </button>
+                  )}
 
-                  <button
-                    onClick={() =>
-                      setActionDialog({
-                        open: true,
-                        action: 'REJECT',
-                        reqId: selectedRequirement.requirementId,
-                        reason: ''
-                      })
-                    }
-                    style={{
-                      padding: '6px 12px',
-                      background: '#fff',
-                      border: '1px solid #fca5a5',
-                      color: '#dc2626',
-                      borderRadius: '6px',
-                      fontSize: '12px',
-                      cursor: 'pointer'
-                    }}
-                  >
-                    Reject
-                  </button>
+                  {selectedRequirement.status !== 'REJECTED' && (
+                    <button
+                      onClick={() =>
+                        setActionDialog({
+                          open: true,
+                          action: 'REJECT',
+                          reqId: selectedRequirement.requirementId,
+                          reason: ''
+                        })
+                      }
+                      style={{
+                        padding: '6px 12px',
+                        background: '#fff',
+                        border: '1px solid #fca5a5',
+                        color: '#dc2626',
+                        borderRadius: '6px',
+                        fontSize: '12px',
+                        cursor: 'pointer'
+                      }}
+                    >
+                      Reject
+                    </button>
+                  )}
 
                   <button
                     onClick={() => handleDelete(selectedRequirement.requirementId)}
@@ -1476,7 +2044,11 @@ export const RequirementsDesigner: React.FC<RequirementsDesignerProps> = ({
                 <label style={{ fontSize: '12px', fontWeight: 600, color: '#475569' }}>Functional Description</label>
                 <textarea
                   rows={4}
-                  value={editBuffer.description || ''}
+                  value={
+                    (editBuffer.description || '').trim().startsWith('{')
+                      ? formatRequirementDescription({ ...selectedRequirement, description: editBuffer.description || '' })
+                      : (editBuffer.description || '')
+                  }
                   onChange={(e) => setEditBuffer({ ...editBuffer, description: e.target.value })}
                   style={{ padding: '8px 10px', border: '1px solid #cbd5e1', borderRadius: '4px', fontSize: '13px', lineHeight: '1.4' }}
                 />
@@ -1651,9 +2223,23 @@ export const RequirementsDesigner: React.FC<RequirementsDesignerProps> = ({
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <button
               type="button"
-              onClick={() => {
-                setUiApproved(true);
-                setActiveReqCard(null);
+              onClick={async () => {
+                try {
+                  const nextPrefs: RequirementsUiPreferences = {
+                    ...(project.requirementsSpec?.uiPreferences || {}),
+                    uiApproved: true,
+                    uiApprovedAt: new Date().toISOString()
+                  };
+                  const updated = await defaultFrontendGenerationProjectService.updateProject(project.projectId, {
+                    requirementsSpec: { ...project.requirementsSpec, uiPreferences: nextPrefs }
+                  });
+                  onProjectUpdated(updated);
+                  setUiApproved(true);
+                  setActionSuccess('UI & Screen Design approved and saved.');
+                  setActiveReqCard(null);
+                } catch (err: any) {
+                  setError(err?.message || 'Failed to save UI design approval.');
+                }
               }}
               style={{
                 display: 'inline-flex',

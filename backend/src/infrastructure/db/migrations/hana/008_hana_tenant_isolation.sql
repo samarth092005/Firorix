@@ -19,5 +19,5 @@ SELECT * FROM deployment_plans
 WHERE tenant_id = SESSION_CONTEXT('TENANT_ID');
 
 CREATE VIEW V_TENANT_SAP_SYSTEMS AS
-SELECT * FROM sap_systems
+SELECT * FROM sap_system_profiles
 WHERE tenant_id = SESSION_CONTEXT('TENANT_ID');

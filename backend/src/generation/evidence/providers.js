@@ -30,12 +30,16 @@ import { defaultAiArchitectService } from '../../services/ai/aiArchitectService.
 export const PROVIDER_LOCALITY = Object.freeze({ EXTERNAL: 'EXTERNAL', LOCAL: 'LOCAL', MOCK: 'MOCK' });
 
 const VISION_SYSTEM_PROMPT = [
-  'You describe one SAP GUI or business application screenshot as structured JSON.',
-  'Report only what is visible. Do not infer business rules, technical names or data types.',
-  'Return JSON: {"screenTitle": string, "titleConfidence": 0..1,',
+  'You describe one SAP GUI or SAP Fiori application screenshot as structured JSON.',
+  'Report only what is visible. Do not infer hidden business rules, ABAP technical names, or data types.',
+  'Return JSON: {"screenType": "SAP_GUI"|"SAP_FIORI"|"OTHER", "transactionCode": string|null, "screenTitle": string, "titleConfidence": 0..1,',
+  '"tabs": [{"label": string, "active": boolean, "bbox": [x,y,w,h], "confidence": 0..1}],',
+  '"sections": [{"title": string, "bbox": [x,y,w,h], "confidence": 0..1}],',
   '"fields": [{"label": string, "value": string|null, "controlType": "input"|"dropdown"|"checkbox"|"display"|"date", "bbox": [x,y,w,h], "confidence": 0..1}],',
   '"buttons": [{"label": string, "bbox": [x,y,w,h], "confidence": 0..1}],',
   '"tables": [{"title": string|null, "columns": [string], "bbox": [x,y,w,h], "confidence": 0..1}],',
+  '"statusIndicators": [{"label": string, "value": string|null, "status": string|null, "bbox": [x,y,w,h], "confidence": 0..1}],',
+  '"validationMessages": [{"text": string, "severity": "ERROR"|"WARNING"|"INFO", "targetField": string|null, "bbox": [x,y,w,h], "confidence": 0..1}],',
   '"navigationHints": [{"trigger": string, "toScreen": string, "confidence": 0..1}]}.',
   'Coordinates are pixels from the top-left corner. Use empty arrays when nothing is visible.'
 ].join(' ');
@@ -129,16 +133,27 @@ export function getConfiguredOcrProvider(env = process.env) {
  * Decides whether a provider may process this project's evidence.
  * Returns { allowed, reason }.
  */
-export function evaluateProviderPermission(provider, consent, env = process.env) {
+export function evaluateProviderPermission(provider, consent, env = process.env, requiredScope = null) {
   if (!provider) return { allowed: false, reason: 'NO_PROVIDER_CONFIGURED' };
   if (!provider.isAvailable()) return { allowed: false, reason: 'PROVIDER_UNAVAILABLE' };
   if (provider.locality === PROVIDER_LOCALITY.LOCAL || provider.locality === PROVIDER_LOCALITY.MOCK) {
     return { allowed: true, reason: provider.locality };
   }
   if (env.FIORIX_EXTERNAL_AI_ENABLED !== 'true') return { allowed: false, reason: 'EXTERNAL_PROCESSING_DISABLED_BY_PLATFORM' };
-  if (!consent || consent.status !== 'GRANTED') return { allowed: false, reason: 'CUSTOMER_CONSENT_NOT_RECORDED' };
+  if (!consent || consent.status === 'NOT_GRANTED') return { allowed: false, reason: 'CUSTOMER_CONSENT_NOT_RECORDED' };
+  if (consent.status === 'REVOKED') return { allowed: false, reason: 'CUSTOMER_CONSENT_REVOKED' };
+  if (consent.status !== 'GRANTED') return { allowed: false, reason: 'CUSTOMER_CONSENT_NOT_RECORDED' };
+  if (consent.expiresAt) {
+    const exp = Date.parse(consent.expiresAt);
+    if (Number.isFinite(exp) && exp <= Date.now()) {
+      return { allowed: false, reason: 'CUSTOMER_CONSENT_EXPIRED' };
+    }
+  }
   if (!Array.isArray(consent.providers) || !consent.providers.includes(provider.id)) {
     return { allowed: false, reason: 'CONSENT_DOES_NOT_COVER_PROVIDER' };
+  }
+  if (requiredScope && (!Array.isArray(consent.scopes) || !consent.scopes.includes(requiredScope))) {
+    return { allowed: false, reason: 'CONSENT_DOES_NOT_COVER_SCOPE' };
   }
   return { allowed: true, reason: 'CUSTOMER_CONSENT_GRANTED' };
 }

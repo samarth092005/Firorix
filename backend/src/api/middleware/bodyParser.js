@@ -18,7 +18,7 @@ export function readJsonBody(req, { maxBytes = DEFAULT_MAX_BODY_BYTES } = {}) {
       bodyLength += chunk.length;
       if (bodyLength > maxBytes) {
         isAborted = true;
-        req.destroy();
+        req.pause();
         const err = new Error(`Payload exceeds maximum allowed size (${Math.round(maxBytes / 1024)}KB).`);
         err.code = 'PAYLOAD_TOO_LARGE';
         err.statusCode = 413;
