@@ -62,7 +62,12 @@ const INITIAL_DOMAIN_PACKS = {
       { id: 'SD-RULE-01', description: 'SalesOrder must reference a valid SoldToParty and SalesOrganization.' },
       { id: 'SD-RULE-02', description: 'RequestedQuantity on SalesOrderItem must be positive (> 0).' }
     ],
-    constraints: ['TransactionCurrency required when TotalNetAmount is present.']
+    constraints: ['TransactionCurrency required when TotalNetAmount is present.'],
+    standardCdsViews: ['I_SalesOrder', 'I_Customer', 'I_Product', 'I_Currency'],
+    standardWorkflowScenarios: [
+      { scenarioId: 'WS02000006', name: 'Sales Order / Credit Memo Approval (Flexible Workflow)', appName: 'Manage Workflows for Sales Orders' }
+    ],
+    standardAuthObjects: ['V_VBAK_VKO', 'V_VBAK_AAT']
   },
 
   PROCUREMENT: {
@@ -119,7 +124,80 @@ const INITIAL_DOMAIN_PACKS = {
       { id: 'MM-RULE-01', description: 'PurchaseOrder must reference a valid Supplier and PurchasingOrganization.' },
       { id: 'MM-RULE-02', description: 'OrderQuantity on PurchaseOrderItem must be positive (> 0).' }
     ],
-    constraints: ['DocumentCurrency required when TotalNetOrderAmount is present.']
+    constraints: ['DocumentCurrency required when TotalNetOrderAmount is present.'],
+    standardCdsViews: ['I_PurchaseOrderAPI01', 'I_Supplier', 'I_Plant', 'I_Product', 'I_Currency'],
+    standardWorkflowScenarios: [
+      { scenarioId: 'WS00800238', name: 'Manage Workflows for Purchase Orders', appName: 'Manage Workflows for Purchase Orders' },
+      { scenarioId: 'WS02000458', name: 'Manage Workflows for Purchase Requisitions', appName: 'Manage Workflows for Purchase Requisitions' }
+    ],
+    standardAuthObjects: ['M_BEST_WRK', 'M_BEST_EKG', 'M_BEST_BSA']
+  },
+
+  FINANCIAL_ACCOUNTING: {
+    domainKey: 'FINANCIAL_ACCOUNTING',
+    domainName: 'Financial Accounting',
+    businessProcesses: ['Journal Entry Verification', 'Supplier Invoice Approval', 'GL Posting'],
+    evidenceRefs: ['SAP FI Domain Reference (BKPF/ACDOCA/RBKP)'],
+    entities: [
+      {
+        name: 'JournalEntry',
+        role: 'PRIMARY',
+        identifiers: ['CompanyCode', 'FiscalYear', 'AccountingDocument'],
+        attributes: [
+          { name: 'CompanyCode', type: 'String', length: 4, isKey: true, mandatory: true, semanticRole: 'ORG_UNIT' },
+          { name: 'FiscalYear', type: 'String', length: 4, isKey: true, mandatory: true, semanticRole: 'FISCAL_YEAR' },
+          { name: 'AccountingDocument', type: 'String', length: 10, isKey: true, mandatory: true, semanticRole: 'BUSINESS_KEY' },
+          { name: 'AccountingDocumentType', type: 'String', length: 2, mandatory: true, semanticRole: 'TYPE' },
+          { name: 'PostingDate', type: 'Date', mandatory: true, semanticRole: 'DATE' },
+          { name: 'AmountInCompanyCodeCurrency', type: 'Decimal', precision: 15, scale: 2, mandatory: false, semanticRole: 'AMOUNT' },
+          { name: 'CompanyCodeCurrency', type: 'String', length: 5, mandatory: false, semanticRole: 'CURRENCY_CODE' },
+          { name: 'AccountingDocumentStatus', type: 'String', length: 16, mandatory: true, semanticRole: 'STATUS' }
+        ]
+      }
+    ],
+    relationships: [],
+    businessRules: [
+      { id: 'FI-RULE-01', description: 'JournalEntry must balance to zero across debit and credit line items.' },
+      { id: 'FI-RULE-02', description: 'CompanyCode and PostingDate must fall within an open posting period.' }
+    ],
+    constraints: ['CompanyCodeCurrency required when AmountInCompanyCodeCurrency is present.'],
+    standardCdsViews: ['I_JournalEntry', 'I_CompanyCode', 'I_CostCenter', 'I_Currency'],
+    standardWorkflowScenarios: [
+      { scenarioId: 'WS02800046', name: 'Verify General Journal Entries', appName: 'Manage Workflows for Journal Entries' },
+      { scenarioId: 'WS00800303', name: 'Supplier Invoice Approval', appName: 'Manage Workflows for Supplier Invoices' }
+    ],
+    standardAuthObjects: ['F_BKPF_BUK', 'F_BKPF_BLA']
+  },
+
+  PLANT_MAINTENANCE: {
+    domainKey: 'PLANT_MAINTENANCE',
+    domainName: 'Plant Maintenance',
+    businessProcesses: ['Maintenance Order Processing', 'Maintenance Notification Approval'],
+    evidenceRefs: ['SAP PM Domain Reference (AUFK/QMEL/EQUI)'],
+    entities: [
+      {
+        name: 'MaintenanceOrder',
+        role: 'PRIMARY',
+        identifiers: ['MaintenanceOrder'],
+        attributes: [
+          { name: 'MaintenanceOrder', type: 'String', length: 12, isKey: true, mandatory: true, semanticRole: 'BUSINESS_KEY' },
+          { name: 'MaintenanceOrderType', type: 'String', length: 4, mandatory: true, semanticRole: 'TYPE' },
+          { name: 'MaintenancePlanningPlant', type: 'String', length: 4, mandatory: true, semanticRole: 'ORG_UNIT' },
+          { name: 'Equipment', type: 'String', length: 18, mandatory: false, semanticRole: 'ASSET' },
+          { name: 'ProcessingStatus', type: 'String', length: 16, mandatory: true, semanticRole: 'STATUS' }
+        ]
+      }
+    ],
+    relationships: [],
+    businessRules: [
+      { id: 'PM-RULE-01', description: 'MaintenanceOrder must specify MaintenancePlanningPlant and OrderType.' }
+    ],
+    constraints: [],
+    standardCdsViews: ['I_Plant', 'I_CostCenter'],
+    standardWorkflowScenarios: [
+      { scenarioId: 'WS_PM_ORDER', name: 'Maintenance Order Approval', appName: 'Manage Workflows for Maintenance Orders' }
+    ],
+    standardAuthObjects: ['I_AUART', 'I_IWERK']
   }
 };
 
@@ -148,6 +226,12 @@ export class DomainKnowledgeRegistry {
     }
     if (/procure|purchas|mm-pur|\bme2|\bme5|\bmiro/i.test(combined)) {
       return this.getDomainPack('PROCUREMENT');
+    }
+    if (/financ|account|\bfi\b|\bfb5|\bfb6|\bfb7|\bfbl|\bf-53|journal/i.test(combined)) {
+      return this.getDomainPack('FINANCIAL_ACCOUNTING');
+    }
+    if (/maint|\bpm\b|\biw3|\biw2|\bie0/i.test(combined)) {
+      return this.getDomainPack('PLANT_MAINTENANCE');
     }
     return null;
   }

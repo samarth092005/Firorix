@@ -41,9 +41,10 @@ export interface EvidenceFinding {
   value: Record<string, unknown>;
   correctedValue?: Record<string, unknown> | null;
   method: string;
+  provenance?: string;
   confidence: number;
   confidenceLevel: string;
-  uncertainty?: string | null;
+  uncertainty?: string | string[] | null;
   location?: Record<string, unknown> | null;
   text?: string | null;
   reviewStatus: FindingReviewStatus;
@@ -53,12 +54,50 @@ export interface EvidenceFinding {
   promotedRequirementId?: string | null;
 }
 
+export interface AiProcessingConsent {
+  status: 'NOT_GRANTED' | 'GRANTED' | 'REVOKED' | string;
+  projectId?: string;
+  tenantId?: string | null;
+  policyVersion?: string;
+  providers: string[];
+  scopes?: string[];
+  availableScopes?: string[];
+  statement?: string | null;
+  grantedOnBehalfOf?: string | null;
+  expiresAt?: string | null;
+  recordedBy?: string;
+  recordedByName?: string;
+  recordedAt?: string;
+  revokedBy?: string | null;
+  revokedByName?: string | null;
+  revokedAt?: string | null;
+  revokeReason?: string | null;
+  history?: Array<{ decision: string; providers?: string[]; scopes?: string[]; by?: string; byName?: string; at: string }>;
+}
+
+export interface AiConsentProviderSummary {
+  id: string;
+  locality: 'EXTERNAL' | 'LOCAL' | 'MOCK' | string;
+  description: string;
+  available: boolean;
+}
+
+export interface AiConsentStatusResponse {
+  success: boolean;
+  consent: AiProcessingConsent;
+  providers: {
+    vision: AiConsentProviderSummary | null;
+    ocr: AiConsentProviderSummary | null;
+    externalProcessingEnabledByPlatform: boolean;
+  };
+}
+
 export interface EvidenceIntelligence {
   success: boolean;
   projectId: string;
   providers: Array<{ id: string; kind: string; available: boolean; reason?: string }>;
   consent: { status: string; providers: string[] };
-  processing: Array<{ evidenceId: string; originalFilename: string; processingStatus: string; methods: string[]; warnings: string[]; findingCount: number }>;
+  processing: Array<{ evidenceId: string; originalFilename: string; detectedType?: string; mimeType?: string; image?: { width: number; height: number } | null; processingStatus: string; methods: string[]; warnings: string[]; findingCount: number }>;
   summary: { findings: number; byType: Record<string, number>; byConfidence: Record<string, number>; awaitingReview: number };
   findings: EvidenceFinding[];
   conflicts: Array<{ conflictId?: string; subject: string; values: unknown[]; findingIds: string[] }>;
@@ -88,6 +127,21 @@ export interface ApplicationSpecState {
     missingInformation?: Array<{ severity: string; message: string; area?: string }>;
     approvalReadiness?: { canApprove: boolean; blocking: unknown[] };
     completeness?: { score: number };
+    workflowSpec?: {
+      enabled?: boolean;
+      scenarioType?: string;
+      standardScenarios?: Array<{ scenarioId: string; name: string; appName?: string }>;
+      approvalLevels?: Array<{ level: number; role?: string; agentType: string; mode?: string }>;
+      exceptions?: { onReject?: string; escalationDays?: number | null } | null;
+    };
+    cdsConsumptionSpec?: {
+      consumptionPath?: string;
+      extensibilityRoute?: string;
+      allC1Released?: boolean;
+      standardCdsViews?: Array<{ technicalName: string; releaseContract: string; category?: string }>;
+      cdsWarnings?: string[];
+      dclRestrictions?: Array<{ entity: string; field: string; authObjects?: string[] }>;
+    };
   }) | null;
   versions: SpecVersionSummary[];
   latestApprovedVersion: number | null;
@@ -183,18 +237,45 @@ export function runtimeContentUrl(projectId: string, appPath: string): string {
 }
 
 export const applicationClient = {
-  // findings (Sprint 6 endpoints)
+  // findings & consent (Sprint 6 / S16-01 endpoints)
+  async getConsent(projectId: string): Promise<AiConsentStatusResponse> {
+    return parseOrThrow(await authFetch(`${base(projectId)}/evidence/consent`), 'Failed to load AI processing consent status');
+  },
+  async setConsent(
+    projectId: string,
+    body: { decision: 'GRANT' | 'REVOKE'; providers?: string[]; scopes?: string[]; statement?: string; grantedOnBehalfOf?: string; reason?: string }
+  ): Promise<{ success: boolean; consent: AiProcessingConsent }> {
+    return parseOrThrow(await post(`${base(projectId)}/evidence/consent`, body), 'Failed to update AI processing consent');
+  },
   async getIntelligence(projectId: string): Promise<EvidenceIntelligence> {
     return parseOrThrow(await authFetch(`${base(projectId)}/evidence-intelligence`), 'Failed to load evidence findings');
   },
   async processAll(projectId: string): Promise<unknown> {
     return parseOrThrow(await post(`${base(projectId)}/evidence/process-all`), 'Failed to process evidence');
   },
+  async processEvidence(projectId: string, evidenceId: string): Promise<unknown> {
+    return parseOrThrow(await post(`${base(projectId)}/evidence/${encodeURIComponent(evidenceId)}/process`), 'Failed to process evidence item');
+  },
   async reviewFinding(projectId: string, evidenceId: string, findingId: string, body: { decision: FindingDecision; reason?: string; correctedValue?: unknown }): Promise<unknown> {
     return parseOrThrow(await patch(`${base(projectId)}/evidence/${encodeURIComponent(evidenceId)}/findings/${encodeURIComponent(findingId)}`, body), 'Failed to review finding');
   },
-  async promoteFinding(projectId: string, evidenceId: string, findingId: string): Promise<unknown> {
-    return parseOrThrow(await post(`${base(projectId)}/evidence/${encodeURIComponent(evidenceId)}/findings/${encodeURIComponent(findingId)}/promote`), 'Failed to create requirement');
+  async promoteFinding(projectId: string, evidenceId: string, findingId: string, overrides?: Record<string, unknown>): Promise<unknown> {
+    return parseOrThrow(await post(`${base(projectId)}/evidence/${encodeURIComponent(evidenceId)}/findings/${encodeURIComponent(findingId)}/promote`, overrides), 'Failed to create requirement');
+  },
+
+  // rules validation (S16-04)
+  async validateRule(projectId: string, ruleSpec: Record<string, unknown>): Promise<{
+    success: boolean;
+    valid: boolean;
+    definitionValid: boolean;
+    configurationValid: boolean;
+    executable: boolean;
+    errors: string[];
+    warnings: string[];
+    normalizedRuleSpec: Record<string, unknown> | null;
+  }> {
+    const res = await post(`${base(projectId)}/rules/validate`, { ruleSpec });
+    return res.json();
   },
 
   // specification (Sprint 7 endpoints)
@@ -215,6 +296,9 @@ export const applicationClient = {
   },
   async compareSpecifications(projectId: string, from: number, to: number): Promise<Record<string, unknown>> {
     return parseOrThrow(await authFetch(`${base(projectId)}/application-spec/compare?from=${from}&to=${to}`), 'Failed to compare versions');
+  },
+  async getFunctionalSpec(projectId: string): Promise<{ success: boolean; filename: string; markdown: string }> {
+    return parseOrThrow(await authFetch(`${base(projectId)}/application-spec/functional-spec`), 'Failed to generate Functional Spec');
   },
 
   // design (Sprint 8 endpoints)

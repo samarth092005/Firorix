@@ -43,13 +43,13 @@ export class ArchitectureDecisionEngine {
     const evalReqs = confirmedReqs.length > 0 ? confirmedReqs : requirements;
     const categories = new Set(evalReqs.map((r) => r.category));
 
-    const hasCreate = categories.has('DATA_CREATE') || evalReqs.some((r) => /create|insert|new|add/i.test(r.title));
-    const hasUpdate = categories.has('DATA_UPDATE') || categories.has('ACTION') || evalReqs.some((r) => /update|modify|change|edit/i.test(r.title));
-    const hasDelete = categories.has('DATA_DELETE') || evalReqs.some((r) => /delete|remove|cancel/i.test(r.title));
+    const hasCreate = categories.has('DATA_CREATE') || evalReqs.some((r) => /\b(create|insert|new|add)\b/i.test(r.title));
+    const hasUpdate = categories.has('DATA_UPDATE') || categories.has('ACTION') || evalReqs.some((r) => /\b(update|modify|change|edit)\b/i.test(r.title));
+    const hasDelete = categories.has('DATA_DELETE') || evalReqs.some((r) => /\b(delete|remove|cancel)\b/i.test(r.title));
     const sourceTcode = (project.sourceTransactionCode || '').toUpperCase().trim();
     const isTransactionalTcode =
       /^(CR01|CR02|VA01|VA02|ME21N|ME22N|FB01|FB02|FB50|FB60|FB70|MM01|MM02|IW21|IW22|IW31|IW32|XK01|XK02|XD01|XD02|BP|MIGO|MIRO)$/i.test(sourceTcode) ||
-      (/^[A-Z]{1,3}0[12]N?$/i.test(sourceTcode) && !/^(ST|SM|SL|AL|DB|SE)/i.test(sourceTcode));
+      (/^[A-Z]{1,3}0[12]N?$/i.test(sourceTcode) && !/^(ST|SM|SL|AL|DB|SE|SU)/i.test(sourceTcode));
     const isTransactional = hasCreate || hasUpdate || hasDelete || (confirmedReqs.length === 0 && isTransactionalTcode);
 
     const hasDraftNeed = isTransactional && (
@@ -233,10 +233,56 @@ export class ArchitectureDecisionEngine {
       authorizationStrategy: authStrategy,
       serviceProtocol,
       cleanCoreImplications,
+      functionalRouting: this._buildFunctionalRouting(project, evalReqs, selectedProfile, entities, sourceTcode),
       unresolvedDesignDecisions: unresolvedDecisions,
       supportingEvidenceReferences: evidenceReferences,
       evaluatedAt: new Date().toISOString(),
       status: unresolvedDecisions.some((d) => d.severity === 'BLOCKING') ? 'REQUIRES_REVIEW' : 'CONFIRMED'
+    };
+  }
+
+  /**
+   * Derives the SAP Functional Consultant routing:
+   * - CDS Consumption Path (Analytical KPI vs Fiori List/Object vs External API)
+   * - Extensibility Route (Key User YY1_ vs Developer ABAP ADT Z_ vs CAP BTP)
+   * - Workflow Route (Standard Flexible Workflow vs Flexible + BAdI vs CAP Approval)
+   */
+  _buildFunctionalRouting(project, evalReqs, selectedProfile, entities, sourceTcode) {
+    const categories = new Set(evalReqs.map((r) => r.category));
+    const textBlob = evalReqs.map((r) => `${r.title || ''} ${r.description || ''}`).join(' ').toLowerCase();
+
+    const hasExternalApi = categories.has('INTEGRATION') || /\b(external api|3rd party|third party|salesforce|middleware|communication arrangement|btp integration)\b/i.test(textBlob);
+    const hasAnalytical = selectedProfile === RAP_PROFILES.READ_ONLY_QUERY && (categories.has('REPORTING') || /\b(kpi|analytical|cube|query|dashboard|aggregation|sum|total)\b/i.test(textBlob));
+
+    const consumptionPath = hasExternalApi
+      ? 'EXTERNAL_API'
+      : (hasAnalytical ? 'ANALYTICAL_KPI' : 'FIORI_LIST_OBJECT');
+
+    const needsComplexAbap =
+      /\b(join|union|bapi|function module|custom table|unreleased|z-table|ztable)\b/i.test(textBlob) ||
+      entities.length > 1 ||
+      selectedProfile === RAP_PROFILES.UNMANAGED_RAP;
+
+    const extensibilityRoute = needsComplexAbap
+      ? 'DEVELOPER_ABAP_ADT'
+      : (selectedProfile === RAP_PROFILES.READ_ONLY_QUERY ? 'KEY_USER_YY1_OR_ADT' : 'CAP_BTP_OR_RAP');
+
+    const hasWorkflow = categories.has('WORKFLOW') || /\b(workflow|approv|reject|rework|escalat|my inbox|flexible workflow)\b/i.test(textBlob);
+    const needsCustomWorkflowBadi = hasWorkflow && /\b(custom agent|custom rule|badi|custom field condition|multi-level matrix|z-table)\b/i.test(textBlob);
+    const workflowRoute = !hasWorkflow
+      ? 'NONE'
+      : (needsCustomWorkflowBadi ? 'FLEXIBLE_WORKFLOW_WITH_BADI' : 'STANDARD_FLEXIBLE_WORKFLOW');
+
+    return {
+      consumptionPath,
+      consumptionChannelNote: consumptionPath === 'EXTERNAL_API'
+        ? 'Expose via External API (OData) + Custom Communication Scenario & Communication Arrangement.'
+        : (consumptionPath === 'ANALYTICAL_KPI'
+          ? 'Consume via Custom Analytical Queries / Manage KPIs and Reports (no Communication Arrangement required).'
+          : 'Consume via OData V4 Service + SAPUI5 Fiori Elements List Report / Object Page + Launchpad Catalog/Role.'),
+      extensibilityRoute,
+      workflowRoute,
+      sourceTransactionCode: sourceTcode || null
     };
   }
 

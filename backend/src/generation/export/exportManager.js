@@ -19,6 +19,7 @@ import { getRuntimeDataDir } from '../../infrastructure/config/dataPaths.js';
 import { defaultGenerationProjectStore } from '../projects/generationProjectStore.js';
 import { defaultStaticValidationEngine } from '../validation/staticValidationEngine.js';
 import { buildTraceabilityMatrix, renderTraceabilityMarkdown } from './traceabilityEngine.js';
+import { renderFunctionalSpecMarkdown } from './functionalSpecGenerator.js';
 import { createZipArchive, readZipArchive } from './zipArchiver.js';
 import { ApplicationReleaseService, GENERATION_MANIFEST, assertConsistentGeneration } from '../runtime/applicationReleaseService.js';
 import { generateSbom, validateGeneratedDependencies, verifyLockfileIntegrity } from '../runtime/dependencyToolchain.js';
@@ -32,14 +33,16 @@ const SECRET_PATTERNS = [
   ['GEMINI_API_KEY', /\bAIza[0-9A-Za-z_-]{35,45}\b/],
   ['JWT', /\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/],
   ['BEARER_TOKEN', /\bBearer\s+[A-Za-z0-9._~+/=-]{20,}\b/],
+  ['BASIC_AUTH_HEADER', /\bBasic\s+[A-Za-z0-9+/=]{12,}\b/],
   ['CLIENT_SECRET', /"(?:clientsecret|client_secret)"\s*:\s*"(?!<|\$\{)[^"]{8,}"/i],
+  ['YAML_JS_SECRET', /(?:clientSecret|client_secret|sapPassword|sap_password|dbPassword|db_password|signingSecret|jwtSecret)\s*[:=]\s*['"](?!<|\$\{)[^'"]{6,}['"]/i],
   ['SAP_PASSWORD_LITERAL', /"(?:sap_password|sapPassword|db_password|dbPassword)"\s*:\s*"(?!<|\$\{)[^"]{4,}"/i],
   ['BASIC_AUTH_URL', /https?:\/\/[^\s/:@"']+:[^\s/@"']+@/],
   ['CONNECTION_STRING_CREDS', /(?:postgres|postgresql|mysql|mongodb|hana):\/\/[^:\s"']+:[^@\s"']+@/i],
   ['VCAP_SERVICES_CREDS', /"credentials"\s*:\s*\{[^}]{0,400}"(?:password|clientsecret|apikey)"\s*:\s*"(?!<|\$\{)[^"]{4,}"/i]
 ];
 
-const FORBIDDEN_EXPORT_PATH_RE = /(?:^|\/)(?:\.env(?!\.example$)(?:\..*)?|node_modules|dist|\.cds-gen)(?:\/|$)|\.(?:sqlite(?:3)?(?:-wal|-shm|-journal)?|db|log)$/i;
+const FORBIDDEN_EXPORT_PATH_RE = /(?:^|\/)(?:\.env(?!\.example$)(?:\..*)?|default-env\.json|node_modules|dist|\.cds-gen)(?:\/|$)|\.(?:sqlite(?:3)?(?:-wal|-shm|-journal)?|db|log|pem|key|p12|pfx)$/i;
 
 export function isForbiddenExportPath(filePath) {
   return FORBIDDEN_EXPORT_PATH_RE.test(String(filePath || '').replace(/\\/g, '/'));
@@ -267,10 +270,12 @@ export class ExportManager {
         exportPath = `abap/cds/${path.basename(fPath || `${objName}.ddls.asddls`)}`;
       } else if (type === 'RAP_BEHAVIOR_DEFINITION') {
         exportPath = `abap/behavior/${path.basename(fPath || `${objName}.bdef.asbdef`)}`;
-      } else if (type === 'RAP_BEHAVIOR_IMPLEMENTATION' || type === 'ABAP_BEHAVIOR_IMPLEMENTATION_CLASS') {
+      } else if (type === 'RAP_BEHAVIOR_IMPLEMENTATION' || type === 'ABAP_BEHAVIOR_IMPLEMENTATION_CLASS' || type === 'RAP_BEHAVIOR_POOL') {
         exportPath = `abap/behavior_classes/${path.basename(fPath || `${objName}.clas.abap`)}`;
-      } else if (type === 'RAP_SERVICE_DEFINITION') {
+      } else if (type === 'RAP_SERVICE_DEFINITION' || type === 'RAP_SERVICE_BINDING_PROPOSAL' || fPath.includes('.srvb.')) {
         exportPath = `abap/services/${path.basename(fPath || `${objName}.srvd.srvdsrv`)}`;
+      } else if (fPath.endsWith('.nrob.xml') || fPath.endsWith('.enqu.xml') || fPath.endsWith('.devc.xml')) {
+        exportPath = `abap/objects/${path.basename(fPath || objName)}`;
       } else if (type === 'CDS_METADATA_EXTENSION' || type === 'METADATA_EXTENSION') {
         exportPath = `abap/annotations/${path.basename(fPath || `${objName}.ddlx.asddlxs`)}`;
       } else if (type === 'DCL_ACCESS_CONTROL' || type === 'CDS_ACCESS_CONTROL') {
@@ -461,7 +466,7 @@ If your landscape supports **abapGit**:
     <NAME>${project.projectName.replace(/[^a-zA-Z0-9_]/g, '_').slice(0, 30)}</NAME>
     <DESCRIPTION>Fiorify Clean Core RAP Generated Application</DESCRIPTION>
     <FOLDER_LOGIC>PREFIX</FOLDER_LOGIC>
-    <START_DIR>/src/</START_DIR>
+    <START_DIR>/abap/</START_DIR>
    </HEADER>
   </DATA>
  </asx:values>
@@ -593,6 +598,22 @@ node start.js
       mtime: new Date()
     });
 
+    // Centralized export security pipeline: forbidden paths + secret scan before packaging
+    const badPath = entries.find((e) => isForbiddenExportPath(e.path));
+    if (badPath) {
+      const err = new Error(`Export blocked: forbidden file "${badPath.path}" cannot be packaged.`);
+      err.code = 'FORBIDDEN_EXPORT_CONTENT';
+      err.statusCode = 422;
+      throw err;
+    }
+    const secretHits = scanForSecrets(entries);
+    if (secretHits.length > 0) {
+      const err = new Error(`Export blocked: potential secret detected in "${secretHits[0].path}" (${secretHits[0].kind}).`);
+      err.code = 'EXPORT_SECRET_DETECTED';
+      err.statusCode = 422;
+      throw err;
+    }
+
     // 6. Build the PKZIP archive
     const zipBuffer = createZipArchive(entries);
     const zipSha256 = this._sha256(zipBuffer);
@@ -701,6 +722,7 @@ node start.js
     const users = Object.entries(pkg.cds?.requires?.auth?.['[development]']?.users || {});
     const deliveryDocs = [
       ['docs/DELIVERY.md', this._deliveryReadme({ project, release, pkg, slug, users, remote })],
+      ['docs/FUNCTIONAL_SPEC.md', renderFunctionalSpecMarkdown(project)],
       ['deploy/README.md', this._deployReadme({ pkg, remote })],
       ['deploy/mta.yaml.template', this._mtaTemplate({ pkg, slug })],
       ['deploy/destinations.example.json', `${JSON.stringify({
@@ -887,6 +909,12 @@ resources:
    */
   async getExportZip(projectId, filename, user) {
     this._assertAdmin(user);
+    if (!projectId || typeof projectId !== 'string' || /[/\\]|\.\./.test(projectId)) {
+      const err = new Error('Invalid project identifier.');
+      err.code = 'INVALID_PROJECT_ID';
+      err.statusCode = 400;
+      throw err;
+    }
     const exportStorageDir = path.resolve(this.projectStore.storageDir || DEFAULT_STORAGE_DIR, projectId, 'exports');
     const fullZipPath = path.resolve(exportStorageDir, filename);
 

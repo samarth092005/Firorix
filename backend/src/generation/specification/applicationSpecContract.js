@@ -155,5 +155,26 @@ export function validateApplicationSpec(spec) {
     if (!entityNames.has(g.entity)) add(`${p}.entity`, `Unknown entity "${g.entity}".`);
     for (const x of g.grants || []) if (!CRUD_GRANTS.includes(x)) add(`${p}.grants`, `Unknown grant "${x}".`);
   });
+
+  // Optional SAP Functional Extensions (workflowSpec, cdsConsumptionSpec) — backward compatible
+  if (spec.workflowSpec && typeof spec.workflowSpec === 'object') {
+    const allowedWorkflowModes = ['STANDARD_FLEXIBLE', 'FLEXIBLE_WITH_BADI', 'CAP_APPROVAL', 'CLASSIC_SWDD', 'NONE'];
+    if (spec.workflowSpec.scenarioType && !allowedWorkflowModes.includes(spec.workflowSpec.scenarioType)) {
+      add('workflowSpec.scenarioType', `Unsupported workflow scenarioType "${spec.workflowSpec.scenarioType}".`);
+    }
+    if (Array.isArray(spec.workflowSpec.approvalLevels)) {
+      spec.workflowSpec.approvalLevels.forEach((lvl, idx) => {
+        if (!lvl || (!lvl.level && lvl.level !== 0)) add(`workflowSpec.approvalLevels[${idx}].level`, 'Approval level number is required.');
+        if (!lvl?.agentType) add(`workflowSpec.approvalLevels[${idx}].agentType`, 'Approval agentType is required.');
+      });
+    }
+  }
+  if (spec.cdsConsumptionSpec && typeof spec.cdsConsumptionSpec === 'object') {
+    const allowedPaths = ['ANALYTICAL_KPI', 'FIORI_LIST_OBJECT', 'EXTERNAL_API'];
+    if (spec.cdsConsumptionSpec.consumptionPath && !allowedPaths.includes(spec.cdsConsumptionSpec.consumptionPath)) {
+      add('cdsConsumptionSpec.consumptionPath', `Unsupported consumptionPath "${spec.cdsConsumptionSpec.consumptionPath}".`);
+    }
+  }
+
   return { valid: errors.length === 0, errors };
 }

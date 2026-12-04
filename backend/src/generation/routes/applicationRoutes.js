@@ -36,6 +36,7 @@ import {
 import { getDefaultAppRuntimeManager } from '../runtime/appRuntimeManager.js';
 import { ApplicationReleaseService } from '../runtime/applicationReleaseService.js';
 import { ApplicationSpecService } from '../specification/applicationSpecService.js';
+import { renderFunctionalSpecMarkdown } from '../export/functionalSpecGenerator.js';
 import { defaultEvidenceService } from '../evidence/evidenceService.js';
 import { defaultGenerationProjectStore } from '../projects/generationProjectStore.js';
 
@@ -184,6 +185,12 @@ export async function handleApplicationRoutes(req, res, url, context = {}) {
       if (req.method === 'GET' && ver) return send(res, 200, { success: true, version: await specs.getVersion(projectId, ver[1], user) }), true;
       if (req.method === 'GET' && sub === 'compare') {
         return send(res, 200, await specs.compareVersions(projectId, url.searchParams.get('from'), url.searchParams.get('to'), user)), true;
+      }
+      if (req.method === 'GET' && sub === 'functional-spec') {
+        const project = await services.projectStore.getProjectById(projectId, user);
+        if (!project) return send(res, 404, { success: false, errorMessage: 'Project not found.' }), true;
+        const markdown = renderFunctionalSpecMarkdown(project);
+        return send(res, 200, { success: true, filename: 'FUNCTIONAL_SPEC.md', markdown }), true;
       }
     }
     if (area === 'application-design') {
