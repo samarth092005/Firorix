@@ -753,7 +753,12 @@ export class RecommendationEngine {
         (catSearch.timestamp || catSearch.searchTimestamp || catSearch.executionTimestamp || assessment?.lastAssessed)
       );
 
-      const isCatalogueSearchRecorded = !isSearchFailedOrIncomplete && (
+      const consultantConfirmedZeroMatch = Boolean(
+        assessment?.consultantConfirmedZeroMatch === true &&
+        String(assessment?.zeroMatchVerificationNote || '').trim().length >= 5
+      );
+
+      const isCatalogueSearchRecorded = (!isSearchFailedOrIncomplete && (
         hasOfficialSearchProvenance ||
         Boolean(
           catSearch && (
@@ -768,7 +773,7 @@ export class RecommendationEngine {
           assessment?.catalogueSearchVerified === true &&
           (assessment?.evidenceNotes?.some(n => /catalogue|fiori apps reference library/i.test(n)) || (Array.isArray(assessment?.missingEvidence) && assessment.missingEvidence.length === 0))
         )
-      );
+      )) || consultantConfirmedZeroMatch;
 
       // Precondition 2: Recorded catalogue search execution proving no standard successor
       if (!isCatalogueSearchRecorded) {

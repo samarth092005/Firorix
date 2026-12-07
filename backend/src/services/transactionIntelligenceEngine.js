@@ -65,6 +65,54 @@ const BASIS_CAPABILITY_PROFILES = Object.freeze({
   SU53: {
     businessDomain: 'Security & Authorizations (BC-SEC-AUT)',
     capabilities: ['AUTHORIZATION_CHECK_EVALUATION', 'MISSING_AUTH_DIAGNOSTICS', 'READ_ONLY_MONITORING']
+  },
+  SM59: {
+    businessDomain: 'Basis & RFC Connectivity (BC-MID-RFC)',
+    capabilities: ['RFC_DESTINATION_MANAGEMENT', 'CONNECTION_TESTING', 'SSL_TLS_CONFIGURATION', 'DOCUMENT_UPDATE']
+  },
+  SU01: {
+    businessDomain: 'Identity & User Administration (BC-SEC-USR)',
+    capabilities: ['USER_MASTER_MAINTENANCE', 'ROLE_ASSIGNMENT', 'LOCK_UNLOCK_USER', 'DOCUMENT_UPDATE']
+  },
+  PFCG: {
+    businessDomain: 'Security & Role Maintenance (BC-SEC-AUT)',
+    capabilities: ['ROLE_DEFINITION_MAINTENANCE', 'AUTHORIZATION_PROFILE_GENERATION', 'DOCUMENT_UPDATE']
+  },
+  SM30: {
+    businessDomain: 'Customizing & Table Maintenance (BC-CUS-TOL-TME)',
+    capabilities: ['TABLE_VIEW_MAINTENANCE', 'TRANSPORT_RECORDING', 'DOCUMENT_UPDATE']
+  },
+  SE38: {
+    businessDomain: 'ABAP Workbench & Program Editor (BC-DWB-TOO-ABA)',
+    capabilities: ['ABAP_SOURCE_INSPECTION', 'SYNTAX_AND_ATC_CHECK', 'READ_AND_LIST']
+  },
+  SE80: {
+    businessDomain: 'ABAP Repository & Object Navigator (BC-DWB-TOO)',
+    capabilities: ['REPOSITORY_OBJECT_NAVIGATION', 'PACKAGE_STRUCTURE_INSPECTION', 'READ_AND_LIST']
+  },
+  SE11: {
+    businessDomain: 'ABAP Dictionary (BC-DWB-DIC)',
+    capabilities: ['DDIC_OBJECT_MAINTENANCE', 'TABLE_STRUCTURE_INSPECTION', 'DOCUMENT_UPDATE']
+  },
+  SM37: {
+    businessDomain: 'Basis & Background Processing (BC-CCM-BTC)',
+    capabilities: ['BACKGROUND_JOB_MONITORING', 'JOB_STEP_INSPECTION', 'READ_ONLY_MONITORING']
+  },
+  SM04: {
+    businessDomain: 'Basis & Session Administration (BC-ABA)',
+    capabilities: ['USER_SESSION_MONITORING', 'MEMORY_INSPECTION', 'READ_ONLY_MONITORING']
+  },
+  AL08: {
+    businessDomain: 'Basis & Global Session Administration (BC-ABA)',
+    capabilities: ['GLOBAL_USER_SESSION_MONITORING', 'READ_ONLY_MONITORING']
+  },
+  ST03N: {
+    businessDomain: 'Basis & Workload Performance (BC-CCM-MON)',
+    capabilities: ['WORKLOAD_STATISTICS_ANALYSIS', 'RESPONSE_TIME_MONITORING', 'READ_ONLY_MONITORING']
+  },
+  ST05: {
+    businessDomain: 'Basis & SQL Performance Trace (BC-ABA)',
+    capabilities: ['SQL_TRACE_ANALYSIS', 'DATABASE_BOTTLENECK_DIAGNOSTICS', 'READ_ONLY_MONITORING']
   }
 });
 
@@ -196,7 +244,14 @@ export function classifyDomainAndCapabilities(tcode = '', metadata = {}) {
       classificationSource: metadata.description ? 'METADATA_INFERRED' : 'PREFIX_INFERRED'
     };
   }
-  if (/material|inventory|stock|warehouse|goods|storage location|\bplant\b/i.test(combined) || /^(MM|MB|MIGO|LT|LS|OX09|OX10)/.test(clean)) {
+  if (pkg === 'LVS' || pkg.startsWith('/SCWM') || /^(LI|LT|LS|\/SCWM)/.test(clean) || /warehouse/i.test(combined)) {
+    return {
+      businessDomain: 'Warehouse Management (WM)',
+      capabilities: ['WAREHOUSE_AND_INVENTORY_OPERATIONS'],
+      classificationSource: pkg === 'LVS' || metadata.description ? 'METADATA_INFERRED' : 'PREFIX_INFERRED'
+    };
+  }
+  if (/material|inventory|stock|goods|storage location|\bplant\b/i.test(combined) || /^(MM|MB|MIGO|OX09|OX10)/.test(clean)) {
     const isCustomizing = /^(OX)/.test(clean) || /storage location|\bplant\b/i.test(combined);
     return {
       businessDomain: 'Materials & Inventory Management (MM)',
@@ -409,7 +464,8 @@ export class TransactionIntelligenceEngine {
       existenceState = isAuthBlocked && !catalogEntry && !hasVerifiedProgram
         ? EXISTENCE_STATES.UNVERIFIED
         : EXISTENCE_STATES.VERIFIED;
-      if (!hasVerifiedProgram && !catalogEntry) {
+      const hasVerifiedPackageOrComponent = Boolean(discoveryResult?.packageName || discoveryResult?.softwareComponent);
+      if (isAuthBlocked || (!hasVerifiedProgram && !hasVerifiedPackageOrComponent && !catalogEntry)) {
         unknowns.push(`Direct ABAP program metadata for "${cleanTcode}" is pending S21 DDIC authorization.`);
       }
     }

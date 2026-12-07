@@ -83,6 +83,14 @@ export function generatePersistenceTables(project, architecture) {
     }
 
     // 1. Generate Persistent Database Table DDL
+    const ADMIN_AND_CLIENT_COLS = new Set([
+      'client', 'mandt',
+      'created_by', 'createdby', 'created_at', 'createdat',
+      'last_changed_by', 'lastchangedby', 'last_changed_at', 'lastchangedat',
+      'local_last_changed_at', 'locallastchangedat'
+    ]);
+    const seenCols = new Set(['client']);
+
     let ddl = `@EndUserText.label : '${entity.businessName || entity.name} Active Table'\n`;
     ddl += `@AbapCatalog.enhancement.category : #NOT_EXTENSIBLE\n`;
     ddl += `@AbapCatalog.tableCategory : #TRANSPARENT\n`;
@@ -93,6 +101,8 @@ export function generatePersistenceTables(project, architecture) {
 
     for (const field of fields) {
       const fieldName = toDdicFieldName(field.name);
+      if (ADMIN_AND_CLIENT_COLS.has(fieldName) || seenCols.has(fieldName)) continue;
+      seenCols.add(fieldName);
       const isKey = field.isKey;
       const dictType = mapAbapTypeToDictionary(field.type, field.length, field.precision, field.scale);
       const notNull = isKey || field.isMandatory ? ' not null;' : ';';
@@ -138,8 +148,11 @@ export function generatePersistenceTables(project, architecture) {
       draftDdl += `define table ${lowerDraft} {\n`;
       draftDdl += `  key client                : abap.clnt not null;\n`;
 
+      const seenDraftCols = new Set(['client', 'draftuuid']);
       for (const field of fields) {
         const fieldName = toDdicFieldName(field.name);
+        if (ADMIN_AND_CLIENT_COLS.has(fieldName) || seenDraftCols.has(fieldName)) continue;
+        seenDraftCols.add(fieldName);
         const dictType = mapAbapTypeToDictionary(field.type, field.length, field.precision, field.scale);
         const keyPrefix = field.isKey ? 'key ' : '    ';
         const notNull = field.isKey ? ' not null;' : ';';

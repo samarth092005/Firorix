@@ -111,9 +111,6 @@ export const AssessmentExportModal: React.FC<AssessmentExportModalProps> = ({
             <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 700, color: 'var(--fiori-navy, #102A43)' }}>
               Export Assessment Documentation: {assessment.tcode}
             </h3>
-            <p style={{ margin: '2px 0 0 0', fontSize: '12px', color: 'var(--fiori-text-secondary, #64748B)' }}>
-              Formal SAP Architecture &amp; Advisory deliverable preserving multi-evidence provenance.
-            </p>
           </div>
 
           <button
@@ -158,16 +155,6 @@ export const AssessmentExportModal: React.FC<AssessmentExportModalProps> = ({
             <button
               type="button"
               className="fiori-btn fiori-btn-primary"
-              onClick={() => assessmentExportService.downloadDocx(exportData)}
-              style={{ fontSize: '11px', height: '28px', display: 'flex', alignItems: 'center', gap: '5px', backgroundColor: '#0066FF', color: '#FFFFFF' }}
-              title="Download Microsoft Word Report (.DOCX)"
-            >
-              <FileText size={13} /> Export as Word
-            </button>
-
-            <button
-              type="button"
-              className="fiori-btn fiori-btn-primary"
               onClick={() => assessmentExportService.downloadPdf(exportData)}
               style={{ fontSize: '11px', height: '28px', display: 'flex', alignItems: 'center', gap: '5px', backgroundColor: '#D9381E', color: '#FFFFFF' }}
               title="Export and Download Official PDF Report"
@@ -180,14 +167,6 @@ export const AssessmentExportModal: React.FC<AssessmentExportModalProps> = ({
         {/* Content Body */}
         <div style={{ padding: '20px', overflowY: 'auto', flex: 1 }}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', fontSize: '13px' }}>
-              <div style={{ padding: '12px 16px', backgroundColor: '#F0F7FD', borderRadius: '4px', border: '1px solid #B8D5F8' }}>
-                <strong style={{ color: '#003A8C' }}>Consultant Executive Deliverable</strong>
-                <p style={{ margin: '4px 0 0 0', fontSize: '12px', color: '#1B2838' }}>
-                  This export packages all TSTC/TADIR dictionary facts, official SAP Fiori Apps Reference Library links,
-                  and consultant-provided business requirements into an audit-compliant deliverable.
-                </p>
-              </div>
-
               {/* Section 1: Executive Summary */}
               <div style={{ border: '1px solid #E2E8F0', padding: '16px', borderRadius: '4px' }}>
                 <h4 style={{ margin: '0 0 8px 0', color: 'var(--fiori-navy, #102A43)' }}>
@@ -198,7 +177,7 @@ export const AssessmentExportModal: React.FC<AssessmentExportModalProps> = ({
                   <div>Outcome: <strong style={{ color: '#0066FF' }}>{recommendation.outcome || 'ADOPT'}</strong> ({assessment.assessmentResult || 'EVALUATED'})</div>
                   <div>Decision Rationale: <span>{recommendation.recommendedAction}</span></div>
                   <div>Evidence Completeness: <strong>{evidenceScore.totalScore}/100 ({evidenceScore.completenessLabel})</strong></div>
-                  <div>Recommended App: <strong>{assessment.matchingFioriApp?.appId || (candidates[0]?.appId) || 'Custom RAP'}</strong> ({assessment.matchingFioriApp?.appName || (candidates[0]?.appName) || 'Standard Successor'})</div>
+                  <div>Recommended App: <strong>{assessment.matchingFioriApp?.appId || (candidates[0]?.appId) || 'Custom Fiori App'}</strong> ({assessment.matchingFioriApp?.appName || (candidates[0]?.appName) || 'Clean Core Build'})</div>
                   <div>Release Compatibility: <strong>{compatibility.status || 'COMPATIBLE'}</strong> ({effectiveRelease})</div>
                 </div>
               </div>
@@ -222,12 +201,20 @@ export const AssessmentExportModal: React.FC<AssessmentExportModalProps> = ({
                 </h4>
                 {candidates.length > 0 ? (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '12px' }}>
-                    {candidates.map((c, i) => (
-                      <div key={c.appId} style={{ padding: '8px', backgroundColor: '#F8FAFC', borderRadius: '4px', border: '1px solid #E2E8F0' }}>
-                        <div><strong>#{i + 1} {c.appId}</strong> — {c.appName} ({c.uiTechnology})</div>
-                        <div style={{ color: '#64748B', fontSize: '11px', marginTop: '2px' }}>{c.description}</div>
-                      </div>
-                    ))}
+                    {candidates.map((c, i) => {
+                      const cleanDesc = (c.description || '')
+                        .replace(/<[^>]+>/g, ' ')
+                        .replace(/others\s*:\s*dummy role/gi, '')
+                        .replace(/\s+/g, ' ')
+                        .trim();
+                      const shortDesc = cleanDesc.length > 220 ? `${cleanDesc.slice(0, 220)}…` : cleanDesc;
+                      return (
+                        <div key={c.appId} style={{ padding: '8px', backgroundColor: '#F8FAFC', borderRadius: '4px', border: '1px solid #E2E8F0' }}>
+                          <div><strong>#{i + 1} {c.appId}</strong> — {c.appName} ({c.uiTechnology})</div>
+                          {shortDesc && <div style={{ color: '#64748B', fontSize: '11px', marginTop: '2px' }}>{shortDesc}</div>}
+                        </div>
+                      );
+                    })}
                   </div>
                 ) : (
                   <div style={{ fontSize: '12px', color: '#8A5800' }}>
@@ -283,17 +270,21 @@ export const AssessmentExportModal: React.FC<AssessmentExportModalProps> = ({
                 </div>
               </div>
 
-              {/* Section 6: Technical Evidence Audit Trail */}
+              {/* Section 6: Verification Summary */}
               <div style={{ border: '1px solid #E2E8F0', padding: '16px', borderRadius: '4px' }}>
                 <h4 style={{ margin: '0 0 8px 0', color: 'var(--fiori-navy, #102A43)' }}>
-                  6. Technical Architecture &amp; Evidence Audit Trail ({evidence.length} Evidence Records)
+                  6. Verification Summary ({evidence.length} Checks)
                 </h4>
                 <div style={{ fontSize: '11px', display: 'flex', flexDirection: 'column', gap: '4px', maxHeight: '160px', overflowY: 'auto' }}>
-                  {evidence.map((e, idx) => (
-                    <div key={e.id || idx} style={{ padding: '4px 6px', backgroundColor: '#F8FAFC', borderRadius: '3px', border: '1px solid #E2E8F0' }}>
-                      <strong>{e.title}</strong> — {e.finding} <span style={{ color: '#0066FF' }}>({e.provenance})</span>
-                    </div>
-                  ))}
+                  {evidence.map((e, idx) => {
+                    const cleanTitle = (e.title || '').replace(/\s*\([^)]*(?:TSTC|TSTCT|TADIR|TDEVC|CVERS)[^)]*\)/gi, '').trim();
+                    const cleanFinding = (e.finding || '').replace(/\b(TSTC|TSTCT|TADIR|TDEVC|CVERS)\b/g, 'SAP Metadata');
+                    return (
+                      <div key={e.id || idx} style={{ padding: '4px 6px', backgroundColor: '#F8FAFC', borderRadius: '3px', border: '1px solid #E2E8F0' }}>
+                        <strong>{cleanTitle}</strong> — {cleanFinding}
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
 
@@ -319,35 +310,14 @@ export const AssessmentExportModal: React.FC<AssessmentExportModalProps> = ({
                 )}
               </div>
 
-              {/* Section 8: Risks & Clean Core Remediation */}
+              {/* Section 8: Approval & Lifecycle Status */}
               <div style={{ border: '1px solid #E2E8F0', padding: '16px', borderRadius: '4px' }}>
                 <h4 style={{ margin: '0 0 8px 0', color: 'var(--fiori-navy, #102A43)' }}>
-                  8. Risks &amp; Clean Core Remediation Plan
-                </h4>
-                <div style={{ fontSize: '12px', color: '#475569' }}>
-                  Clean Core zero-modification baseline enforced. All dynpro variants and screen enhancements will be migrated via standard Key User Adaptation or RAP extensions without modifying standard SAP code.
-                </div>
-              </div>
-
-              {/* Section 9: Approval Gate & Audit History */}
-              <div style={{ border: '1px solid #E2E8F0', padding: '16px', borderRadius: '4px' }}>
-                <h4 style={{ margin: '0 0 8px 0', color: 'var(--fiori-navy, #102A43)' }}>
-                  9. Approval Gate &amp; Lifecycle Governance
+                  8. Approval &amp; Lifecycle Status
                 </h4>
                 <div style={{ fontSize: '12px', display: 'flex', gap: '20px' }}>
                   <div>Status: <strong>{assessment.status || 'PENDING_REVIEW'}</strong></div>
-                  <div>Platform: <strong>Fiorify Workbench v1.0.0</strong></div>
-                  <div>Handoff Gate: <strong>{recommendation.outcome === 'BUILD' ? 'Eligible for Generation Studio' : 'Standard FLP Activation'}</strong></div>
-                </div>
-              </div>
-
-              {/* Section 10: Evidence Provenance & Operational Limitations */}
-              <div style={{ border: '1px solid #E2E8F0', padding: '16px', borderRadius: '4px' }}>
-                <h4 style={{ margin: '0 0 8px 0', color: 'var(--fiori-navy, #102A43)' }}>
-                  10. Evidence Provenance &amp; Operational Limitations
-                </h4>
-                <div style={{ fontSize: '11px', color: '#64748B' }}>
-                  Provenances: {assessment.isDemo ? 'CURATED_DEMO_FIXTURE (Pending Live Verification)' : `LIVE_SAP_${assessment.systemId || uiConfig.defaultSystem.id}`} with official SAP Fiori Apps Reference Library baseline. System availability remains subject to client-level Basis OData activation and PFCG authorizations.
+                  <div>Next Step: <strong>{recommendation.outcome === 'BUILD' ? 'Custom Fiori App Generation' : 'Standard Fiori App Activation'}</strong></div>
                 </div>
               </div>
             </div>

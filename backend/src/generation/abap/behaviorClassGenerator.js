@@ -110,14 +110,14 @@ export function generateBehaviorImplementationClass(project, architecture, optio
   code += `      DATA(lv_delete_allowed) = if_abap_behv=>auth-unauthorized.\n\n`;
   code += `      " Defensive Authorization Check (S_TABU_DIS / Activity 02 = Change)\n`;
   code += `      AUTHORITY-CHECK OBJECT 'S_TABU_DIS'\n`;
-  code += `        ID 'DICBERCLS' DUMMY\n`;
+  code += `        ID 'DICBERCLS' FIELD '&NC&'\n`;
   code += `        ID 'ACTVT' FIELD '02'.\n`;
   code += `      IF sy-subrc = 0.\n`;
   code += `        lv_update_allowed = if_abap_behv=>auth-allowed.\n`;
   code += `      ENDIF.\n\n`;
   code += `      " Defensive Authorization Check (S_TABU_DIS / Activity 06 = Delete)\n`;
   code += `      AUTHORITY-CHECK OBJECT 'S_TABU_DIS'\n`;
-  code += `        ID 'DICBERCLS' DUMMY\n`;
+  code += `        ID 'DICBERCLS' FIELD '&NC&'\n`;
   code += `        ID 'ACTVT' FIELD '06'.\n`;
   code += `      IF sy-subrc = 0.\n`;
   code += `        lv_delete_allowed = if_abap_behv=>auth-allowed.\n`;

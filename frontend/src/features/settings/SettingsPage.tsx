@@ -1,13 +1,10 @@
 import React, { useState } from 'react';
 import { useApp } from '../../app/providers';
-import { MessageStrip } from '../../components/status/MessageStrip';
-import { ConfirmDialog } from '../../components/dialogs/ConfirmDialog';
-import { Settings, RotateCcw, ShieldCheck, Database, Info, Layers } from 'lucide-react';
+import { ShieldCheck, Layers } from 'lucide-react';
 import { UserManagementSection } from './UserManagementSection';
 
 export const SettingsPage: React.FC = () => {
-  const { resetDemoData, currentUser } = useApp();
-  const [isResetConfirmOpen, setIsResetConfirmOpen] = useState(false);
+  const { currentUser } = useApp();
   const [density, setDensity] = useState<'compact' | 'comfortable'>('compact');
 
   return (
@@ -15,7 +12,7 @@ export const SettingsPage: React.FC = () => {
       <div style={{ marginBottom: '20px' }}>
         <h1 className="fiori-page-title">Workbench Settings & Platform Configuration</h1>
         <p className="fiori-page-subtitle">
-          User profile preferences, display density, environment telemetry, and demo data controls.
+          User profile preferences, display density, and environment configuration.
         </p>
       </div>
 
@@ -79,39 +76,7 @@ export const SettingsPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Local Demo Reset */}
-        <div className="fiori-card">
-          <div className="fiori-card-header">
-            <div className="fiori-card-title">
-              <RotateCcw size={16} color="var(--fiori-warning)" /> Demonstration Data Management
-            </div>
-          </div>
-          <div className="fiori-card-body" style={{ fontSize: '13px' }}>
-            <p style={{ color: 'var(--fiori-text-secondary)', marginBottom: '14px', lineHeight: 1.5 }}>
-              Fiorify maintains your active Generation Studio projects, assessment audits, and temporary caches. You can reset the environment back to a clean SAP Clean Core baseline at any time.
-            </p>
-            <button
-              type="button"
-              className="fiori-btn fiori-btn-danger"
-              onClick={() => setIsResetConfirmOpen(true)}
-            >
-              <RotateCcw size={14} /> Reset Demo Environment
-            </button>
-          </div>
-        </div>
-
-
       </div>
-
-      <ConfirmDialog
-        isOpen={isResetConfirmOpen}
-        onClose={() => setIsResetConfirmOpen(false)}
-        onConfirm={resetDemoData}
-        title="Reset Fiorify Demo Environment"
-        message="This will clear all generated Studio projects, drafts, assessment handoffs, and browser caches, restoring Fiorify to a clean baseline. Are you sure you want to proceed?"
-        confirmLabel="Reset Everything"
-        isDestructive={true}
-      />
     </div>
   );
 };

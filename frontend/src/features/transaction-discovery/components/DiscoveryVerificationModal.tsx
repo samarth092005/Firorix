@@ -61,6 +61,15 @@ export const DiscoveryVerificationModal: React.FC<DiscoveryVerificationModalProp
   const isCustom = tcode.startsWith('Z') || tcode.startsWith('Y') || metadata.classification === 'CUSTOM';
   const tcodeExists = metadata.exists !== false && metadata.verificationStatus !== 'NOT_FOUND';
   const hasStandardApp = tcodeExists && Boolean(primaryCandidate);
+  const isWebGui = Boolean(
+    primaryCandidate && /sap gui for html|webgui/i.test(primaryCandidate.uiTechnology || '')
+  );
+  const cleanedDescription = (primaryCandidate?.description || '')
+    .replace(/others\s*:\s*dummy role/gi, '')
+    .trim();
+  const cleanedRoles = (primaryCandidate?.businessRoles || []).filter(
+    (r) => Boolean(r) && !/dummy role/i.test(r)
+  );
 
   return (
     <div
@@ -488,7 +497,7 @@ export const DiscoveryVerificationModal: React.FC<DiscoveryVerificationModalProp
               >
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '10px' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <Library size={16} color={hasStandardApp ? '#7C3AED' : '#D97706'} />
+                    <Library size={16} color={hasStandardApp && !isWebGui ? '#7C3AED' : '#D97706'} />
                     <span style={{ fontSize: '12.5px', fontWeight: 700, color: '#1E293B', textTransform: 'uppercase' }}>
                       2. SAP Fiori Apps Reference Library
                     </span>
@@ -498,9 +507,9 @@ export const DiscoveryVerificationModal: React.FC<DiscoveryVerificationModalProp
                       display: 'inline-flex',
                       alignItems: 'center',
                       gap: '4px',
-                      backgroundColor: hasStandardApp ? '#F3E8FF' : '#FEF3C7',
-                      color: hasStandardApp ? '#6B21A8' : '#92400E',
-                      border: `1px solid ${hasStandardApp ? '#E9D5FF' : '#FDE68A'}`,
+                      backgroundColor: hasStandardApp && !isWebGui ? '#F3E8FF' : '#FEF3C7',
+                      color: hasStandardApp && !isWebGui ? '#6B21A8' : '#92400E',
+                      border: `1px solid ${hasStandardApp && !isWebGui ? '#E9D5FF' : '#FDE68A'}`,
                       borderRadius: '12px',
                       padding: '2px 8px',
                       fontSize: '11px',
@@ -508,10 +517,17 @@ export const DiscoveryVerificationModal: React.FC<DiscoveryVerificationModalProp
                     }}
                   >
                     {hasStandardApp ? (
-                      <>
-                        <Sparkles size={12} />
-                        <span>STANDARD APP MATCH FOUND</span>
-                      </>
+                      isWebGui ? (
+                        <>
+                          <AlertCircle size={12} />
+                          <span>WEBGUI TILE ONLY (TRANSITIONAL)</span>
+                        </>
+                      ) : (
+                        <>
+                          <Sparkles size={12} />
+                          <span>STANDARD APP MATCH FOUND</span>
+                        </>
+                      )
                     ) : existingGeneratedApps.length > 0 ? (
                       <>
                         <CheckCircle2 size={12} />
@@ -573,9 +589,17 @@ export const DiscoveryVerificationModal: React.FC<DiscoveryVerificationModalProp
                       </span>
                     </div>
 
-                    <p style={{ margin: 0, fontSize: '12px', color: '#4C1D95', lineHeight: 1.4 }}>
-                      {primaryCandidate.description}
-                    </p>
+                    {cleanedDescription && (
+                      <p style={{ margin: 0, fontSize: '12px', color: '#4C1D95', lineHeight: 1.4 }}>
+                        {cleanedDescription}
+                      </p>
+                    )}
+
+                    {isWebGui && (
+                      <p style={{ margin: 0, fontSize: '12px', color: '#92400E', backgroundColor: '#FFFBEB', border: '1px solid #FDE68A', borderRadius: '4px', padding: '6px 10px', lineHeight: 1.4 }}>
+                        Classic SAP GUI transaction wrapped in WebGUI — not a native Fiori Elements app. Use as a transitional Launchpad tile or modernize via Fit-Gap → RAP.
+                      </p>
+                    )}
 
                     <div
                       style={{
@@ -589,15 +613,18 @@ export const DiscoveryVerificationModal: React.FC<DiscoveryVerificationModalProp
                       }}
                     >
                       <div>
-                        <span style={{ color: '#6B21A8', fontWeight: 600 }}>OData Service: </span>
+                        <span style={{ color: '#6B21A8', fontWeight: 600 }}>
+                          {isWebGui ? 'Launchpad Runtime: ' : 'OData Service: '}
+                        </span>
                         <span style={{ fontFamily: 'monospace', color: '#1E1B4B' }}>
-                          {primaryCandidate.odataServices?.[0] || 'Standard OData V4 / RAP'}
+                          {primaryCandidate.odataServices?.[0] ||
+                            (isWebGui ? 'ITS / SAP GUI for HTML (No OData)' : 'Not specified in FAL')}
                         </span>
                       </div>
                       <div>
                         <span style={{ color: '#6B21A8', fontWeight: 600 }}>Business Role: </span>
                         <span style={{ color: '#1E1B4B' }}>
-                          {primaryCandidate.businessRoles?.[0] || 'SAP_BR_BUSINESS_PROCESS_SPECIALIST'}
+                          {cleanedRoles[0] || 'Not specified in FAL'}
                         </span>
                       </div>
                     </div>

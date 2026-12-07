@@ -124,6 +124,8 @@ export const DataModelDesigner: React.FC<DataModelDesignerProps> = ({
         const rawType = (parts[2] || 'abap.char').toLowerCase();
         const type = rawType.startsWith('abap.') || rawType === 'sysuuid_x16'
           ? rawType
+          : rawType.includes('uuid') || rawType.includes('raw') ? 'sysuuid_x16'
+          : rawType.includes('numc') ? 'abap.numc'
           : rawType.includes('curr') ? 'abap.curr'
           : rawType.includes('cuky') ? 'abap.cuky'
           : rawType.includes('quan') ? 'abap.quan'
@@ -132,7 +134,7 @@ export const DataModelDesigner: React.FC<DataModelDesignerProps> = ({
           : rawType.includes('int') ? 'abap.int4'
           : rawType.includes('dec') ? 'abap.dec'
           : 'abap.char';
-        const length = Number(parts[3]) || (type === 'abap.cuky' ? 5 : type === 'abap.dats' ? 8 : 40);
+        const length = Number(parts[3]) || (type === 'sysuuid_x16' ? 16 : type === 'abap.cuky' ? 5 : type === 'abap.dats' ? 8 : 40);
         await defaultFrontendGenerationProjectService.addField(project.projectId, selectedEntityId, {
           name: rawName,
           label,
@@ -143,7 +145,13 @@ export const DataModelDesigner: React.FC<DataModelDesignerProps> = ({
         });
         added++;
       }
-      const updated = await defaultFrontendGenerationProjectService.getProject(project.projectId);
+      const [updated, refreshedModel] = await Promise.all([
+        defaultFrontendGenerationProjectService.getProject(project.projectId),
+        defaultFrontendGenerationProjectService.getDataModel(project.projectId)
+      ]);
+      if (refreshedModel?.dataModel) {
+        setDataModel(refreshedModel.dataModel);
+      }
       onProjectUpdated(updated);
       setSuccessMsg(`Imported ${added} field(s) from SE11/CSV into ${selectedEntity?.name || 'entity'}.`);
       setSe11ModalOpen(false);
@@ -646,6 +654,57 @@ export const DataModelDesigner: React.FC<DataModelDesignerProps> = ({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', gap: '16px' }}>
+      {/* Visual Entity-Relationship & Composition Strip */}
+      {(dataModel.entities || []).length > 0 && (
+        <div
+          style={{
+            padding: '12px 16px',
+            backgroundColor: '#FFFFFF',
+            border: '1px solid #E2E8F0',
+            borderRadius: '8px',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '10px',
+            flexWrap: 'wrap'
+          }}
+        >
+          <span style={{ fontSize: '11.5px', fontWeight: 700, color: '#475569', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+            {isCapProject ? 'CAP CDS Graph:' : 'RAP Composition:'}
+          </span>
+          {(dataModel.entities || []).map((ent, idx) => {
+            const active = ent.entityId === selectedEntityId;
+            return (
+              <React.Fragment key={ent.entityId}>
+                {idx > 0 && <ArrowRight size={13} color="#94A3B8" />}
+                <button
+                  type="button"
+                  onClick={() => setSelectedEntityId(ent.entityId)}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    padding: '5px 10px',
+                    borderRadius: '6px',
+                    border: `1px solid ${active ? '#0284C7' : '#CBD5E1'}`,
+                    backgroundColor: active ? '#EFF6FF' : '#F8FAFC',
+                    color: active ? '#0369A1' : '#1E293B',
+                    fontSize: '12px',
+                    fontWeight: 600,
+                    cursor: 'pointer'
+                  }}
+                >
+                  <Database size={12} />
+                  <span>{ent.name}</span>
+                  <span style={{ fontSize: '10px', padding: '1px 5px', borderRadius: '4px', backgroundColor: ent.isRoot || ent.entityType === 'ROOT' ? '#DBEAFE' : '#E2E8F0', color: ent.isRoot || ent.entityType === 'ROOT' ? '#1D4ED8' : '#475569' }}>
+                    {ent.isRoot || ent.entityType === 'ROOT' ? 'ROOT' : ent.entityType}
+                  </span>
+                </button>
+              </React.Fragment>
+            );
+          })}
+        </div>
+      )}
+
       {/* Top Banner & Validation Controls */}
       <div
         style={{
@@ -677,27 +736,29 @@ export const DataModelDesigner: React.FC<DataModelDesignerProps> = ({
         </div>
 
         <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
-          <button
-            type="button"
-            onClick={handleDeriveCapCds}
-            disabled={isDerivingCap}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '6px',
-              padding: '8px 14px',
-              background: '#0284C7',
-              color: '#fff',
-              border: 'none',
-              borderRadius: '6px',
-              fontSize: '13px',
-              fontWeight: 600,
-              cursor: isDerivingCap ? 'not-allowed' : 'pointer'
-            }}
-            title="Derive Sprint 3 CAP Domain Model & compile db/schema.cds via @sap/cds"
-          >
-            <Layers size={16} /> {isDerivingCap ? 'Compiling CAP CDS...' : 'Generate CAP CDS'}
-          </button>
+          {((project as any)?.targetArchitecture === 'CAP' || (project as any)?.targetArchitecture === 'SAP_CAP') && (
+            <button
+              type="button"
+              onClick={handleDeriveCapCds}
+              disabled={isDerivingCap}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                padding: '8px 14px',
+                background: '#0284C7',
+                color: '#fff',
+                border: 'none',
+                borderRadius: '6px',
+                fontSize: '13px',
+                fontWeight: 600,
+                cursor: isDerivingCap ? 'not-allowed' : 'pointer'
+              }}
+              title="Derive CAP Domain Model & compile db/schema.cds via @sap/cds"
+            >
+              <Layers size={16} /> {isDerivingCap ? 'Compiling CAP CDS...' : 'Generate CAP CDS'}
+            </button>
+          )}
 
           <button
             onClick={handleSuggestDataModel}
@@ -1047,8 +1108,8 @@ export const DataModelDesigner: React.FC<DataModelDesignerProps> = ({
                     </tr>
                   </thead>
                   <tbody>
-                    {(selectedEntity.fields || []).map((f) => (
-                      <tr key={f.fieldId} style={{ borderBottom: '1px solid #e2e8f0' }}>
+                    {(selectedEntity.fields || []).map((f, fIdx) => (
+                      <tr key={f.fieldId || `${selectedEntity.entityId || selectedEntity.name}-${f.name || fIdx}`} style={{ borderBottom: '1px solid #e2e8f0' }}>
                         <td style={{ padding: '8px', fontWeight: 600 }}>{f.name}</td>
                         <td style={{ padding: '8px', color: '#475569' }}>{f.label}</td>
                         <td style={{ padding: '8px', fontFamily: 'monospace', color: '#0284c7' }}>

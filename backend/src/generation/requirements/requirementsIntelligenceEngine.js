@@ -293,7 +293,7 @@ export class RequirementsIntelligenceEngine {
             sourceTransaction: tcode,
             evidenceClassification: EVIDENCE_CLASSIFICATIONS.INFERRED,
             confidence: CONFIDENCE_LEVELS.MEDIUM,
-            assumptions: ['Standard SAP CAP OData V4 error messaging convention applies.'],
+            assumptions: ['Standard SAP OData V4 / RAP error messaging convention applies.'],
             relatedCapabilities: capabilities,
             relatedEvidenceReferences: evidenceRefs,
             acceptanceCriteria: [
@@ -307,6 +307,7 @@ export class RequirementsIntelligenceEngine {
 
       // E. Authorization Requirements
       const authObjs = parsedAbap?.authObjects || [];
+      const domainLabel = domain && domain !== 'Unclassified' ? domain : `${tcode} business`;
       requirements.push(
         createRequirementRecord(
           {
@@ -314,8 +315,8 @@ export class RequirementsIntelligenceEngine {
             requirementId: `REQ-${tcode}-AUTH-01`,
             title: `Role-Based Access & Authorization Control (${tcode})`,
             description: authObjs.length > 0
-              ? `Enforce CAP @requires role policies aligned with ABAP authorization objects: ${authObjs.join(', ')}.`
-              : `Enforce CAP @requires role policies for ${domain} access in ${tcode}.`,
+              ? `Enforce SAP RAP DCL and PFCG role policies aligned with ABAP authorization objects: ${authObjs.join(', ')}.`
+              : `Enforce SAP RAP DCL and PFCG role policies for ${domainLabel} access in ${tcode}.`,
             requirementType: REQUIREMENT_TYPES.SECURITY,
             category: REQUIREMENT_CATEGORIES.AUTHORIZATION,
             priority: REQUIREMENT_PRIORITIES.MUST_HAVE,
@@ -331,7 +332,7 @@ export class RequirementsIntelligenceEngine {
             relatedEvidenceReferences: evidenceRefs,
             acceptanceCriteria: [
               'Unauthenticated requests are rejected with HTTP 401.',
-              'Unauthorized roles are rejected with HTTP 403 at CAP service boundary.'
+              'Unauthorized roles are rejected with HTTP 403 at OData V4 / RAP service boundary.'
             ]
           },
           userContext

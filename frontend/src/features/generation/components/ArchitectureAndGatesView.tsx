@@ -119,7 +119,7 @@ export const ArchitectureAndGatesView: React.FC<ArchitectureAndGatesViewProps> =
           onProjectUpdated={onProjectUpdated}
           onNavigateView={() => {
             setArchApproved(true);
-            setActiveCard(null);
+            setActiveCard('gates');
           }}
         />
       </div>
@@ -208,7 +208,15 @@ export const ArchitectureAndGatesView: React.FC<ArchitectureAndGatesViewProps> =
 
         <button
           type="button"
-          onClick={() => onNavigateView(/^[ZY]/i.test(String(project?.sourceTransactionCode || '').trim()) ? 'ui-generator' : 'abap-generator')}
+          disabled={!gatesApproved}
+          title={gatesApproved ? 'Proceed to Build Workspace' : 'Complete and approve the 13-Gate Readiness Check first'}
+          onClick={() => {
+            if (!gatesApproved) {
+              setActiveCard('gates');
+              return;
+            }
+            onNavigateView(/^[ZY]/i.test(String(project?.sourceTransactionCode || '').trim()) ? 'ui-generator' : 'abap-generator');
+          }}
           style={{
             display: 'inline-flex',
             alignItems: 'center',
@@ -218,11 +226,11 @@ export const ArchitectureAndGatesView: React.FC<ArchitectureAndGatesViewProps> =
             border: 'none',
             background: gatesApproved
               ? 'linear-gradient(180deg, #1A75FF 0%, #005CE6 100%)'
-              : '#0F172A',
-            color: '#FFFFFF',
+              : '#CBD5E1',
+            color: gatesApproved ? '#FFFFFF' : '#64748B',
             fontSize: '13px',
             fontWeight: 600,
-            cursor: 'pointer'
+            cursor: gatesApproved ? 'pointer' : 'not-allowed'
           }}
         >
           <span>Next: Build Workspace</span>

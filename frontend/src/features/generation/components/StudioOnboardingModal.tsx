@@ -72,6 +72,15 @@ export const StudioOnboardingModal: React.FC<StudioOnboardingModalProps> = ({
 }) => {
   const [dontShowAgain, setDontShowAgain] = React.useState<boolean>(true);
 
+  React.useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose(dontShowAgain);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, dontShowAgain, onClose]);
+
   if (!isOpen) return null;
 
   const targetView: StudioInternalView = currentView === 'projects' ? 'requirements' : currentView;
@@ -81,6 +90,9 @@ export const StudioOnboardingModal: React.FC<StudioOnboardingModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="studio-onboarding-title"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose(dontShowAgain);
+      }}
       style={{
         position: 'fixed',
         inset: 0,
@@ -97,11 +109,14 @@ export const StudioOnboardingModal: React.FC<StudioOnboardingModalProps> = ({
         style={{
           width: '100%',
           maxWidth: '760px',
+          maxHeight: '85vh',
+          display: 'flex',
+          flexDirection: 'column',
           backgroundColor: '#FFFFFF',
           borderRadius: '12px',
           border: '1px solid #E2E8F0',
           boxShadow: '0 24px 48px rgba(15, 23, 42, 0.18)',
-          overflow: 'hidden'
+          overflowY: 'auto'
         }}
       >
         <div

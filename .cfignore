@@ -32,6 +32,8 @@ backend/data/pg_data/
 backend/data/backups/
 backend/data/quarantine/
 backend/data/generation-projects/
+backend/data/runtime/
+backend/data/artifacts/
 data/db/
 data/artifacts/
 

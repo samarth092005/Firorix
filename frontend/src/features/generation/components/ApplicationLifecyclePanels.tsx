@@ -28,6 +28,24 @@ import {
 } from '../services/applicationService';
 import { authFetch } from '../services/generationProjectService';
 import { EvidenceThumbnail } from './EvidenceThumbnail';
+import {
+  Play,
+  ArrowRight,
+  Server,
+  LayoutTemplate,
+  CheckCircle2,
+  FileCode2,
+  ChevronDown,
+  ChevronUp,
+  RotateCw,
+  Database,
+  Square,
+  ExternalLink,
+  Terminal,
+  Loader2,
+  ShieldCheck,
+  PackageCheck
+} from 'lucide-react';
 
 // ------------------------------------------------------------------ shared UI bits
 
@@ -889,6 +907,7 @@ export const ApplicationBuildPanel: React.FC<{ projectId: string; onBuilt?: () =
   const [ui, setUi] = useState<UiState | null>(null);
   const [result, setResult] = useState<BuildResult | null>(null);
   const [buildPhase, setBuildPhase] = useState<'spec' | 'design' | 'build' | null>(null);
+  const [showUiFiles, setShowUiFiles] = useState<boolean>(false);
   const { busy, error, run } = useAsync();
   const load = useCallback(() => run('load', async () => setUi(await applicationClient.getUiState(projectId))), [projectId, run]);
   useEffect(() => { void load(); }, [load]);
@@ -908,7 +927,17 @@ export const ApplicationBuildPanel: React.FC<{ projectId: string; onBuilt?: () =
           );
         }
         if (specState.current?.status === 'DRAFT') {
-          await applicationClient.submitSpecification(projectId);
+          try {
+            await applicationClient.submitSpecification(projectId);
+          } catch (submitErr: any) {
+            const blockingList = submitErr?.details?.blocking || submitErr?.data?.details?.blocking || submitErr?.response?.details?.blocking;
+            if (Array.isArray(blockingList) && blockingList.length > 0) {
+              throw new Error(
+                `${submitErr.message || 'Specification has blocking issues:'} (${blockingList.map((b: any) => b.message || b.path || String(b)).join('; ')})`
+              );
+            }
+            throw submitErr;
+          }
           specState = await applicationClient.getSpecification(projectId);
         }
         if (specState.current?.status === 'IN_REVIEW') {
@@ -941,55 +970,174 @@ export const ApplicationBuildPanel: React.FC<{ projectId: string; onBuilt?: () =
           <p style={{ margin: '4px 0 0', fontSize: 13, color: '#64748B' }}>Compiles your confirmed requirements &amp; CDS model into a runnable CAP backend + SAPUI5 Fiori application.</p>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-          <button type="button" style={btn(true)} disabled={Boolean(busy)} data-testid="build-application"
-            onClick={() => void run('build', generateWithAutoSpecAndDesign)}>
-            {busy === 'build' ? phaseLabel : ui?.generated ? 'Regenerate Application' : 'Build & Prepare Preview'}
+          <button
+            type="button"
+            style={{ ...btn(true), display: 'inline-flex', alignItems: 'center', gap: 7 }}
+            disabled={Boolean(busy)}
+            data-testid="build-application"
+            onClick={() => void run('build', generateWithAutoSpecAndDesign)}
+          >
+            {busy === 'build' ? <Loader2 size={14} className="animate-spin" /> : <Play size={14} />}
+            <span>{busy === 'build' ? phaseLabel : ui?.generated ? 'Regenerate Application' : 'Build & Prepare Preview'}</span>
           </button>
           {ui?.generated && onOpenPreview && (
-            <button type="button" style={btn()} onClick={onOpenPreview} data-testid="build-open-preview">
-              Next: Live Preview →
+            <button
+              type="button"
+              style={{ ...btn(), display: 'inline-flex', alignItems: 'center', gap: 6 }}
+              onClick={onOpenPreview}
+              data-testid="build-open-preview"
+            >
+              <span>Next: Live Preview</span>
+              <ArrowRight size={14} />
             </button>
           )}
         </div>
       </div>
       <ErrorNote error={error} />
       {busy === 'build' && (
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', padding: '12px 16px', borderRadius: 10, background: '#F8FAFC', border: '1px solid #E2E8F0', fontSize: 12.5 }}>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', padding: '12px 16px', borderRadius: 10, background: '#EFF6FF', border: '1px solid #BFDBFE', fontSize: 12.5 }}>
           <Pill tone={buildPhase === 'spec' ? 'INFO' : 'GOOD'}>1. Blueprint</Pill>
           <Pill tone={buildPhase === 'design' ? 'INFO' : buildPhase === 'build' ? 'GOOD' : 'NEUTRAL'}>2. UI Design</Pill>
           <Pill tone={buildPhase === 'build' ? 'INFO' : 'NEUTRAL'}>3. CAP + SAPUI5 + Dependencies</Pill>
         </div>
       )}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 16 }}>
-        <div className="studio-zoom-card" style={{ ...card, marginBottom: 0 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-            <strong style={{ fontSize: 14.5, color: '#0F172A' }}>CAP Backend &amp; OData V4 Service</strong>
-            <Pill tone={ui?.generated ? 'GOOD' : 'NEUTRAL'}>{ui?.generated ? 'READY' : 'PENDING'}</Pill>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 16 }}>
+        <div className="studio-zoom-card" style={{ ...card, marginBottom: 0, padding: '22px', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 16, minHeight: 250 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+            <div style={{ width: 40, height: 40, borderRadius: 10, backgroundColor: '#EFF6FF', color: '#0066FF', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <Server size={20} />
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+              {ui?.sourceChangedSinceRelease && <Pill tone="WARN">Source changed since release</Pill>}
+              <Pill tone={ui?.generated ? 'GOOD' : 'NEUTRAL'}>{ui?.generated ? 'READY' : 'PENDING'}</Pill>
+            </div>
           </div>
-          <p style={sub}>Node.js CAP service, SQLite/HANA persistence, business validations, and role authorizations.</p>
-          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-            {ui?.latestRelease && <Pill tone="NEUTRAL">{`${ui.latestRelease.generationId} · spec v${ui.latestRelease.specification?.version}`}</Pill>}
-            {ui?.sourceChangedSinceRelease && <Pill tone="WARN">Source changed since release</Pill>}
+
+          <div>
+            <h4 style={{ margin: '0 0 6px', fontSize: 16, fontWeight: 700, color: '#0F172A' }}>
+              1. CAP Backend &amp; OData V4 Service
+            </h4>
+            <p style={{ margin: '0 0 10px', fontSize: 13, color: '#64748B', lineHeight: 1.5 }}>
+              Node.js CAP service, SQLite/HANA persistence, business validations, and role authorizations.
+            </p>
+            <ul style={{ margin: 0, paddingLeft: 16, fontSize: 12.5, color: '#475569', lineHeight: 1.65 }}>
+              <li>CDS Domain Model &amp; SQLite/HANA Persistence</li>
+              <li>OData V4 Service Definitions &amp; Event Handlers</li>
+              <li>Clean Core Validations &amp; Role Authorizations</li>
+            </ul>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', paddingTop: 10, borderTop: '1px solid #F1F5F9' }}>
+            {ui?.latestRelease ? (
+              <span style={{ fontSize: 12, fontFamily: 'monospace', color: '#475569', fontWeight: 600 }}>
+                {ui.latestRelease.generationId} · spec v{ui.latestRelease.specification?.version}
+              </span>
+            ) : (
+              <span style={{ fontSize: 12, color: '#94A3B8' }}>Awaiting build generation</span>
+            )}
+            {ui?.generated && (
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12, fontWeight: 600, color: '#16A34A' }}>
+                <CheckCircle2 size={14} /> Compiled
+              </span>
+            )}
           </div>
         </div>
-        <div className="studio-zoom-card" style={{ ...card, marginBottom: 0 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-            <strong style={{ fontSize: 14.5, color: '#0F172A' }}>SAPUI5 Fiori Application</strong>
-            {ui?.generated ? <Pill tone={statusTone(ui.validation?.status)}>{`UI ${ui.validation?.status}`}</Pill> : <Pill tone="NEUTRAL">PENDING</Pill>}
+
+        <div className="studio-zoom-card" style={{ ...card, marginBottom: 0, padding: '22px', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 16, minHeight: 250 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+            <div style={{ width: 40, height: 40, borderRadius: 10, backgroundColor: '#EFF6FF', color: '#0066FF', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <LayoutTemplate size={20} />
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+              {ui?.config?.framework && <Pill tone="INFO">{`${ui.config.framework.name} ${ui.config.framework.version}`}</Pill>}
+              {ui?.generated ? <Pill tone={statusTone(ui.validation?.status)}>{`UI ${ui.validation?.status}`}</Pill> : <Pill tone="NEUTRAL">PENDING</Pill>}
+            </div>
           </div>
-          <p style={sub}>Freestyle SAPUI5 views, controllers, OData V4 manifest bindings, and i18n resource bundle.</p>
-          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: ui?.generated ? 10 : 0 }}>
-            {ui?.config?.framework && <Pill tone="INFO">{`${ui.config.framework.name} ${ui.config.framework.version}`}</Pill>}
-            {ui?.generated && <Pill tone="NEUTRAL">{`${ui.files.length} files`}</Pill>}
+
+          <div>
+            <h4 style={{ margin: '0 0 6px', fontSize: 16, fontWeight: 700, color: '#0F172A' }}>
+              2. SAPUI5 Fiori Application
+            </h4>
+            <p style={{ margin: '0 0 10px', fontSize: 13, color: '#64748B', lineHeight: 1.5 }}>
+              Freestyle SAPUI5 views, controllers, OData V4 manifest bindings, and i18n resource bundle.
+            </p>
+            <ul style={{ margin: 0, paddingLeft: 16, fontSize: 12.5, color: '#475569', lineHeight: 1.65 }}>
+              <li><code>webapp/manifest.json</code> &amp; OData V4 Bindings</li>
+              <li>XML Views, Controllers &amp; i18n Resource Bundle</li>
+              <li>Local Mockserver &amp; Horizon Theme Support</li>
+            </ul>
           </div>
-          {ui?.generated && (
-            <details>
-              <summary style={{ cursor: 'pointer', fontSize: 12.5, fontWeight: 600, color: '#334155' }}>Inspect {ui.files.length} generated SAPUI5 files</summary>
-              <ul style={{ fontSize: 12, columns: 2, paddingLeft: 18, marginTop: 8 }}>{ui.files.map((f) => <li key={f.filePath}><code>{f.filePath.replace(/^app\/[^/]+\//, '')}</code>{f.manualEditStatus === 'MODIFIED' ? ' (customer modified)' : ''}</li>)}</ul>
-            </details>
-          )}
+
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, paddingTop: 10, borderTop: '1px solid #F1F5F9' }}>
+            <span style={{ fontSize: 12, color: '#475569', fontWeight: 600 }}>
+              {ui?.generated ? `${ui.files.length} generated files` : 'Not generated yet'}
+            </span>
+            {ui?.generated && (
+              <button
+                type="button"
+                onClick={() => setShowUiFiles((v) => !v)}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 5,
+                  padding: '5px 10px',
+                  borderRadius: 6,
+                  border: '1px solid #CBD5E1',
+                  backgroundColor: showUiFiles ? '#EFF6FF' : '#FFFFFF',
+                  color: '#0066FF',
+                  fontSize: 12,
+                  fontWeight: 600,
+                  cursor: 'pointer'
+                }}
+              >
+                <FileCode2 size={13} />
+                <span>{showUiFiles ? 'Hide Files' : `Inspect ${ui.files.length} Files`}</span>
+                {showUiFiles ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+              </button>
+            )}
+          </div>
         </div>
       </div>
+
+      {ui?.generated && showUiFiles && (
+        <div style={{ ...card, marginBottom: 0, padding: '16px 20px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
+            <strong style={{ fontSize: 13.5, color: '#0F172A' }}>Generated SAPUI5 Artifacts ({ui.files.length} files)</strong>
+            <button
+              type="button"
+              onClick={() => setShowUiFiles(false)}
+              style={{ border: 'none', background: 'transparent', color: '#64748B', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}
+            >
+              Close
+            </button>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: 8, maxHeight: 240, overflowY: 'auto' }}>
+            {ui.files.map((f) => (
+              <div
+                key={f.filePath}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 7,
+                  padding: '7px 10px',
+                  borderRadius: 6,
+                  backgroundColor: '#F8FAFC',
+                  border: '1px solid #E2E8F0',
+                  fontSize: 12,
+                  color: '#1E293B'
+                }}
+              >
+                <FileCode2 size={13} color="#0066FF" style={{ flexShrink: 0 }} />
+                <code style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {f.filePath.replace(/^app\/[^/]+\//, '')}
+                </code>
+                {f.manualEditStatus === 'MODIFIED' && <Pill tone="INFO">Modified</Pill>}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {result && (
         <div style={{ ...card, marginBottom: 0 }}>
           <strong style={{ fontSize: 13.5, color: '#0F172A', display: 'block', marginBottom: 8 }}>Build Pipeline Steps</strong>
@@ -1019,6 +1167,7 @@ const PHASE_LABEL: Record<string, string> = {
 export const ApplicationRuntimePanel: React.FC<{ projectId: string; pollMs?: number }> = ({ projectId, pollMs = 1500 }) => {
   const [runtime, setRuntime] = useState<RuntimeView | null>(null);
   const [showLog, setShowLog] = useState(false);
+  const [confirmReset, setConfirmReset] = useState(false);
   const [frameKey, setFrameKey] = useState(0);
   const { busy, error, run } = useAsync();
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -1058,63 +1207,181 @@ export const ApplicationRuntimePanel: React.FC<{ projectId: string; pollMs?: num
     return () => { alive = false; if (timer.current) clearTimeout(timer.current); };
   }, [refresh, pollMs, start]);
   const restart = () => run('restart', async () => { const r = await applicationClient.restartRuntime(projectId); setRuntime(r.runtime); setFrameKey((k) => k + 1); });
-  const reset = () => run('reset', async () => { if (!window.confirm('Delete all demo data of this preview and re-seed it?')) return; const r = await applicationClient.resetRuntimeData(projectId); setRuntime(r.runtime); setFrameKey((k) => k + 1); });
+  const reset = () => run('reset', async () => { setConfirmReset(false); const r = await applicationClient.resetRuntimeData(projectId); setRuntime(r.runtime); setFrameKey((k) => k + 1); });
   const stop = () => run('stop', async () => { const r = await applicationClient.stopRuntime(projectId); setRuntime(r.runtime); });
+
+  useEffect(() => {
+    if (runtime?.status === 'FAILED' || runtime?.status === 'CRASHED') {
+      setShowLog(true);
+    }
+  }, [runtime?.status]);
 
   const active = runtime && RUNTIME_ACTIVE.includes(runtime.status);
   const running = runtime?.status === 'RUNNING';
   return (
     <section style={{ display: 'flex', flexDirection: 'column', gap: 14 }} aria-labelledby="runtime-title" data-testid="application-runtime-panel">
-      <div className="preview-banner-card" style={{ padding: '16px 20px', backgroundColor: '#FFFFFF', border: '1px solid #E2E8F0', borderRadius: 12, boxShadow: '0 1px 3px rgba(15, 23, 42, 0.04)' }}>
-        <div className="preview-banner-info">
-          <div className="preview-banner-content">
-            <div className="preview-banner-title-row" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-              <h3 id="runtime-title" className="preview-banner-title" style={{ margin: 0, fontSize: 17, fontWeight: 700, color: '#0F172A' }}>Live Application Preview</h3>
-              {runtime && <Pill tone={statusTone(runtime.status)} testId="runtime-status">{PHASE_LABEL[runtime.status] || runtime.status}</Pill>}
-              {runtime?.mode && <Pill tone={runtime.mode === 'mock' ? 'WARN' : 'INFO'} testId="runtime-mode">{runtime.mode === 'mock' ? 'MOCK / DEMO DATA — not SAP' : 'CONNECTED MODE'}</Pill>}
-              {runtime?.runningStatus && <Pill tone={['CONNECTED', 'VERIFIED'].includes(runtime.runningStatus.connection.state) ? 'GOOD' : ['CONNECTION_FAILED', 'AUTHORIZATION_BLOCKED', 'PARTIALLY_AVAILABLE'].includes(runtime.runningStatus.connection.state) ? 'BAD' : 'NEUTRAL'} testId="runtime-connection">SAP: {runtime.runningStatus.connection.state}</Pill>}
-              {runtime?.parity && <Pill tone={statusTone(runtime.parity.status)} testId="runtime-parity">Source fingerprint {runtime.parity.status}</Pill>}
-            </div>
-            <p className="preview-banner-desc" style={{ margin: '4px 0 0', fontSize: 12.5, color: '#64748B' }}>
-              Runs your generated CAP backend and SAPUI5 Fiori application with seeded demo data (or connected SAP mode).
-              {runtime ? <> · Generation <code>{runtime.generationId}</code> · spec v{runtime.specification?.version}</> : null}
-              {runtime?.runningStatus?.database ? <> · DB {runtime.runningStatus.database.kind}</> : null}
-            </p>
+      <div
+        style={{
+          padding: '16px 20px',
+          backgroundColor: '#FFFFFF',
+          border: '1px solid #E2E8F0',
+          borderRadius: 12,
+          boxShadow: '0 1px 3px rgba(15, 23, 42, 0.04)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: 14
+        }}
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <h3 id="runtime-title" style={{ margin: 0, fontSize: 17, fontWeight: 700, color: '#0F172A' }}>
+              Live Application Preview
+            </h3>
+            {runtime && <Pill tone={statusTone(runtime.status)} testId="runtime-status">{PHASE_LABEL[runtime.status] || runtime.status}</Pill>}
+            {runtime?.mode && <Pill tone="WARN" testId="runtime-mode">LOCAL MOCK / DEMO DATA</Pill>}
+            {runtime?.parity && <Pill tone={statusTone(runtime.parity.status)} testId="runtime-parity">Fingerprint {runtime.parity.status}</Pill>}
           </div>
+          <p style={{ margin: 0, fontSize: 12.5, color: '#64748B' }}>
+            Runs your generated CAP + SAPUI5 Fiori application locally with seeded demo data.
+            {runtime ? <> · <code>{runtime.generationId}</code> · spec v{runtime.specification?.version}</> : null}
+            {runtime?.runningStatus?.database ? <> · DB {runtime.runningStatus.database.kind}</> : null}
+          </p>
         </div>
-        <div className="preview-banner-actions" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginTop: 12 }}>
-          {!active && !running && <button type="button" style={btn(true)} disabled={Boolean(busy)} data-testid="runtime-start" onClick={() => void start('mock')}>Start (mock / demo data)</button>}
-          {!active && !running && <button type="button" style={btn()} disabled={Boolean(busy)} onClick={() => void start('connected')}>Start (connected mode)</button>}
-          {running && <button type="button" style={btn()} disabled={Boolean(busy)} onClick={() => void restart()}>Restart backend</button>}
-          {running && <button type="button" style={btn()} disabled={Boolean(busy)} onClick={() => void reset()}>Reset demo data</button>}
-          {(running || active) && <button type="button" style={btn(false, true)} disabled={Boolean(busy)} onClick={() => void stop()}>Stop</button>}
-          {running && <a href={runtimeContentUrl(projectId, runtime!.appPath)} target="_blank" rel="noreferrer" style={{ ...btn(), textDecoration: 'none', display: 'inline-flex', alignItems: 'center' }}>Open in new tab ↗</a>}
-          {runtime && <button type="button" style={btn()} onClick={() => setShowLog((v) => !v)}>{showLog ? 'Hide log' : 'Show log'}</button>}
+
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+          {!active && !running && (
+            <button type="button" style={{ ...btn(true), display: 'inline-flex', alignItems: 'center', gap: 6 }} disabled={Boolean(busy)} data-testid="runtime-start" onClick={() => void start('mock')}>
+              <Play size={14} />
+              <span>Start Local Preview</span>
+            </button>
+          )}
+          {running && (
+            <button type="button" style={{ ...btn(), padding: '7px 12px', display: 'inline-flex', alignItems: 'center', gap: 5 }} disabled={Boolean(busy)} onClick={() => void restart()}>
+              <RotateCw size={13} />
+              <span>Restart</span>
+            </button>
+          )}
+          {running && !confirmReset && (
+            <button type="button" style={{ ...btn(), padding: '7px 12px', display: 'inline-flex', alignItems: 'center', gap: 5 }} disabled={Boolean(busy)} onClick={() => setConfirmReset(true)}>
+              <Database size={13} />
+              <span>Reset Data</span>
+            </button>
+          )}
+          {running && confirmReset && (
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '3px 8px', borderRadius: 8, backgroundColor: '#FEF2F2', border: '1px solid #FECACA' }}>
+              <span style={{ fontSize: 12, fontWeight: 600, color: '#991B1B' }}>Re-seed demo data?</span>
+              <button type="button" style={{ ...btn(false, true), padding: '4px 10px', fontSize: 12 }} disabled={Boolean(busy)} onClick={() => void reset()}>Confirm</button>
+              <button type="button" style={{ ...btn(), padding: '4px 10px', fontSize: 12 }} onClick={() => setConfirmReset(false)}>Cancel</button>
+            </div>
+          )}
+          {(running || active) && (
+            <button type="button" style={{ ...btn(false, true), padding: '7px 12px', display: 'inline-flex', alignItems: 'center', gap: 5 }} disabled={Boolean(busy)} onClick={() => void stop()}>
+              <Square size={13} />
+              <span>Stop</span>
+            </button>
+          )}
+          {running && (
+            <a
+              href={runtimeContentUrl(projectId, runtime!.appPath)}
+              target="_blank"
+              rel="noreferrer"
+              style={{ ...btn(), padding: '7px 12px', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 5 }}
+            >
+              <span>Open Tab</span>
+              <ExternalLink size={13} />
+            </a>
+          )}
+          {runtime && (
+            <button
+              type="button"
+              style={{
+                ...btn(),
+                padding: '7px 12px',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 5,
+                backgroundColor: showLog ? '#EFF6FF' : '#FFFFFF',
+                borderColor: showLog ? '#93C5FD' : '#CBD5E1',
+                color: showLog ? '#0066FF' : '#334155'
+              }}
+              onClick={() => setShowLog((v) => !v)}
+            >
+              <Terminal size={13} />
+              <span>{showLog ? 'Hide Log' : 'Logs'}</span>
+            </button>
+          )}
         </div>
       </div>
+
       <ErrorNote error={error} />
+
       {runtime?.error && (
         <div role="alert" style={{ padding: 12, borderRadius: 10, background: '#FEF2F2', color: '#991B1B', fontSize: 12.5, border: '1px solid #FECACA' }} data-testid="runtime-error">
           <strong>{runtime.error.code}</strong> during {runtime.error.phase}: {runtime.error.message}
           {runtime.error.details?.log ? <pre style={{ whiteSpace: 'pre-wrap', fontSize: 11, maxHeight: 160, overflow: 'auto' }}>{runtime.error.details.log}</pre> : null}
         </div>
       )}
+
       {active && (
-        <div style={{ ...card, marginBottom: 0, textAlign: 'center', padding: '36px 24px' }} data-testid="runtime-progress">
-          <div style={{ fontSize: 14, fontWeight: 600, color: '#0F172A', marginBottom: 6 }}>{PHASE_LABEL[runtime!.status]}…</div>
-          <p style={{ ...sub, marginBottom: 0 }}>The first start of a new dependency set or UI5 version can take a couple of minutes.</p>
+        <div style={{ ...card, marginBottom: 0, textAlign: 'center', padding: '44px 24px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 14 }} data-testid="runtime-progress">
+          <div style={{ width: 52, height: 52, borderRadius: '50%', backgroundColor: '#EFF6FF', color: '#0066FF', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            <Loader2 size={24} className="animate-spin" />
+          </div>
+          <div>
+            <div style={{ fontSize: 15, fontWeight: 700, color: '#0F172A', marginBottom: 4 }}>{PHASE_LABEL[runtime!.status]}…</div>
+            <p style={{ ...sub, marginBottom: 0 }}>The first start of a new dependency set or UI5 version can take a couple of minutes.</p>
+          </div>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
+            <Pill tone={runtime!.status === 'PREPARING' ? 'INFO' : 'GOOD'}>1. Preparing</Pill>
+            <Pill tone={runtime!.status === 'INSTALLING_DEPENDENCIES' ? 'INFO' : ['BUILDING_UI', 'STARTING'].includes(runtime!.status) ? 'GOOD' : 'NEUTRAL'}>2. Dependencies</Pill>
+            <Pill tone={runtime!.status === 'BUILDING_UI' ? 'INFO' : runtime!.status === 'STARTING' ? 'GOOD' : 'NEUTRAL'}>3. Building UI5</Pill>
+            <Pill tone={runtime!.status === 'STARTING' ? 'INFO' : 'NEUTRAL'}>4. Starting CAP</Pill>
+          </div>
         </div>
       )}
+
       {running && (
-        <iframe
-          key={frameKey}
-          title="Generated SAPUI5 application"
-          data-testid="runtime-frame"
-          src={runtimeContentUrl(projectId, runtime!.appPath)}
-          style={{ width: '100%', height: 740, border: '1px solid #CBD5E1', borderRadius: 12, background: '#F5F6F7', boxShadow: '0 4px 14px rgba(15, 23, 42, 0.06)' }}
-        />
+        <div style={{ border: '1px solid #CBD5E1', borderRadius: 12, overflow: 'hidden', background: '#FFFFFF', boxShadow: '0 4px 16px rgba(15, 23, 42, 0.06)' }}>
+          <iframe
+            key={frameKey}
+            title="Generated SAPUI5 application"
+            data-testid="runtime-frame"
+            src={runtimeContentUrl(projectId, runtime!.appPath)}
+            style={{ width: '100%', height: 740, border: 'none', display: 'block', background: '#F5F6F7' }}
+          />
+        </div>
       )}
-      {showLog && runtime && <pre style={{ fontSize: 11, background: '#0F172A', color: '#E2E8F0', padding: 12, borderRadius: 10, maxHeight: 260, overflow: 'auto', margin: 0 }}>{runtime.logTail.join('\n')}</pre>}
+
+      {!active && !running && !runtime?.error && (
+        <div style={{ ...card, marginBottom: 0, textAlign: 'center', padding: '44px 24px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 14 }}>
+          <div style={{ width: 56, height: 56, borderRadius: '50%', backgroundColor: '#EFF6FF', color: '#0066FF', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            <Play size={26} />
+          </div>
+          <div>
+            <h4 style={{ margin: '0 0 6px', fontSize: 16, fontWeight: 700, color: '#0F172A' }}>Interactive CAP + SAPUI5 Preview</h4>
+            <p style={{ margin: 0, fontSize: 13, color: '#64748B', maxWidth: 460 }}>
+              Launch the isolated local CAP runtime with seeded demo records to test your generated SAPUI5 views and OData V4 actions.
+            </p>
+          </div>
+          <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap', justifyContent: 'center', padding: '10px 18px', backgroundColor: '#F8FAFC', borderRadius: 8, border: '1px solid #E2E8F0', fontSize: 12, color: '#475569' }}>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}><ShieldCheck size={14} color="#10B981" /> SAP Horizon Theme</span>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}><CheckCircle2 size={14} color="#10B981" /> OData V4 Service</span>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}><Database size={14} color="#10B981" /> Seeded Demo Data</span>
+          </div>
+        </div>
+      )}
+
+      {showLog && runtime && (
+        <div style={{ border: '1px solid #1E293B', borderRadius: 10, overflow: 'hidden', background: '#0F172A' }}>
+          <div style={{ padding: '8px 14px', background: '#1E293B', color: '#CBD5E1', fontSize: 12, fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><Terminal size={13} /> Runtime Console Output</span>
+            <button type="button" onClick={() => setShowLog(false)} style={{ border: 'none', background: 'transparent', color: '#94A3B8', fontSize: 11.5, cursor: 'pointer' }}>Close</button>
+          </div>
+          <pre style={{ fontSize: 11, background: '#0F172A', color: '#E2E8F0', padding: 14, maxHeight: 260, overflow: 'auto', margin: 0 }}>{runtime.logTail.join('\n')}</pre>
+        </div>
+      )}
     </section>
   );
 };
@@ -1123,35 +1390,55 @@ export const ApplicationRuntimePanel: React.FC<{ projectId: string; pollMs?: num
 
 export const ApplicationExportPanel: React.FC<{ projectId: string; onOpenDeployment?: () => void }> = ({ projectId, onOpenDeployment }) => {
   const [releases, setReleases] = useState<ReleaseSummary[]>([]);
+  const [uiFiles, setUiFiles] = useState<Array<{ filePath: string; artifactType: string; sizeBytes: number }>>([]);
   const [exp, setExp] = useState<{ filename: string; sizeBytes: number; zipSha256: string; downloadUrl: string; manifest: Record<string, unknown> } | null>(null);
   const { busy, error, run } = useAsync();
-  const load = useCallback(() => run('load', async () => setReleases((await applicationClient.listReleases(projectId)).releases)), [projectId, run]);
+  const load = useCallback(() => run('load', async () => {
+    const [relRes, uiRes] = await Promise.all([
+      applicationClient.listReleases(projectId),
+      applicationClient.getUiState(projectId).catch(() => null)
+    ]);
+    setReleases(relRes.releases);
+    if (uiRes?.files) setUiFiles(uiRes.files);
+  }), [projectId, run]);
   useEffect(() => { void load(); }, [load]);
   const latest = releases[releases.length - 1];
-  const download = async () => {
-    if (!exp) return;
+  const download = async (targetExp = exp) => {
+    if (!targetExp) return;
     const { authFetch } = await import('../services/generationProjectService');
-    const res = await authFetch(exp.downloadUrl);
+    const res = await authFetch(targetExp.downloadUrl);
     const blob = await res.blob();
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = exp.filename;
+    a.download = targetExp.filename;
     a.click();
     URL.revokeObjectURL(a.href);
   };
   return (
     <section className="studio-zoom-grid" style={{ display: 'flex', flexDirection: 'column', gap: 16 }} aria-labelledby="export-title" data-testid="application-export-panel">
-      <div style={{ padding: '18px 22px', backgroundColor: '#FFFFFF', border: '1px solid #E2E8F0', borderRadius: 12, display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, boxShadow: '0 1px 3px rgba(15, 23, 42, 0.04)' }}>
+      {/* Header Action Card */}
+      <div style={{ padding: '20px 24px', backgroundColor: '#FFFFFF', border: '1px solid #E2E8F0', borderRadius: 12, display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 14, boxShadow: '0 1px 3px rgba(15, 23, 42, 0.04)' }}>
         <div>
-          <h3 id="export-title" style={{ margin: 0, fontSize: 17, fontWeight: 700, color: '#0F172A' }}>Download the application</h3>
-          <p style={{ margin: '4px 0 0', fontSize: 13, color: '#64748B' }}>Runnable CAP + SAPUI5 project bundle (sources, lockfile, seed data, tests, and Cloud Foundry / XSUAA templates).</p>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <h3 id="export-title" style={{ margin: 0, fontSize: 18, fontWeight: 700, color: '#0F172A' }}>Download the application</h3>
+            <Pill tone={latest ? 'GOOD' : 'NEUTRAL'}>{latest ? 'READY TO EXPORT' : 'BUILD REQUIRED'}</Pill>
+          </div>
+          <p style={{ margin: '5px 0 0', fontSize: 13, color: '#64748B' }}>
+            Clean-room CAP + SAPUI5 runnable ZIP bundle (CDS models, OData V4 service, UI5 views, lockfile, seed data, and SBOM).
+          </p>
         </div>
         <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-          <button type="button" style={btn(true)} disabled={Boolean(busy) || !latest} data-testid="export-zip"
-            onClick={() => void run('export', async () => { setExp(await applicationClient.exportApplication(projectId)); await load(); })}>
-            {busy === 'export' ? 'Packaging ZIP…' : 'Create Export ZIP'}
+          <button type="button" style={{ ...btn(true), display: 'inline-flex', alignItems: 'center', gap: 6 }} disabled={Boolean(busy) || !latest} data-testid="export-zip"
+            onClick={() => void run('export', async () => {
+              const res = await applicationClient.exportApplication(projectId);
+              setExp(res);
+              await load();
+              await download(res);
+            })}>
+            <PackageCheck size={15} />
+            <span>{busy === 'export' ? 'Packaging ZIP…' : 'Create & Download ZIP'}</span>
           </button>
-          <button type="button" style={btn()} disabled={Boolean(busy)} data-testid="download-functional-spec"
+          <button type="button" style={{ ...btn(), display: 'inline-flex', alignItems: 'center', gap: 6 }} disabled={Boolean(busy)} data-testid="download-functional-spec"
             onClick={() => void run('fs', async () => {
               const fsDoc = await applicationClient.getFunctionalSpec(projectId);
               const blob = new Blob([fsDoc.markdown], { type: 'text/markdown;charset=utf-8' });
@@ -1161,57 +1448,100 @@ export const ApplicationExportPanel: React.FC<{ projectId: string; onOpenDeploym
               a.click();
               URL.revokeObjectURL(a.href);
             })}>
-            {busy === 'fs' ? 'Preparing FS…' : 'Download Functional Spec (FS)'}
+            <FileCode2 size={15} />
+            <span>{busy === 'fs' ? 'Preparing FS…' : 'Download Functional Spec (FS)'}</span>
           </button>
-          {exp && <button type="button" style={btn()} onClick={() => void download()}>Download {exp.filename}</button>}
+          {exp && (
+            <button type="button" style={btn()} onClick={() => void download(exp)}>
+              Re-download {exp.filename}
+            </button>
+          )}
           {onOpenDeployment && (
-            <button type="button" style={btn()} onClick={onOpenDeployment} data-testid="export-open-deployment">
-              Next: Connect &amp; Deploy →
+            <button type="button" style={{ ...btn(), display: 'inline-flex', alignItems: 'center', gap: 6 }} onClick={onOpenDeployment}>
+              <span>CF / SAP Connectivity Runbook</span>
+              <ArrowRight size={14} />
             </button>
           )}
         </div>
       </div>
+
       <ErrorNote error={error} />
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 16 }}>
+
+      {/* Package Summary + Generated Artifacts List */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 16 }}>
         <div className="studio-zoom-card" style={{ ...card, marginBottom: 0 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-            <strong style={{ fontSize: 14.5, color: '#0F172A' }}>Latest Release Package</strong>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+            <strong style={{ fontSize: 15, color: '#0F172A' }}>Release Package Summary</strong>
             <Pill tone={latest ? 'GOOD' : 'NEUTRAL'}>{latest ? latest.generationId : 'NO RELEASE'}</Pill>
           </div>
           <p style={sub}>Clean-room archive with no node_modules, local SQLite databases, logs, or credentials.</p>
-          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-            {latest && <Pill tone="INFO">{`Spec v${latest.specification?.version}`}</Pill>}
-            {latest && <Pill tone="NEUTRAL">{`${latest.fileCount} files`}</Pill>}
-            {exp && <Pill tone="NEUTRAL">{`${Math.round(exp.sizeBytes / 1024)} KB · sha256 ${exp.zipSha256.slice(0, 12)}`}</Pill>}
-            {exp && <Pill tone="GOOD" testId="export-generation">{`${String((exp.manifest as { generationId?: string }).generationId || '')}`}</Pill>}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 10 }}>
+            <div style={{ padding: '10px 12px', borderRadius: 8, background: '#F8FAFC', border: '1px solid #E2E8F0' }}>
+              <div style={{ fontSize: 11, color: '#64748B', fontWeight: 600 }}>SPECIFICATION</div>
+              <div style={{ fontSize: 14, fontWeight: 700, color: '#0F172A', marginTop: 2 }}>{latest ? `v${latest.specification?.version}` : '—'}</div>
+            </div>
+            <div style={{ padding: '10px 12px', borderRadius: 8, background: '#F8FAFC', border: '1px solid #E2E8F0' }}>
+              <div style={{ fontSize: 11, color: '#64748B', fontWeight: 600 }}>INCLUDED FILES</div>
+              <div style={{ fontSize: 14, fontWeight: 700, color: '#0F172A', marginTop: 2 }}>{latest ? `${latest.fileCount} files` : '—'}</div>
+            </div>
           </div>
-        </div>
-        <div className="studio-zoom-card" style={{ ...card, marginBottom: 0 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-            <strong style={{ fontSize: 14.5, color: '#0F172A' }}>Cloud Foundry &amp; SAP BTP Connect</strong>
-            <Pill tone="INFO">MTA / CF READY</Pill>
-          </div>
-          <p style={sub}>Includes `xs-security.json`, `manifest.yml`, and BTP destination/connectivity runbooks.</p>
-          {onOpenDeployment && (
-            <button type="button" style={btn()} onClick={onOpenDeployment}>Open CF Deployment Runbook →</button>
+          {exp && (
+            <div style={{ marginTop: 12, padding: '10px 12px', borderRadius: 8, background: '#F0FDF4', border: '1px solid #BBF7D0', fontSize: 12, color: '#166534' }} data-testid="export-generation">
+              <strong>Exported:</strong> {exp.filename} ({Math.round(exp.sizeBytes / 1024)} KB) · SHA-256 <code>{exp.zipSha256.slice(0, 12)}…</code>
+            </div>
           )}
         </div>
+
+        <div className="studio-zoom-card" style={{ ...card, marginBottom: 0 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+            <strong style={{ fontSize: 15, color: '#0F172A' }}>Generated UI5 Artifacts</strong>
+            <Pill tone="INFO">{uiFiles.length} UI5 files</Pill>
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 190, overflowY: 'auto' }}>
+            {uiFiles.map((f) => (
+              <div key={f.filePath} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '6px 10px', borderRadius: 6, background: '#F8FAFC', border: '1px solid #E2E8F0', fontSize: 12 }}>
+                <code style={{ color: '#1E293B', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.filePath.replace(/^app\/[^/]+\//, '')}</code>
+                <span style={{ color: '#64748B', fontSize: 11, flexShrink: 0, marginLeft: 8 }}>{Math.max(1, Math.round((f.sizeBytes || 0) / 1024))} KB</span>
+              </div>
+            ))}
+            {uiFiles.length === 0 && <span style={{ fontSize: 12.5, color: '#64748B' }}>No UI5 files listed yet.</span>}
+          </div>
+        </div>
       </div>
+
+      {/* Release History Table */}
       {releases.length > 0 && (
         <div style={{ ...card, marginBottom: 0 }}>
-          <strong style={{ fontSize: 14, color: '#0F172A', display: 'block', marginBottom: 10 }}>Generation Release History</strong>
-          <div style={{ overflowX: 'auto' }}>
+          <strong style={{ fontSize: 14.5, color: '#0F172A', display: 'block', marginBottom: 12 }}>Generation Release History</strong>
+          <div style={{ overflowX: 'auto', border: '1px solid #E2E8F0', borderRadius: 8 }}>
             <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-              <thead><tr><th style={th}>Generation</th><th style={th}>Spec</th><th style={th}>Files</th><th style={th}>Changes</th><th style={th}>Customer-modified</th><th style={th}>Created</th></tr></thead>
+              <thead style={{ background: '#F8FAFC' }}>
+                <tr>
+                  <th style={{ ...th, padding: '10px 12px' }}>Generation</th>
+                  <th style={{ ...th, padding: '10px 12px' }}>Spec</th>
+                  <th style={{ ...th, padding: '10px 12px' }}>Files</th>
+                  <th style={{ ...th, padding: '10px 12px' }}>Changes</th>
+                  <th style={{ ...th, padding: '10px 12px' }}>Created</th>
+                </tr>
+              </thead>
               <tbody>
                 {[...releases].reverse().map((r) => (
                   <tr key={r.generationId}>
-                    <td style={td}><code>{r.generationId}</code><div style={{ fontSize: 11, color: '#64748B' }}>{r.reason}</div></td>
-                    <td style={td}>v{r.specification?.version}</td>
-                    <td style={td}>{r.fileCount}</td>
-                    <td style={td}>+{r.changes.added.length} / ~{r.changes.modified.length} / −{r.changes.removed.length}{r.changes.modified.length ? <div style={{ fontSize: 11 }}>{r.changes.modified.slice(0, 4).join(', ')}{r.changes.modified.length > 4 ? '…' : ''}</div> : null}</td>
-                    <td style={td}>{r.customerModifiedFiles.length ? r.customerModifiedFiles.join(', ') : '—'}</td>
-                    <td style={td}>{new Date(r.createdAt).toLocaleString()}</td>
+                    <td style={{ ...td, padding: '10px 12px' }}>
+                      <code style={{ fontWeight: 600, color: '#0F172A' }}>{r.generationId}</code>
+                      <div style={{ fontSize: 11, color: '#64748B', marginTop: 2 }}>{r.reason}</div>
+                    </td>
+                    <td style={{ ...td, padding: '10px 12px' }}><Pill tone="INFO">v{r.specification?.version}</Pill></td>
+                    <td style={{ ...td, padding: '10px 12px', fontWeight: 600 }}>{r.fileCount}</td>
+                    <td style={{ ...td, padding: '10px 12px' }}>
+                      <span style={{ fontWeight: 600 }}>+{r.changes.added.length} / ~{r.changes.modified.length} / −{r.changes.removed.length}</span>
+                      {r.changes.modified.length > 0 && (
+                        <div style={{ fontSize: 11, color: '#64748B', marginTop: 2 }}>
+                          {r.changes.modified.slice(0, 3).join(', ')}{r.changes.modified.length > 3 ? '…' : ''}
+                        </div>
+                      )}
+                    </td>
+                    <td style={{ ...td, padding: '10px 12px', color: '#475569' }}>{new Date(r.createdAt).toLocaleString()}</td>
                   </tr>
                 ))}
               </tbody>
@@ -1232,11 +1562,16 @@ export const SpecificationDesignView: React.FC<{ projectId: string; onChanged?: 
 );
 
 /** True when the project follows the spec-driven pipeline (Sprints 6–14). */
-/** Custom (Z- / Y-) transactions use the evidence + specification + generated-application flow.
- *  Standard SAP transactions keep the original Studio flow unchanged. */
+/** Custom (Z- / Y-) transactions and standard T-codes verified as BUILD_NEW (no native Fiori app)
+ *  use the evidence + specification + generated-application flow.
+ *  Standard SAP transactions with standard apps keep the original Studio flow unchanged. */
 export function isCustomTransaction(project: unknown): boolean {
-  const p = project as { sourceTransactionCode?: string } | null;
-  return /^[ZY]/i.test(String(p?.sourceTransactionCode || '').trim());
+  const p = project as { sourceTransactionCode?: string; recommendation?: string; assessmentContext?: { recommendation?: string } } | null;
+  return (
+    /^[ZY]/i.test(String(p?.sourceTransactionCode || '').trim()) ||
+    p?.recommendation === 'BUILD_NEW' ||
+    p?.assessmentContext?.recommendation === 'BUILD_NEW'
+  );
 }
 
 export function isSpecDrivenProject(project: unknown): boolean {

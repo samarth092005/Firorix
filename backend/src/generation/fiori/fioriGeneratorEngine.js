@@ -47,6 +47,16 @@ export class FioriGeneratorEngine {
       ...(project.requirementsSpec?.uiPreferences || {}),
       ...(uiConfig || {})
     };
+    const tcodeUpper = String(project.sourceTcode || project.tcode || '').trim().toUpperCase();
+    if (!uiPrefs.floorplan) {
+      if (/^(ST22|ST03N|ST04|ST05|FBL[135]N|MB51|KOB1|KSB1)$/.test(tcodeUpper)) {
+        uiPrefs.floorplan = 'ANALYTICAL_LIST_PAGE';
+      } else if (/^(SM37|SM12|SM13|SM21|SLG1|SM50|SM66|SM04|AL08|QA32|MD04)$/.test(tcodeUpper)) {
+        uiPrefs.floorplan = 'WORKLIST';
+      } else {
+        uiPrefs.floorplan = architecture?.uiPattern || 'LIST_REPORT_OBJECT_PAGE';
+      }
+    }
     const effectiveFloorplan = String(uiPrefs.floorplan || '').toUpperCase();
     const isFreestylePattern =
       String(uiConfig.uiType || '').toUpperCase() === 'FREESTYLE' ||

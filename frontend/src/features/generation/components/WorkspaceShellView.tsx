@@ -209,7 +209,7 @@ export const WorkspaceShellView: React.FC<WorkspaceShellViewProps> = ({
   const buildFirst = (
     <div style={{ padding: '22px', backgroundColor: '#FFFFFF', border: '1px solid #E2E8F0', borderRadius: '12px' }} data-testid="build-first-notice">
       <h3 style={{ margin: '0 0 6px', fontSize: '16px', fontWeight: 700, color: '#0F172A' }}>Generate the application first</h3>
-      <p style={{ margin: '0 0 12px', fontSize: '13px', color: '#64748B' }}>Approve the specification and design (Architecture &amp; Gates → Specification &amp; Design), then generate the application in Build.</p>
+      <p style={{ margin: '0 0 12px', fontSize: '13px', color: '#64748B' }}>Approve your Requirements &amp; UI Design, then click Build &amp; Prepare Preview in Build.</p>
       <button type="button" onClick={() => onNavigateView?.('ui-generator')} style={{ fontSize: '13px', fontWeight: 600, padding: '8px 14px', borderRadius: '8px', border: 'none', backgroundColor: '#0066FF', color: '#FFFFFF', cursor: 'pointer' }}>Go to Build</button>
     </div>
   );

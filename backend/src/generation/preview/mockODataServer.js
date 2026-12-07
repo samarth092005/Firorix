@@ -183,15 +183,19 @@ async function handleODataOperation(req, res, odataPath, queryParams, project, a
         throw err;
       }
 
-      // Check if navigation property requested (e.g. /PurchaseOrder('100')/_Items)
+      // Check if navigation property requested (e.g. /PurchaseOrder('100')/_Items or /_Z_I_Child)
       if (navProperty) {
         const relationships = project.dataModelSpec?.relationships || [];
         const rel = relationships.find((r) => r.sourceEntityId === entity.entityId && (r.name === navProperty || `_${r.name}` === navProperty));
-        const targetEntity = entities.find((e) => e.entityId === rel?.targetEntityId);
+        const targetEntity = entities.find((e) => e.entityId === rel?.targetEntityId)
+          || entities.find((e) => e.entityId !== entity.entityId && (`_${e.name}` === navProperty || e.name === navProperty));
 
         if (targetEntity) {
-          const childRecords = (syntheticStore[targetEntity.name] || []).filter((c) => String(c[keyField?.name]) === String(keyVal));
-          const queryResult = executeODataQuery(childRecords, queryParams, { syntheticStore, parentKeyField: keyField?.name });
+          const parentKeyOnChild = rel?.mapping?.[0]?.targetField
+            || (targetEntity.fields || []).find((f) => String(f.semanticRole).toUpperCase() === 'PARENT_KEY')?.name
+            || keyField?.name;
+          const childRecords = (syntheticStore[targetEntity.name] || []).filter((c) => String(c[parentKeyOnChild]) === String(keyVal));
+          const queryResult = executeODataQuery(childRecords, queryParams, { syntheticStore, parentKeyField: parentKeyOnChild });
           res.writeHead(200, { 'Content-Type': 'application/json;odata.metadata=minimal;charset=utf-8', 'OData-Version': '4.0' });
           res.end(JSON.stringify(queryResult));
           defaultPreviewSessionStore.logRequest(project.projectId, { method: req.method, url: req.url, status: 200, durationMs: Date.now() - startTime });

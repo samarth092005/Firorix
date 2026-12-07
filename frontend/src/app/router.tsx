@@ -128,7 +128,7 @@ export const router = createBrowserRouter([
       // Redirects for legacy routes
       {
         path: '/dashboard',
-        element: <Navigate to="/overview" replace />
+        element: <Navigate to="/transaction-discovery" replace />
       },
       {
         path: 'systems',

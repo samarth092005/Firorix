@@ -9,6 +9,7 @@ import { createFioriArtifact, FIORI_ARTIFACT_TYPES, TARGET_UI5_VERSION_S4HANA202
 import { buildODataMetadataXml } from '../preview/mockODataMetadata.js';
 import { buildInteractiveFioriPreviewHtml } from '../preview/fioriHorizonTemplate.js';
 import { formatCdsViewName } from '../abap/cdsViewEntityGenerator.js';
+import { buildProjectMockDataMap } from '../preview/domainMockDataBuilder.js';
 
 function buildSampleMockRows(entity, count = 5) {
   const rows = [];
@@ -353,8 +354,9 @@ server:
     sourceEntityIds: [rootEntity.entityId]
   }));
 
+  const correlatedMockMap = buildProjectMockDataMap(project, 15, 2);
   for (const ent of project.dataModelSpec?.entities || []) {
-    const fallbackRows = buildSampleMockRows(ent, 5);
+    const fallbackRows = correlatedMockMap[ent.name] || buildSampleMockRows(ent, 15);
     const aiRows = ent.entityId === rootEntity.entityId && Array.isArray(project.dataModelSpec?.sampleMockRows)
       ? project.dataModelSpec.sampleMockRows
       : null;

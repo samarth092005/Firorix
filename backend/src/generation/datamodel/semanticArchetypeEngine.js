@@ -45,10 +45,10 @@ export class SemanticArchetypeEngine {
     const cleanArea = String(businessArea || '').toLowerCase();
     const combined = `${effectiveT.toLowerCase()} ${cleanDesc} ${cleanArea}`;
 
-    // 1. ABAP / Basis / System Diagnostics
+    // 1. ABAP / Basis / System Diagnostics / Security / Repository
     if (
-      /^(ST|SM|SLG|DB|AL|RZ|STAT|SU01|PFCG|SM12|SM21|SM50|SM66|ST03|ST04|ST05|ST12)/i.test(effectiveT) ||
-      /dump|runtime error|system log|diagnostic|lock entry|work process|job monitor|buffer|spool|abap basis/i.test(combined)
+      /^(ST|SM|SLG|DB|AL|RZ|STAT|SU01|SU53|PFCG|SE11|SE37|SE38|SE80|SICF|STRUST|STMS|SP01|SPAD|SOST|SCOT|SCC4|WE02|WE20|BD87)/i.test(effectiveT) ||
+      /dump|runtime error|system log|application log|diagnostic|lock entry|work process|job monitor|buffer|spool|abap basis|rfc destination|user master|role maintenance|table maintenance|abap editor|abap dictionary/i.test(combined)
     ) {
       return DOMAIN_ARCHETYPES.BASIS;
     }
@@ -137,15 +137,18 @@ export class SemanticArchetypeEngine {
     const isCustomZ = /^[ZY]/i.test(String(tcode || '').trim());
     let domain = this.classifyDomain(tcode, description, businessArea);
 
-    // B2/B4: For Custom Z*/Y* transactions with accepted evidence (or explicit suppression),
-    // do not fall into module-prefix Purchasing templates unless the evidence itself is about purchase orders.
+    // Strict Custom vs Standard separation:
+    // Custom Z*/Y* transactions must NEVER silently fall back to standard SAP module archetypes
+    // (such as Purchase Order) unless explicitly corroborated by customer evidence or description.
     const hasEvidence = Array.isArray(evidenceFindings) && evidenceFindings.length > 0;
-    if (isCustomZ && (suppressModuleArchetype || hasEvidence) && domain === DOMAIN_ARCHETYPES.MM) {
-      const evidenceCorpus = evidenceFindings
-        .map((f) => JSON.stringify(f?.correctedValue || f?.value || ''))
-        .join(' ');
-      const corroboratedByEvidence = /\b(purchase\s+order|purchasing\s+order|ekko|eban|me21n)\b/i.test(evidenceCorpus);
-      if (!corroboratedByEvidence) {
+    if (isCustomZ) {
+      const evidenceCorpus = [
+        description,
+        businessArea,
+        ...evidenceFindings.map((f) => JSON.stringify(f?.correctedValue || f?.value || ''))
+      ].join(' ');
+      const corroboratedByPo = domain === DOMAIN_ARCHETYPES.MM && /\b(purchase\s+order|purchasing\s+order|ekko|me21n)\b/i.test(evidenceCorpus);
+      if (!corroboratedByPo && (suppressModuleArchetype || hasEvidence || domain !== DOMAIN_ARCHETYPES.UNIVERSAL)) {
         domain = DOMAIN_ARCHETYPES.UNIVERSAL;
       }
     }
@@ -154,6 +157,39 @@ export class SemanticArchetypeEngine {
       switch (domain) {
       case DOMAIN_ARCHETYPES.BASIS: {
         const upperT = String(tcode || '').trim().toUpperCase();
+        if (upperT === 'ST22' || /\bshort\s*dump|abap\s*dump|runtime\s*error\b/i.test(description || '')) {
+          return this._buildBasisArchetype(cleanTcode, tcode, description, targetRelease);
+        }
+        if (upperT === 'SM59') {
+          return this._buildRfcDestinationsArchetype(cleanTcode, tcode);
+        }
+        if (upperT === 'SU01' || upperT === 'SU53') {
+          return this._buildUserMasterArchetype(cleanTcode, tcode);
+        }
+        if (upperT === 'PFCG') {
+          return this._buildRoleMaintenanceArchetype(cleanTcode, tcode);
+        }
+        if (upperT === 'SM30' || upperT === 'SM31') {
+          return this._buildTableMaintenanceArchetype(cleanTcode, tcode);
+        }
+        if (upperT === 'SE38' || upperT === 'SE80' || upperT === 'SE37') {
+          return this._buildAbapRepositoryArchetype(cleanTcode, tcode);
+        }
+        if (upperT === 'SE11') {
+          return this._buildDdicObjectArchetype(cleanTcode, tcode);
+        }
+        if (upperT === 'SM37') {
+          return this._buildBackgroundJobArchetype(cleanTcode, tcode);
+        }
+        if (upperT === 'SLG1') {
+          return this._buildApplicationLogArchetype(cleanTcode, tcode);
+        }
+        if (upperT === 'SM12') {
+          return this._buildLockEntriesArchetype(cleanTcode, tcode);
+        }
+        if (upperT === 'SM04' || upperT === 'AL08') {
+          return this._buildUserSessionsArchetype(cleanTcode, tcode);
+        }
         if (upperT === 'SM13') {
           return this._buildUpdateRecordsArchetype(cleanTcode, tcode, description, targetRelease);
         }
@@ -163,7 +199,10 @@ export class SemanticArchetypeEngine {
         if (upperT === 'SM50' || upperT === 'SM66') {
           return this._buildWorkProcessArchetype(cleanTcode, tcode, description, targetRelease);
         }
-        return this._buildBasisArchetype(cleanTcode, tcode, description, targetRelease);
+        if (/^ST0[345]/.test(upperT)) {
+          return this._buildPerformanceTraceArchetype(cleanTcode, tcode);
+        }
+        return this._buildDynamicBasisArchetype(cleanTcode, tcode, description, businessArea);
       }
       case DOMAIN_ARCHETYPES.PM:
         return this._buildPlantMaintenanceArchetype(cleanTcode, tcode, description, targetRelease);
@@ -374,7 +413,7 @@ export class SemanticArchetypeEngine {
     };
   }
 
-  _buildBasisSubArchetype({ cleanTcode, tcode, domainTitle, rootSuffix, childSuffix, relName, requirements, rootFields, childFields, parentKeyName }) {
+  _buildBasisSubArchetype({ cleanTcode, tcode, domainTitle, rootSuffix, childSuffix, relName, requirements, rootFields, childFields, parentKeyName, rapScenario = 'READ_ONLY_QUERY', isDraftEnabled = false }) {
     const rootName = `Z_I_${cleanTcode}${rootSuffix}`;
     const childName = `Z_I_${cleanTcode}${childSuffix}`;
     const rootId = `ENT-${cleanTcode}-HDR`;
@@ -440,11 +479,11 @@ export class SemanticArchetypeEngine {
       },
       starterArchitecture: {
         specVersion: 1,
-        rapScenario: 'READ_ONLY_QUERY',
+        rapScenario,
         odataVersion: 'ODATA_V4',
         uiPattern: 'LIST_REPORT_OBJECT_PAGE',
         cleanCoreTier: 'TIER_2_CLOUD_DEVELOPER',
-        isDraftEnabled: false,
+        isDraftEnabled,
         rootEntity: rootName,
         status: 'CONFIGURED'
       }
@@ -576,6 +615,587 @@ export class SemanticArchetypeEngine {
         { id: 'FLD-PUUID', name: 'ProcessUUID', label: 'Parent Process Key', abapType: 'UUID', type: 'sysuuid_x16', isKey: false, isMandatory: true, semanticRole: 'PARENT_KEY' },
         { id: 'FLD-ACT', name: 'CurrentAction', label: 'Current Action', abapType: 'CHAR', type: 'abap.char', length: 40, isKey: false, isMandatory: true, semanticRole: 'TEXT' },
         { id: 'FLD-TAB', name: 'CurrentTable', label: 'Table Accessed', abapType: 'CHAR', type: 'abap.char', length: 30, isKey: false, isMandatory: false, semanticRole: 'OBJECT_NAME' }
+      ]
+    });
+  }
+
+  _buildRfcDestinationsArchetype(cleanTcode, tcode) {
+    return this._buildBasisSubArchetype({
+      cleanTcode,
+      tcode,
+      domainTitle: 'RFC Destinations & Connectivity Management (SM59)',
+      rootSuffix: 'RfcDestination',
+      childSuffix: 'ConnectionOption',
+      relName: '_ConnectionOptions',
+      parentKeyName: 'RfcUUID',
+      rapScenario: 'MANAGED_WITH_DRAFT',
+      isDraftEnabled: true,
+      requirements: [
+        {
+          requirementId: `REQ-${cleanTcode}-001`,
+          title: `RFC Destination Registry & Configuration (${tcode})`,
+          category: 'FUNCTIONAL',
+          priority: 'MUST_HAVE',
+          status: 'DRAFT',
+          sourceType: 'DISCOVERY_ASSESSMENT',
+          source: 'DOMAIN_ARCHETYPE',
+          description: 'Manage SAP RFC destinations (RFCDES/RFCDOC) including ABAP (Type 3), HTTP (Type H/G), and TCP/IP (Type T) connections with target host, client, and SSL settings.',
+          acceptanceCriteria: [
+            'List Report supports filtering by ConnectionType, RfcDestination, TargetHost, and LastTestStatus.',
+            'Object Page displays Technical Settings, Logon & Security, and Special Options facets.'
+          ]
+        },
+        {
+          requirementId: `REQ-${cleanTcode}-002`,
+          title: 'Connection Options & Logon Parameters',
+          category: 'FUNCTIONAL',
+          priority: 'MUST_HAVE',
+          status: 'DRAFT',
+          sourceType: 'DISCOVERY_ASSESSMENT',
+          source: 'DOMAIN_ARCHETYPE',
+          description: 'Maintain granular RFC connection parameters, SNC/SSL certificates, and timeout thresholds per destination.',
+          acceptanceCriteria: ['Child ConnectionOption items composed under parent RfcDestination with cascade delete.']
+        },
+        {
+          requirementId: `REQ-${cleanTcode}-003`,
+          title: 'Action: Test RFC Connection',
+          category: 'ACTION',
+          priority: 'MUST_HAVE',
+          status: 'DRAFT',
+          sourceType: 'DISCOVERY_ASSESSMENT',
+          source: 'DOMAIN_ARCHETYPE',
+          description: 'Execute instance action "testConnection" to verify network reachability, latency, and remote logon handshake.',
+          acceptanceCriteria: ['Updates LastTestStatus (ACTIVE/CONN_ERROR) and LastTestedAt timestamp.']
+        },
+        {
+          requirementId: `REQ-${cleanTcode}-004`,
+          title: 'Action: Authorization & SSL Check',
+          category: 'ACTION',
+          priority: 'SHOULD_HAVE',
+          status: 'DRAFT',
+          sourceType: 'DISCOVERY_ASSESSMENT',
+          source: 'DOMAIN_ARCHETYPE',
+          description: 'Execute instance action "checkAuthorization" to validate S_RFC_ADM permissions and TLS/SSL trust.',
+          acceptanceCriteria: ['Displays authorization test outcome and SSL status indicator.']
+        },
+        {
+          requirementId: `REQ-${cleanTcode}-005`,
+          title: 'Validation: Target Host & System Number Integrity',
+          category: 'VALIDATION',
+          priority: 'MUST_HAVE',
+          status: 'DRAFT',
+          sourceType: 'DISCOVERY_ASSESSMENT',
+          source: 'DOMAIN_ARCHETYPE',
+          description: 'Validate TargetHost is non-empty and SystemNumber is two digits (00-99) for Type 3 ABAP connections.',
+          acceptanceCriteria: ['Blocks save and raises SAP message if TargetHost or SystemNumber is invalid.']
+        }
+      ],
+      rootFields: [
+        { id: 'FLD-UUID', name: 'RfcUUID', label: 'Technical Key', abapType: 'UUID', type: 'sysuuid_x16', isKey: true, isMandatory: true, semanticRole: 'KEY' },
+        { id: 'FLD-DEST', name: 'RfcDestination', label: 'RFC Destination', abapType: 'CHAR', type: 'abap.char', length: 32, isKey: false, isMandatory: true, semanticRole: 'BUSINESS_KEY' },
+        { id: 'FLD-TYPE', name: 'ConnectionType', label: 'Connection Type', abapType: 'CHAR', type: 'abap.char', length: 4, isKey: false, isMandatory: true, semanticRole: 'CODE' },
+        { id: 'FLD-HOST', name: 'TargetHost', label: 'Target Host', abapType: 'CHAR', type: 'abap.char', length: 64, isKey: false, isMandatory: true, semanticRole: 'HOST' },
+        { id: 'FLD-SYSNR', name: 'SystemNumber', label: 'System No.', abapType: 'CHAR', type: 'abap.char', length: 2, isKey: false, isMandatory: false, semanticRole: 'CODE' },
+        { id: 'FLD-CLNT', name: 'TargetClient', label: 'Target Client', abapType: 'CHAR', type: 'abap.char', length: 3, isKey: false, isMandatory: false, semanticRole: 'CLIENT' },
+        { id: 'FLD-USER', name: 'RfcUser', label: 'Logon User', abapType: 'CHAR', type: 'abap.char', length: 12, isKey: false, isMandatory: false, semanticRole: 'CREATED_BY' },
+        { id: 'FLD-SSL', name: 'SslActive', label: 'SSL Active', abapType: 'BOOLEAN', type: 'abap.boolean', isKey: false, isMandatory: false, semanticRole: 'FLAG' },
+        { id: 'FLD-DESC', name: 'Description', label: 'Description', abapType: 'CHAR', type: 'abap.char', length: 80, isKey: false, isMandatory: false, semanticRole: 'TEXT' },
+        { id: 'FLD-STAT', name: 'LastTestStatus', label: 'Status', abapType: 'CHAR', type: 'abap.char', length: 16, isKey: false, isMandatory: true, semanticRole: 'STATUS' },
+        { id: 'FLD-TESTAT', name: 'LastTestedAt', label: 'Last Tested At', abapType: 'TIMESTAMPL', type: 'abap.utclong', isReadOnly: true, semanticRole: 'ADMIN_LAST_CHANGED_AT' }
+      ],
+      childFields: [
+        { id: 'FLD-OPT-UUID', name: 'OptionUUID', label: 'Option Key', abapType: 'UUID', type: 'sysuuid_x16', isKey: true, isMandatory: true, semanticRole: 'KEY' },
+        { id: 'FLD-OPT-PAR', name: 'RfcUUID', label: 'Parent RFC Key', abapType: 'UUID', type: 'sysuuid_x16', isKey: false, isMandatory: true, semanticRole: 'PARENT_KEY' },
+        { id: 'FLD-OPT-CAT', name: 'OptionCategory', label: 'Category', abapType: 'CHAR', type: 'abap.char', length: 20, isKey: false, isMandatory: true, semanticRole: 'TEXT' },
+        { id: 'FLD-OPT-KEY', name: 'OptionKey', label: 'Parameter Name', abapType: 'CHAR', type: 'abap.char', length: 30, isKey: false, isMandatory: true, semanticRole: 'CODE' },
+        { id: 'FLD-OPT-VAL', name: 'OptionValue', label: 'Parameter Value', abapType: 'CHAR', type: 'abap.char', length: 60, isKey: false, isMandatory: true, semanticRole: 'TEXT' }
+      ]
+    });
+  }
+
+  _buildUserMasterArchetype(cleanTcode, tcode) {
+    return this._buildBasisSubArchetype({
+      cleanTcode,
+      tcode,
+      domainTitle: 'User Master & Identity Administration (SU01)',
+      rootSuffix: 'UserAccount',
+      childSuffix: 'UserRole',
+      relName: '_UserRoles',
+      parentKeyName: 'UserUUID',
+      rapScenario: 'MANAGED_WITH_DRAFT',
+      isDraftEnabled: true,
+      requirements: [
+        {
+          requirementId: `REQ-${cleanTcode}-001`,
+          title: `User Master Account Management (${tcode})`,
+          category: 'FUNCTIONAL',
+          priority: 'MUST_HAVE',
+          status: 'DRAFT',
+          sourceType: 'DISCOVERY_ASSESSMENT',
+          source: 'DOMAIN_ARCHETYPE',
+          description: 'Manage SAP user accounts (USR02/USR21), user types, user groups, validity dates, and lock status.',
+          acceptanceCriteria: ['Filter users by UserName, UserType, UserGroup, and LockStatus.']
+        },
+        {
+          requirementId: `REQ-${cleanTcode}-002`,
+          title: 'Role & Profile Assignments',
+          category: 'FUNCTIONAL',
+          priority: 'MUST_HAVE',
+          status: 'DRAFT',
+          sourceType: 'DISCOVERY_ASSESSMENT',
+          source: 'DOMAIN_ARCHETYPE',
+          description: 'Display and maintain assigned PFCG roles with validity periods.',
+          acceptanceCriteria: ['Child UserRole items composed under UserAccount.']
+        },
+        {
+          requirementId: `REQ-${cleanTcode}-003`,
+          title: 'Action: Lock / Unlock User Account',
+          category: 'ACTION',
+          priority: 'MUST_HAVE',
+          status: 'DRAFT',
+          sourceType: 'DISCOVERY_ASSESSMENT',
+          source: 'DOMAIN_ARCHETYPE',
+          description: 'Provide toggle actions to lock or unlock user accounts with audit reason.',
+          acceptanceCriteria: ['Updates LockStatus immediately and logs change timestamp.']
+        }
+      ],
+      rootFields: [
+        { id: 'FLD-UUID', name: 'UserUUID', label: 'Technical Key', abapType: 'UUID', type: 'sysuuid_x16', isKey: true, isMandatory: true, semanticRole: 'KEY' },
+        { id: 'FLD-UNAME', name: 'UserName', label: 'User ID', abapType: 'CHAR', type: 'abap.char', length: 12, isKey: false, isMandatory: true, semanticRole: 'BUSINESS_KEY' },
+        { id: 'FLD-FNAME', name: 'FullName', label: 'Full Name', abapType: 'CHAR', type: 'abap.char', length: 60, isKey: false, isMandatory: true, semanticRole: 'TEXT' },
+        { id: 'FLD-UTYPE', name: 'UserType', label: 'User Type', abapType: 'CHAR', type: 'abap.char', length: 16, isKey: false, isMandatory: true, semanticRole: 'CODE' },
+        { id: 'FLD-UGRP', name: 'UserGroup', label: 'User Group', abapType: 'CHAR', type: 'abap.char', length: 12, isKey: false, isMandatory: false, semanticRole: 'TEXT' },
+        { id: 'FLD-EMAIL', name: 'EmailAddress', label: 'Email', abapType: 'CHAR', type: 'abap.char', length: 80, isKey: false, isMandatory: false, semanticRole: 'TEXT' },
+        { id: 'FLD-VFROM', name: 'ValidFrom', label: 'Valid From', abapType: 'DATS', type: 'abap.dats', isKey: false, isMandatory: false, semanticRole: 'DATE' },
+        { id: 'FLD-VTO', name: 'ValidTo', label: 'Valid To', abapType: 'DATS', type: 'abap.dats', isKey: false, isMandatory: false, semanticRole: 'DATE' },
+        { id: 'FLD-STAT', name: 'LockStatus', label: 'Status', abapType: 'CHAR', type: 'abap.char', length: 16, isKey: false, isMandatory: true, semanticRole: 'STATUS' }
+      ],
+      childFields: [
+        { id: 'FLD-RL-UUID', name: 'AssignmentUUID', label: 'Assignment Key', abapType: 'UUID', type: 'sysuuid_x16', isKey: true, isMandatory: true, semanticRole: 'KEY' },
+        { id: 'FLD-RL-PAR', name: 'UserUUID', label: 'Parent User Key', abapType: 'UUID', type: 'sysuuid_x16', isKey: false, isMandatory: true, semanticRole: 'PARENT_KEY' },
+        { id: 'FLD-RL-NAME', name: 'RoleName', label: 'Role Name', abapType: 'CHAR', type: 'abap.char', length: 30, isKey: false, isMandatory: true, semanticRole: 'OBJECT_NAME' },
+        { id: 'FLD-RL-DESC', name: 'RoleDescription', label: 'Role Description', abapType: 'CHAR', type: 'abap.char', length: 80, isKey: false, isMandatory: false, semanticRole: 'TEXT' },
+        { id: 'FLD-RL-VTO', name: 'ValidTo', label: 'Valid To', abapType: 'DATS', type: 'abap.dats', isKey: false, isMandatory: false, semanticRole: 'DATE' }
+      ]
+    });
+  }
+
+  _buildRoleMaintenanceArchetype(cleanTcode, tcode) {
+    return this._buildBasisSubArchetype({
+      cleanTcode,
+      tcode,
+      domainTitle: 'Authorization Role Maintenance (PFCG)',
+      rootSuffix: 'AuthRole',
+      childSuffix: 'AuthObject',
+      relName: '_AuthObjects',
+      parentKeyName: 'RoleUUID',
+      rapScenario: 'MANAGED_WITH_DRAFT',
+      isDraftEnabled: true,
+      requirements: [
+        {
+          requirementId: `REQ-${cleanTcode}-001`,
+          title: `Role Definition & Authorization Governance (${tcode})`,
+          category: 'FUNCTIONAL',
+          priority: 'MUST_HAVE',
+          status: 'DRAFT',
+          sourceType: 'DISCOVERY_ASSESSMENT',
+          source: 'DOMAIN_ARCHETYPE',
+          description: 'Manage PFCG single/composite roles, authorization profiles, and user assignment counts.',
+          acceptanceCriteria: ['Filter roles by RoleName, RoleType, OwnerUser, and ProfileStatus.']
+        }
+      ],
+      rootFields: [
+        { id: 'FLD-UUID', name: 'RoleUUID', label: 'Technical Key', abapType: 'UUID', type: 'sysuuid_x16', isKey: true, isMandatory: true, semanticRole: 'KEY' },
+        { id: 'FLD-RNAME', name: 'RoleName', label: 'Role Name', abapType: 'CHAR', type: 'abap.char', length: 30, isKey: false, isMandatory: true, semanticRole: 'BUSINESS_KEY' },
+        { id: 'FLD-RDESC', name: 'RoleDescription', label: 'Description', abapType: 'CHAR', type: 'abap.char', length: 80, isKey: false, isMandatory: true, semanticRole: 'TEXT' },
+        { id: 'FLD-RTYPE', name: 'RoleType', label: 'Role Type', abapType: 'CHAR', type: 'abap.char', length: 16, isKey: false, isMandatory: true, semanticRole: 'CODE' },
+        { id: 'FLD-OWNER', name: 'OwnerUser', label: 'Role Owner', abapType: 'CHAR', type: 'abap.char', length: 12, isKey: false, isMandatory: false, semanticRole: 'CREATED_BY' },
+        { id: 'FLD-CNT', name: 'AssignedUsers', label: 'Assigned Users', abapType: 'INT4', type: 'abap.int4', isKey: false, isMandatory: false, semanticRole: 'NUMBER' },
+        { id: 'FLD-STAT', name: 'ProfileStatus', label: 'Status', abapType: 'CHAR', type: 'abap.char', length: 16, isKey: false, isMandatory: true, semanticRole: 'STATUS' }
+      ],
+      childFields: [
+        { id: 'FLD-AO-UUID', name: 'AuthObjUUID', label: 'Auth Object Key', abapType: 'UUID', type: 'sysuuid_x16', isKey: true, isMandatory: true, semanticRole: 'KEY' },
+        { id: 'FLD-AO-PAR', name: 'RoleUUID', label: 'Parent Role Key', abapType: 'UUID', type: 'sysuuid_x16', isKey: false, isMandatory: true, semanticRole: 'PARENT_KEY' },
+        { id: 'FLD-AO-OBJ', name: 'AuthObject', label: 'Authorization Object', abapType: 'CHAR', type: 'abap.char', length: 10, isKey: false, isMandatory: true, semanticRole: 'OBJECT_NAME' },
+        { id: 'FLD-AO-FLD', name: 'FieldName', label: 'Auth Field', abapType: 'CHAR', type: 'abap.char', length: 10, isKey: false, isMandatory: true, semanticRole: 'CODE' },
+        { id: 'FLD-AO-VAL', name: 'AllowedValue', label: 'Allowed Value', abapType: 'CHAR', type: 'abap.char', length: 40, isKey: false, isMandatory: true, semanticRole: 'TEXT' }
+      ]
+    });
+  }
+
+  _buildTableMaintenanceArchetype(cleanTcode, tcode) {
+    return this._buildBasisSubArchetype({
+      cleanTcode,
+      tcode,
+      domainTitle: 'Customizing & Table Maintenance (SM30)',
+      rootSuffix: 'MaintenanceView',
+      childSuffix: 'TableEntry',
+      relName: '_TableEntries',
+      parentKeyName: 'ViewUUID',
+      rapScenario: 'MANAGED_WITH_DRAFT',
+      isDraftEnabled: true,
+      requirements: [
+        {
+          requirementId: `REQ-${cleanTcode}-001`,
+          title: `Customizing View & Table Entry Maintenance (${tcode})`,
+          category: 'FUNCTIONAL',
+          priority: 'MUST_HAVE',
+          status: 'DRAFT',
+          sourceType: 'DISCOVERY_ASSESSMENT',
+          source: 'DOMAIN_ARCHETYPE',
+          description: 'Maintain SAP customizing tables and maintenance views with transport recording and validation.',
+          acceptanceCriteria: ['Filter views by TableName, DeliveryClass, and MaintenanceStatus.']
+        }
+      ],
+      rootFields: [
+        { id: 'FLD-UUID', name: 'ViewUUID', label: 'Technical Key', abapType: 'UUID', type: 'sysuuid_x16', isKey: true, isMandatory: true, semanticRole: 'KEY' },
+        { id: 'FLD-TAB', name: 'TableName', label: 'Table / View Name', abapType: 'CHAR', type: 'abap.char', length: 30, isKey: false, isMandatory: true, semanticRole: 'BUSINESS_KEY' },
+        { id: 'FLD-DESC', name: 'ViewDescription', label: 'Description', abapType: 'CHAR', type: 'abap.char', length: 80, isKey: false, isMandatory: true, semanticRole: 'TEXT' },
+        { id: 'FLD-DELIV', name: 'DeliveryClass', label: 'Delivery Class', abapType: 'CHAR', type: 'abap.char', length: 4, isKey: false, isMandatory: true, semanticRole: 'CODE' },
+        { id: 'FLD-USER', name: 'ChangedBy', label: 'Last Changed By', abapType: 'CHAR', type: 'abap.char', length: 12, isKey: false, isMandatory: false, semanticRole: 'CREATED_BY' },
+        { id: 'FLD-STAT', name: 'MaintenanceStatus', label: 'Status', abapType: 'CHAR', type: 'abap.char', length: 16, isKey: false, isMandatory: true, semanticRole: 'STATUS' }
+      ],
+      childFields: [
+        { id: 'FLD-TE-UUID', name: 'EntryUUID', label: 'Entry Key', abapType: 'UUID', type: 'sysuuid_x16', isKey: true, isMandatory: true, semanticRole: 'KEY' },
+        { id: 'FLD-TE-PAR', name: 'ViewUUID', label: 'Parent View Key', abapType: 'UUID', type: 'sysuuid_x16', isKey: false, isMandatory: true, semanticRole: 'PARENT_KEY' },
+        { id: 'FLD-TE-KEY', name: 'EntryKey', label: 'Record Key', abapType: 'CHAR', type: 'abap.char', length: 30, isKey: false, isMandatory: true, semanticRole: 'CODE' },
+        { id: 'FLD-TE-VAL', name: 'EntryValue', label: 'Configured Value', abapType: 'CHAR', type: 'abap.char', length: 60, isKey: false, isMandatory: true, semanticRole: 'TEXT' }
+      ]
+    });
+  }
+
+  _buildAbapRepositoryArchetype(cleanTcode, tcode) {
+    return this._buildBasisSubArchetype({
+      cleanTcode,
+      tcode,
+      domainTitle: `ABAP Program & Repository Browser (${tcode})`,
+      rootSuffix: 'AbapProgram',
+      childSuffix: 'ProgramInclude',
+      relName: '_ProgramIncludes',
+      parentKeyName: 'ProgramUUID',
+      rapScenario: 'MANAGED_WITH_DRAFT',
+      isDraftEnabled: true,
+      requirements: [
+        {
+          requirementId: `REQ-${cleanTcode}-001`,
+          title: `ABAP Program Inventory & ATC Readiness (${tcode})`,
+          category: 'FUNCTIONAL',
+          priority: 'MUST_HAVE',
+          status: 'DRAFT',
+          sourceType: 'DISCOVERY_ASSESSMENT',
+          source: 'DOMAIN_ARCHETYPE',
+          description: 'Browse, inspect, and track ABAP programs, packages, Unicode compliance, and Clean Core readiness.',
+          acceptanceCriteria: ['Filter programs by ProgramName, PackageName, ProgramType, and SyntaxStatus.']
+        }
+      ],
+      rootFields: [
+        { id: 'FLD-UUID', name: 'ProgramUUID', label: 'Technical Key', abapType: 'UUID', type: 'sysuuid_x16', isKey: true, isMandatory: true, semanticRole: 'KEY' },
+        { id: 'FLD-PROG', name: 'ProgramName', label: 'Program Name', abapType: 'CHAR', type: 'abap.char', length: 40, isKey: false, isMandatory: true, semanticRole: 'BUSINESS_KEY' },
+        { id: 'FLD-TITLE', name: 'ProgramTitle', label: 'Title', abapType: 'CHAR', type: 'abap.char', length: 80, isKey: false, isMandatory: true, semanticRole: 'TEXT' },
+        { id: 'FLD-PTYPE', name: 'ProgramType', label: 'Program Type', abapType: 'CHAR', type: 'abap.char', length: 16, isKey: false, isMandatory: true, semanticRole: 'CODE' },
+        { id: 'FLD-PKG', name: 'PackageName', label: 'Package', abapType: 'CHAR', type: 'abap.char', length: 30, isKey: false, isMandatory: true, semanticRole: 'OBJECT_NAME' },
+        { id: 'FLD-AUTH', name: 'Author', label: 'Author', abapType: 'CHAR', type: 'abap.char', length: 12, isKey: false, isMandatory: false, semanticRole: 'CREATED_BY' },
+        { id: 'FLD-STAT', name: 'SyntaxStatus', label: 'Status', abapType: 'CHAR', type: 'abap.char', length: 16, isKey: false, isMandatory: true, semanticRole: 'STATUS' }
+      ],
+      childFields: [
+        { id: 'FLD-IN-UUID', name: 'IncludeUUID', label: 'Include Key', abapType: 'UUID', type: 'sysuuid_x16', isKey: true, isMandatory: true, semanticRole: 'KEY' },
+        { id: 'FLD-IN-PAR', name: 'ProgramUUID', label: 'Parent Program Key', abapType: 'UUID', type: 'sysuuid_x16', isKey: false, isMandatory: true, semanticRole: 'PARENT_KEY' },
+        { id: 'FLD-IN-NAME', name: 'IncludeName', label: 'Include Name', abapType: 'CHAR', type: 'abap.char', length: 40, isKey: false, isMandatory: true, semanticRole: 'OBJECT_NAME' },
+        { id: 'FLD-IN-LINES', name: 'LineCount', label: 'Lines of Code', abapType: 'INT4', type: 'abap.int4', isKey: false, isMandatory: false, semanticRole: 'NUMBER' }
+      ]
+    });
+  }
+
+  _buildDdicObjectArchetype(cleanTcode, tcode) {
+    return this._buildBasisSubArchetype({
+      cleanTcode,
+      tcode,
+      domainTitle: 'ABAP Dictionary (DDIC) Object Explorer (SE11)',
+      rootSuffix: 'DdicObject',
+      childSuffix: 'DdicField',
+      relName: '_DdicFields',
+      parentKeyName: 'DdicUUID',
+      rapScenario: 'MANAGED_WITH_DRAFT',
+      isDraftEnabled: true,
+      requirements: [
+        {
+          requirementId: `REQ-${cleanTcode}-001`,
+          title: `DDIC Tables, Structures & Data Elements (${tcode})`,
+          category: 'FUNCTIONAL',
+          priority: 'MUST_HAVE',
+          status: 'DRAFT',
+          sourceType: 'DISCOVERY_ASSESSMENT',
+          source: 'DOMAIN_ARCHETYPE',
+          description: 'Inspect and govern ABAP Dictionary tables, structures, views, and field definitions.',
+          acceptanceCriteria: ['Filter DDIC objects by ObjectName, ObjectCategory, PackageName, and ActivationStatus.']
+        }
+      ],
+      rootFields: [
+        { id: 'FLD-UUID', name: 'DdicUUID', label: 'Technical Key', abapType: 'UUID', type: 'sysuuid_x16', isKey: true, isMandatory: true, semanticRole: 'KEY' },
+        { id: 'FLD-OBJ', name: 'ObjectName', label: 'DDIC Object', abapType: 'CHAR', type: 'abap.char', length: 30, isKey: false, isMandatory: true, semanticRole: 'BUSINESS_KEY' },
+        { id: 'FLD-CAT', name: 'ObjectCategory', label: 'Category', abapType: 'CHAR', type: 'abap.char', length: 16, isKey: false, isMandatory: true, semanticRole: 'CODE' },
+        { id: 'FLD-DESC', name: 'ShortDescription', label: 'Description', abapType: 'CHAR', type: 'abap.char', length: 80, isKey: false, isMandatory: true, semanticRole: 'TEXT' },
+        { id: 'FLD-PKG', name: 'PackageName', label: 'Package', abapType: 'CHAR', type: 'abap.char', length: 30, isKey: false, isMandatory: true, semanticRole: 'OBJECT_NAME' },
+        { id: 'FLD-STAT', name: 'ActivationStatus', label: 'Status', abapType: 'CHAR', type: 'abap.char', length: 16, isKey: false, isMandatory: true, semanticRole: 'STATUS' }
+      ],
+      childFields: [
+        { id: 'FLD-DF-UUID', name: 'FieldUUID', label: 'Field Key', abapType: 'UUID', type: 'sysuuid_x16', isKey: true, isMandatory: true, semanticRole: 'KEY' },
+        { id: 'FLD-DF-PAR', name: 'DdicUUID', label: 'Parent DDIC Key', abapType: 'UUID', type: 'sysuuid_x16', isKey: false, isMandatory: true, semanticRole: 'PARENT_KEY' },
+        { id: 'FLD-DF-NAME', name: 'FieldName', label: 'Field Name', abapType: 'CHAR', type: 'abap.char', length: 30, isKey: false, isMandatory: true, semanticRole: 'CODE' },
+        { id: 'FLD-DF-TYPE', name: 'DataType', label: 'Data Type', abapType: 'CHAR', type: 'abap.char', length: 16, isKey: false, isMandatory: true, semanticRole: 'TEXT' },
+        { id: 'FLD-DF-LEN', name: 'FieldLength', label: 'Length', abapType: 'INT4', type: 'abap.int4', isKey: false, isMandatory: false, semanticRole: 'NUMBER' }
+      ]
+    });
+  }
+
+  _buildBackgroundJobArchetype(cleanTcode, tcode) {
+    return this._buildBasisSubArchetype({
+      cleanTcode,
+      tcode,
+      domainTitle: 'Background Job Scheduling & Monitoring (SM37)',
+      rootSuffix: 'BackgroundJob',
+      childSuffix: 'JobStep',
+      relName: '_JobSteps',
+      parentKeyName: 'JobUUID',
+      requirements: [
+        {
+          requirementId: `REQ-${cleanTcode}-001`,
+          title: `Background Job Execution & Status Monitor (${tcode})`,
+          category: 'FUNCTIONAL',
+          priority: 'MUST_HAVE',
+          status: 'DRAFT',
+          sourceType: 'DISCOVERY_ASSESSMENT',
+          source: 'DOMAIN_ARCHETYPE',
+          description: 'Monitor SAP background jobs (TBTCO/TBTCP), runtimes, spool outputs, and failures.',
+          acceptanceCriteria: ['Filter jobs by JobName, JobStatus, ScheduledDate, and TargetServer.']
+        }
+      ],
+      rootFields: [
+        { id: 'FLD-UUID', name: 'JobUUID', label: 'Technical Key', abapType: 'UUID', type: 'sysuuid_x16', isKey: true, isMandatory: true, semanticRole: 'KEY' },
+        { id: 'FLD-JNAME', name: 'JobName', label: 'Job Name', abapType: 'CHAR', type: 'abap.char', length: 32, isKey: false, isMandatory: true, semanticRole: 'BUSINESS_KEY' },
+        { id: 'FLD-PROG', name: 'ProgramName', label: 'ABAP Program', abapType: 'CHAR', type: 'abap.char', length: 40, isKey: false, isMandatory: true, semanticRole: 'OBJECT_NAME' },
+        { id: 'FLD-DATE', name: 'ScheduledDate', label: 'Start Date', abapType: 'DATS', type: 'abap.dats', isKey: false, isMandatory: true, semanticRole: 'DATE' },
+        { id: 'FLD-TIME', name: 'ScheduledTime', label: 'Start Time', abapType: 'TIMS', type: 'abap.tims', isKey: false, isMandatory: true, semanticRole: 'TIME' },
+        { id: 'FLD-DUR', name: 'DurationSeconds', label: 'Duration (s)', abapType: 'INT4', type: 'abap.int4', isKey: false, isMandatory: false, semanticRole: 'NUMBER' },
+        { id: 'FLD-USER', name: 'CreatedBy', label: 'Scheduled By', abapType: 'CHAR', type: 'abap.char', length: 12, isKey: false, isMandatory: true, semanticRole: 'CREATED_BY' },
+        { id: 'FLD-STAT', name: 'JobStatus', label: 'Status', abapType: 'CHAR', type: 'abap.char', length: 16, isKey: false, isMandatory: true, semanticRole: 'STATUS' }
+      ],
+      childFields: [
+        { id: 'FLD-JS-UUID', name: 'StepUUID', label: 'Step Key', abapType: 'UUID', type: 'sysuuid_x16', isKey: true, isMandatory: true, semanticRole: 'KEY' },
+        { id: 'FLD-JS-PAR', name: 'JobUUID', label: 'Parent Job Key', abapType: 'UUID', type: 'sysuuid_x16', isKey: false, isMandatory: true, semanticRole: 'PARENT_KEY' },
+        { id: 'FLD-JS-NO', name: 'StepNumber', label: 'Step No.', abapType: 'INT4', type: 'abap.int4', isKey: false, isMandatory: true, semanticRole: 'NUMBER' },
+        { id: 'FLD-JS-PROG', name: 'ProgramName', label: 'Program', abapType: 'CHAR', type: 'abap.char', length: 40, isKey: false, isMandatory: true, semanticRole: 'OBJECT_NAME' },
+        { id: 'FLD-JS-VAR', name: 'VariantName', label: 'Variant', abapType: 'CHAR', type: 'abap.char', length: 20, isKey: false, isMandatory: false, semanticRole: 'CODE' }
+      ]
+    });
+  }
+
+  _buildApplicationLogArchetype(cleanTcode, tcode) {
+    return this._buildBasisSubArchetype({
+      cleanTcode,
+      tcode,
+      domainTitle: 'Application Log Analysis (SLG1)',
+      rootSuffix: 'AppLogHeader',
+      childSuffix: 'AppLogMessage',
+      relName: '_LogMessages',
+      parentKeyName: 'LogUUID',
+      requirements: [
+        {
+          requirementId: `REQ-${cleanTcode}-001`,
+          title: `Application Log Evaluation (${tcode})`,
+          category: 'FUNCTIONAL',
+          priority: 'MUST_HAVE',
+          status: 'DRAFT',
+          sourceType: 'DISCOVERY_ASSESSMENT',
+          source: 'DOMAIN_ARCHETYPE',
+          description: 'Analyze SAP application logs (BALHDR/BALDAT) by Object, Subobject, External ID, and Severity.',
+          acceptanceCriteria: ['Filter logs by ObjectCode, SubobjectCode, LogSeverity, and CreatedDate.']
+        }
+      ],
+      rootFields: [
+        { id: 'FLD-UUID', name: 'LogUUID', label: 'Technical Key', abapType: 'UUID', type: 'sysuuid_x16', isKey: true, isMandatory: true, semanticRole: 'KEY' },
+        { id: 'FLD-LOGNO', name: 'LogNumber', label: 'Log Number', abapType: 'CHAR', type: 'abap.char', length: 20, isKey: false, isMandatory: true, semanticRole: 'BUSINESS_KEY' },
+        { id: 'FLD-OBJ', name: 'ObjectCode', label: 'Log Object', abapType: 'CHAR', type: 'abap.char', length: 20, isKey: false, isMandatory: true, semanticRole: 'CODE' },
+        { id: 'FLD-SUB', name: 'SubobjectCode', label: 'Subobject', abapType: 'CHAR', type: 'abap.char', length: 20, isKey: false, isMandatory: false, semanticRole: 'CODE' },
+        { id: 'FLD-EXT', name: 'ExternalId', label: 'External ID', abapType: 'CHAR', type: 'abap.char', length: 40, isKey: false, isMandatory: false, semanticRole: 'TEXT' },
+        { id: 'FLD-DATE', name: 'CreatedDate', label: 'Log Date', abapType: 'DATS', type: 'abap.dats', isKey: false, isMandatory: true, semanticRole: 'DATE' },
+        { id: 'FLD-USER', name: 'UserName', label: 'User', abapType: 'CHAR', type: 'abap.char', length: 12, isKey: false, isMandatory: true, semanticRole: 'CREATED_BY' },
+        { id: 'FLD-STAT', name: 'LogSeverity', label: 'Severity', abapType: 'CHAR', type: 'abap.char', length: 16, isKey: false, isMandatory: true, semanticRole: 'STATUS' }
+      ],
+      childFields: [
+        { id: 'FLD-LM-UUID', name: 'MessageUUID', label: 'Message Key', abapType: 'UUID', type: 'sysuuid_x16', isKey: true, isMandatory: true, semanticRole: 'KEY' },
+        { id: 'FLD-LM-PAR', name: 'LogUUID', label: 'Parent Log Key', abapType: 'UUID', type: 'sysuuid_x16', isKey: false, isMandatory: true, semanticRole: 'PARENT_KEY' },
+        { id: 'FLD-LM-TYP', name: 'MessageType', label: 'Type (E/W/I)', abapType: 'CHAR', type: 'abap.char', length: 4, isKey: false, isMandatory: true, semanticRole: 'CODE' },
+        { id: 'FLD-LM-TXT', name: 'MessageText', label: 'Message Text', abapType: 'CHAR', type: 'abap.char', length: 120, isKey: false, isMandatory: true, semanticRole: 'TEXT' }
+      ]
+    });
+  }
+
+  _buildLockEntriesArchetype(cleanTcode, tcode) {
+    return this._buildBasisSubArchetype({
+      cleanTcode,
+      tcode,
+      domainTitle: 'Enqueue Lock Entry Monitor (SM12)',
+      rootSuffix: 'LockEntry',
+      childSuffix: 'LockDetail',
+      relName: '_LockDetails',
+      parentKeyName: 'LockUUID',
+      requirements: [
+        {
+          requirementId: `REQ-${cleanTcode}-001`,
+          title: `Enqueue Lock Monitoring & Stale Lock Detection (${tcode})`,
+          category: 'FUNCTIONAL',
+          priority: 'MUST_HAVE',
+          status: 'DRAFT',
+          sourceType: 'DISCOVERY_ASSESSMENT',
+          source: 'DOMAIN_ARCHETYPE',
+          description: 'Monitor active database/enqueue locks, lock owners, locked tables, and stale lock age.',
+          acceptanceCriteria: ['Filter locks by LockOwner, TableName, LockMode, and LockStatus.']
+        }
+      ],
+      rootFields: [
+        { id: 'FLD-UUID', name: 'LockUUID', label: 'Technical Key', abapType: 'UUID', type: 'sysuuid_x16', isKey: true, isMandatory: true, semanticRole: 'KEY' },
+        { id: 'FLD-OWNER', name: 'LockOwner', label: 'Lock Owner', abapType: 'CHAR', type: 'abap.char', length: 12, isKey: false, isMandatory: true, semanticRole: 'CREATED_BY' },
+        { id: 'FLD-TAB', name: 'TableName', label: 'Locked Table', abapType: 'CHAR', type: 'abap.char', length: 30, isKey: false, isMandatory: true, semanticRole: 'OBJECT_NAME' },
+        { id: 'FLD-ARG', name: 'LockArgument', label: 'Lock Argument', abapType: 'CHAR', type: 'abap.char', length: 50, isKey: false, isMandatory: true, semanticRole: 'BUSINESS_KEY' },
+        { id: 'FLD-MODE', name: 'LockMode', label: 'Mode (E/S/X)', abapType: 'CHAR', type: 'abap.char', length: 4, isKey: false, isMandatory: true, semanticRole: 'CODE' },
+        { id: 'FLD-AGE', name: 'AgeMinutes', label: 'Age (Min)', abapType: 'INT4', type: 'abap.int4', isKey: false, isMandatory: false, semanticRole: 'NUMBER' },
+        { id: 'FLD-STAT', name: 'LockStatus', label: 'Status', abapType: 'CHAR', type: 'abap.char', length: 16, isKey: false, isMandatory: true, semanticRole: 'STATUS' }
+      ],
+      childFields: [
+        { id: 'FLD-LD-UUID', name: 'DetailUUID', label: 'Detail Key', abapType: 'UUID', type: 'sysuuid_x16', isKey: true, isMandatory: true, semanticRole: 'KEY' },
+        { id: 'FLD-LD-PAR', name: 'LockUUID', label: 'Parent Lock Key', abapType: 'UUID', type: 'sysuuid_x16', isKey: false, isMandatory: true, semanticRole: 'PARENT_KEY' },
+        { id: 'FLD-LD-PROG', name: 'ProgramName', label: 'Holder Program', abapType: 'CHAR', type: 'abap.char', length: 40, isKey: false, isMandatory: true, semanticRole: 'OBJECT_NAME' },
+        { id: 'FLD-LD-HOST', name: 'HostServer', label: 'Application Server', abapType: 'CHAR', type: 'abap.char', length: 30, isKey: false, isMandatory: false, semanticRole: 'SYSTEM_ID' }
+      ]
+    });
+  }
+
+  _buildUserSessionsArchetype(cleanTcode, tcode) {
+    return this._buildBasisSubArchetype({
+      cleanTcode,
+      tcode,
+      domainTitle: `Active User Sessions Overview (${tcode})`,
+      rootSuffix: 'UserSession',
+      childSuffix: 'SessionMode',
+      relName: '_SessionModes',
+      parentKeyName: 'SessionUUID',
+      requirements: [
+        {
+          requirementId: `REQ-${cleanTcode}-001`,
+          title: `Active SAP User Session Tracking (${tcode})`,
+          category: 'FUNCTIONAL',
+          priority: 'MUST_HAVE',
+          status: 'DRAFT',
+          sourceType: 'DISCOVERY_ASSESSMENT',
+          source: 'DOMAIN_ARCHETYPE',
+          description: 'Track active user sessions, terminals, executed transactions, and memory consumption.',
+          acceptanceCriteria: ['Filter sessions by UserName, TransactionCode, ServerName, and SessionStatus.']
+        }
+      ],
+      rootFields: [
+        { id: 'FLD-UUID', name: 'SessionUUID', label: 'Technical Key', abapType: 'UUID', type: 'sysuuid_x16', isKey: true, isMandatory: true, semanticRole: 'KEY' },
+        { id: 'FLD-USER', name: 'UserName', label: 'User', abapType: 'CHAR', type: 'abap.char', length: 12, isKey: false, isMandatory: true, semanticRole: 'CREATED_BY' },
+        { id: 'FLD-TCODE', name: 'TransactionCode', label: 'Active T-Code', abapType: 'CHAR', type: 'abap.char', length: 20, isKey: false, isMandatory: true, semanticRole: 'CODE' },
+        { id: 'FLD-TERM', name: 'TerminalId', label: 'Terminal / IP', abapType: 'CHAR', type: 'abap.char', length: 32, isKey: false, isMandatory: false, semanticRole: 'HOST' },
+        { id: 'FLD-MEM', name: 'MemoryMb', label: 'Memory (MB)', abapType: 'INT4', type: 'abap.int4', isKey: false, isMandatory: false, semanticRole: 'NUMBER' },
+        { id: 'FLD-STAT', name: 'SessionStatus', label: 'Status', abapType: 'CHAR', type: 'abap.char', length: 16, isKey: false, isMandatory: true, semanticRole: 'STATUS' }
+      ],
+      childFields: [
+        { id: 'FLD-SM-UUID', name: 'ModeUUID', label: 'Mode Key', abapType: 'UUID', type: 'sysuuid_x16', isKey: true, isMandatory: true, semanticRole: 'KEY' },
+        { id: 'FLD-SM-PAR', name: 'SessionUUID', label: 'Parent Session Key', abapType: 'UUID', type: 'sysuuid_x16', isKey: false, isMandatory: true, semanticRole: 'PARENT_KEY' },
+        { id: 'FLD-SM-NO', name: 'ModeNumber', label: 'Window No.', abapType: 'INT4', type: 'abap.int4', isKey: false, isMandatory: true, semanticRole: 'NUMBER' },
+        { id: 'FLD-SM-PROG', name: 'ProgramName', label: 'Program', abapType: 'CHAR', type: 'abap.char', length: 40, isKey: false, isMandatory: true, semanticRole: 'OBJECT_NAME' }
+      ]
+    });
+  }
+
+  _buildPerformanceTraceArchetype(cleanTcode, tcode) {
+    return this._buildBasisSubArchetype({
+      cleanTcode,
+      tcode,
+      domainTitle: `Workload & SQL Performance Trace (${tcode})`,
+      rootSuffix: 'PerfTrace',
+      childSuffix: 'TraceOperation',
+      relName: '_TraceOperations',
+      parentKeyName: 'TraceUUID',
+      requirements: [
+        {
+          requirementId: `REQ-${cleanTcode}-001`,
+          title: `Response Time & SQL Trace Analysis (${tcode})`,
+          category: 'FUNCTIONAL',
+          priority: 'MUST_HAVE',
+          status: 'DRAFT',
+          sourceType: 'DISCOVERY_ASSESSMENT',
+          source: 'DOMAIN_ARCHETYPE',
+          description: 'Analyze SAP workload response times, DB execution time, and expensive SQL operations.',
+          acceptanceCriteria: ['Filter traces by TransactionCode, ServerName, SampleDate, and HealthStatus.']
+        }
+      ],
+      rootFields: [
+        { id: 'FLD-UUID', name: 'TraceUUID', label: 'Technical Key', abapType: 'UUID', type: 'sysuuid_x16', isKey: true, isMandatory: true, semanticRole: 'KEY' },
+        { id: 'FLD-TCODE', name: 'TransactionCode', label: 'T-Code', abapType: 'CHAR', type: 'abap.char', length: 20, isKey: false, isMandatory: true, semanticRole: 'BUSINESS_KEY' },
+        { id: 'FLD-RESP', name: 'AvgResponseMs', label: 'Avg Response (ms)', abapType: 'INT4', type: 'abap.int4', isKey: false, isMandatory: true, semanticRole: 'NUMBER' },
+        { id: 'FLD-DB', name: 'DbTimeMs', label: 'DB Time (ms)', abapType: 'INT4', type: 'abap.int4', isKey: false, isMandatory: false, semanticRole: 'NUMBER' },
+        { id: 'FLD-DATE', name: 'SampleDate', label: 'Sample Date', abapType: 'DATS', type: 'abap.dats', isKey: false, isMandatory: true, semanticRole: 'DATE' },
+        { id: 'FLD-STAT', name: 'HealthStatus', label: 'Status', abapType: 'CHAR', type: 'abap.char', length: 16, isKey: false, isMandatory: true, semanticRole: 'STATUS' }
+      ],
+      childFields: [
+        { id: 'FLD-TO-UUID', name: 'OperationUUID', label: 'Operation Key', abapType: 'UUID', type: 'sysuuid_x16', isKey: true, isMandatory: true, semanticRole: 'KEY' },
+        { id: 'FLD-TO-PAR', name: 'TraceUUID', label: 'Parent Trace Key', abapType: 'UUID', type: 'sysuuid_x16', isKey: false, isMandatory: true, semanticRole: 'PARENT_KEY' },
+        { id: 'FLD-TO-TAB', name: 'TableName', label: 'Database Table', abapType: 'CHAR', type: 'abap.char', length: 30, isKey: false, isMandatory: true, semanticRole: 'OBJECT_NAME' },
+        { id: 'FLD-TO-DUR', name: 'DurationMs', label: 'Duration (ms)', abapType: 'INT4', type: 'abap.int4', isKey: false, isMandatory: true, semanticRole: 'NUMBER' }
+      ]
+    });
+  }
+
+  _buildDynamicBasisArchetype(cleanTcode, tcode, description = '', businessArea = '') {
+    const cleanDesc = String(description || `${tcode} Operations`).trim();
+    const tokens = cleanDesc
+      .replace(/[^a-zA-Z0-9\s]/g, ' ')
+      .split(/\s+/)
+      .filter((w) => w.length > 2 && !['sap', 'the', 'and', 'for', 'with', 'display', 'edit', 'maintain'].includes(w.toLowerCase()))
+      .slice(0, 2)
+      .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase());
+    const rootSuffix = tokens.join('') || 'Record';
+    return this._buildBasisSubArchetype({
+      cleanTcode,
+      tcode,
+      domainTitle: `${cleanDesc} (${tcode})`,
+      rootSuffix,
+      childSuffix: `${rootSuffix}Item`,
+      relName: `_${rootSuffix}Items`,
+      parentKeyName: 'RecordUUID',
+      rapScenario: 'MANAGED_WITH_DRAFT',
+      isDraftEnabled: true,
+      requirements: [
+        {
+          requirementId: `REQ-${cleanTcode}-001`,
+          title: `${cleanDesc} Management (${tcode})`,
+          category: 'FUNCTIONAL',
+          priority: 'MUST_HAVE',
+          status: 'DRAFT',
+          sourceType: 'DISCOVERY_ASSESSMENT',
+          source: 'DOMAIN_ARCHETYPE',
+          description: `Modernized SAP Fiori workspace for ${tcode} (${cleanDesc})${businessArea ? ` in ${businessArea}` : ''}.`,
+          acceptanceCriteria: [`Filter and manage ${tcode} records by DocumentKey, Category, OwnerUser, and Status.`]
+        }
+      ],
+      rootFields: [
+        { id: 'FLD-UUID', name: 'RecordUUID', label: 'Technical Key', abapType: 'UUID', type: 'sysuuid_x16', isKey: true, isMandatory: true, semanticRole: 'KEY' },
+        { id: 'FLD-KEY', name: 'DocumentKey', label: `${rootSuffix} ID`, abapType: 'CHAR', type: 'abap.char', length: 30, isKey: false, isMandatory: true, semanticRole: 'BUSINESS_KEY' },
+        { id: 'FLD-DESC', name: 'Description', label: 'Description', abapType: 'CHAR', type: 'abap.char', length: 80, isKey: false, isMandatory: true, semanticRole: 'TEXT' },
+        { id: 'FLD-CAT', name: 'Category', label: 'Category', abapType: 'CHAR', type: 'abap.char', length: 20, isKey: false, isMandatory: false, semanticRole: 'CODE' },
+        { id: 'FLD-OWNER', name: 'OwnerUser', label: 'Owner', abapType: 'CHAR', type: 'abap.char', length: 12, isKey: false, isMandatory: false, semanticRole: 'CREATED_BY' },
+        { id: 'FLD-DATE', name: 'EffectiveDate', label: 'Effective Date', abapType: 'DATS', type: 'abap.dats', isKey: false, isMandatory: false, semanticRole: 'DATE' },
+        { id: 'FLD-STAT', name: 'Status', label: 'Status', abapType: 'CHAR', type: 'abap.char', length: 16, isKey: false, isMandatory: true, semanticRole: 'STATUS' }
+      ],
+      childFields: [
+        { id: 'FLD-ITM-UUID', name: 'ItemUUID', label: 'Item Key', abapType: 'UUID', type: 'sysuuid_x16', isKey: true, isMandatory: true, semanticRole: 'KEY' },
+        { id: 'FLD-ITM-PAR', name: 'RecordUUID', label: 'Parent Key', abapType: 'UUID', type: 'sysuuid_x16', isKey: false, isMandatory: true, semanticRole: 'PARENT_KEY' },
+        { id: 'FLD-ITM-SEQ', name: 'ItemNumber', label: 'Item No.', abapType: 'INT4', type: 'abap.int4', isKey: false, isMandatory: true, semanticRole: 'NUMBER' },
+        { id: 'FLD-ITM-NAME', name: 'AttributeName', label: 'Attribute', abapType: 'CHAR', type: 'abap.char', length: 30, isKey: false, isMandatory: true, semanticRole: 'CODE' },
+        { id: 'FLD-ITM-VAL', name: 'AttributeValue', label: 'Value', abapType: 'CHAR', type: 'abap.char', length: 60, isKey: false, isMandatory: true, semanticRole: 'TEXT' }
       ]
     });
   }

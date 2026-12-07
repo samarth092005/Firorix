@@ -467,32 +467,7 @@ export const PreviewValidationView: React.FC<PreviewValidationViewProps> = ({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', padding: '4px 0' }}>
-      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-        {([
-          ['PREVIEW', 'Live Preview'],
-          ['BACKEND_RAP', 'RAP Backend'],
-          ['CONNECTIVITY_SOP', 'Connectivity SOP']
-        ] as const).map(([tabId, label]) => (
-          <button
-            key={tabId}
-            type="button"
-            onClick={() => setActivePillarTab(tabId)}
-            style={{
-              padding: '7px 14px',
-              borderRadius: '8px',
-              border: activePillarTab === tabId ? '1px solid #0066FF' : '1px solid #CBD5E1',
-              backgroundColor: activePillarTab === tabId ? '#EFF6FF' : '#FFFFFF',
-              color: activePillarTab === tabId ? '#0052CC' : '#334155',
-              fontSize: '12.5px',
-              fontWeight: 600,
-              cursor: 'pointer'
-            }}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
-      {/* Live Fiori Preview + Copilot Workspace */}
+      {/* Live Fiori Preview + Copilot Workspace (RAP Backend & Connectivity SOP live in Build / Export & Connect) */}
       {activePillarTab === 'PREVIEW' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
           {/* Top Banner: Local Preview Status & Controls */}

@@ -117,6 +117,9 @@ export const ArchitectureDesigner: React.FC<ArchitectureDesignerProps> = ({
   const [draftTable, setDraftTable] = useState<string>('');
   const [serviceProtocol, setServiceProtocol] = useState<string>('ODATA_V4_UI');
   const [legacyDelegate, setLegacyDelegate] = useState<string>('');
+  const [authObject, setAuthObject] = useState<string>('');
+  const [securityRoles, setSecurityRoles] = useState<string>('');
+  const [dclField, setDclField] = useState<string>('');
   const [isDirty, setIsDirty] = useState<boolean>(false);
   const [showAdvanced, setShowAdvanced] = useState<boolean>(false);
 
@@ -128,6 +131,10 @@ export const ArchitectureDesigner: React.FC<ArchitectureDesignerProps> = ({
     setDraftTable(arch.rootEntity?.draftTableName || '');
     setServiceProtocol(arch.serviceProtocol || 'ODATA_V4_UI');
     setLegacyDelegate(arch.legacyDelegate || '');
+    const sec = (arch as any).security || (project as any).securitySpec || {};
+    setAuthObject(sec.authObject || '');
+    setSecurityRoles(Array.isArray(sec.roles) ? sec.roles.join(', ') : (sec.roles || ''));
+    setDclField(sec.dclField || '');
     setIsDirty(false);
   };
 
@@ -198,7 +205,13 @@ export const ArchitectureDesigner: React.FC<ArchitectureDesignerProps> = ({
           ...architecture.rootEntity,
           tableName: rootTable || architecture.rootEntity.tableName,
           draftTableName: effectiveDraft ? (draftTable || `${(rootTable || architecture.rootEntity.tableName).slice(0, 14)}_D`) : null
-        } : null
+        } : null,
+        security: {
+          authorizationStrategy: (authObject.trim() || securityRoles.trim()) ? 'ROLE_AND_DCL' : undefined,
+          authObject: authObject.trim() || undefined,
+          roles: securityRoles.split(',').map((r) => r.trim()).filter(Boolean),
+          dclField: dclField.trim() || undefined
+        }
       };
       const res = await frontendGenerationProjectService.updateArchitecture(project.projectId, patch);
       syncFromArchitecture(res.architecture);
@@ -676,6 +689,35 @@ export const ArchitectureDesigner: React.FC<ArchitectureDesignerProps> = ({
                     </div>
                   </div>
                 )}
+
+                <div style={{ marginTop: '14px', paddingTop: '12px', borderTop: '1px solid #E2E8F0' }}>
+                  <div style={{ fontSize: '12px', fontWeight: 700, color: '#334155', marginBottom: '8px' }}>
+                    Security &amp; Authorizations (Gate 10)
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '8px' }}>
+                    <input
+                      type="text"
+                      placeholder="Roles (e.g. Z_VOB_APPROVER, Requester)"
+                      value={securityRoles}
+                      onChange={(e) => { setSecurityRoles(e.target.value); setIsDirty(true); }}
+                      style={{ padding: '6px 10px', border: '1px solid #CBD5E1', borderRadius: '6px', fontSize: '12px' }}
+                    />
+                    <input
+                      type="text"
+                      placeholder="Auth Object (e.g. Z_VOB)"
+                      value={authObject}
+                      onChange={(e) => { setAuthObject(e.target.value); setIsDirty(true); }}
+                      style={{ padding: '6px 10px', border: '1px solid #CBD5E1', borderRadius: '6px', fontSize: '12px' }}
+                    />
+                    <input
+                      type="text"
+                      placeholder="DCL Filter Field (e.g. CompanyCode)"
+                      value={dclField}
+                      onChange={(e) => { setDclField(e.target.value); setIsDirty(true); }}
+                      style={{ padding: '6px 10px', border: '1px solid #CBD5E1', borderRadius: '6px', fontSize: '12px' }}
+                    />
+                  </div>
+                </div>
               </>
             )}
           </div>

@@ -140,8 +140,13 @@ export class SapTransactionDiscoveryAdapter {
   /**
    * Probes the SAP ABAP Development Tools (ADT) interface on S21.
    * Reports authorization status honestly (e.g. HTTP 403 Forbidden).
+   * Caches 200/403 probe results for 5 minutes to avoid redundant round-trips.
    */
   async probeAdtInterface() {
+    const now = Date.now();
+    if (this._adtProbeCache && (now - this._adtProbeCache.ts) < 5 * 60 * 1000) {
+      return this._adtProbeCache.result;
+    }
     try {
       const response = await this.btpAdapter.executeRequest({
         path: '/sap/bc/adt/discovery',
@@ -159,7 +164,7 @@ export class SapTransactionDiscoveryAdapter {
             `[S21 ADT 403 Diagnostics] originHint=${diag.originHint} sapErrorCode=${diag.sapErrorCode || 'NONE'} server=${diag.responseHeaders?.server || 'NONE'} sapSystem=${diag.responseHeaders?.sapSystem || 'NONE'} sapClient=${diag.responseHeaders?.sapClient || 'NONE'}`
           );
         }
-        return {
+        const res403 = {
           accessible: false,
           httpStatus: 403,
           status: 'UNAUTHORIZED',
@@ -172,15 +177,19 @@ export class SapTransactionDiscoveryAdapter {
             'Alternative: Custom read-only OData service (e.g. Z_Fiorify_DISCOVERY_SRV) with S_TABU_DIS (Activity 03) for TSTC/TSTCT/TADIR'
           ]
         };
+        this._adtProbeCache = { ts: now, result: res403 };
+        return res403;
       }
 
       if (response.success && response.httpStatus === 200) {
-        return {
+        const res200 = {
           accessible: true,
           httpStatus: 200,
           status: 'AUTHORIZED',
           message: 'SAP ADT discovery service is accessible.'
         };
+        this._adtProbeCache = { ts: now, result: res200 };
+        return res200;
       }
 
       return {

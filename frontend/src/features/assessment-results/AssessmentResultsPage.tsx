@@ -21,11 +21,9 @@ import {
   StatusBadge
 } from '../../components/common';
 import { AssessmentHeader } from './components/AssessmentHeader';
-import { ExecutiveSummary } from './components/ExecutiveSummary';
 import { CandidateComparison } from './components/CandidateComparison';
 import { RecommendationPanel } from './components/RecommendationPanel';
 import { AssessmentExportModal } from './components/AssessmentExportModal';
-import { DiscoveryDetailsModal } from './components/DiscoveryDetailsModal';
 import { ModernizationDecisionPanel } from './components/ModernizationDecisionPanel';
 import {
   BucketizedEvidenceItem,
@@ -99,7 +97,6 @@ export const AssessmentResultsPage: React.FC = () => {
   }, [tabQueryRaw]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isExportOpen, setIsExportOpen] = useState<boolean>(false);
-  const [isDiscoveryDetailsOpen, setIsDiscoveryDetailsOpen] = useState<boolean>(false);
   const [selectedCandidateAppIds, setSelectedCandidateAppIds] = useState<string[]>([]);
   const [showAlternativeComparison, setShowAlternativeComparison] = useState<boolean>(false);
 
@@ -135,14 +132,17 @@ export const AssessmentResultsPage: React.FC = () => {
           const knownPrograms: Record<string, { program: string; package: string; description: string; role: string; area: string }> = {
             MIGO: { program: 'SAPLMIGO', package: 'MB', description: 'Goods Movement', role: 'SAP_BR_WAREHOUSE_CLERK', area: 'Materials Management (MM)' },
             ME21N: { program: 'SAPLMEGUI', package: 'ME', description: 'Create Purchase Order', role: 'SAP_BR_PURCHASER', area: 'Sourcing & Procurement' },
+            ME51N: { program: 'SAPLMEGUI', package: 'ME', description: 'Create Purchase Requisition', role: 'SAP_BR_EMPLOYEE_PROCUREMENT', area: 'Materials Management — Purchasing (MM-PUR)' },
             VA01: { program: 'SAPMV45A', package: 'VA', description: 'Create Sales Order', role: 'SAP_BR_INTERNAL_SALES_REP', area: 'Sales & Distribution' },
+            VL01N: { program: 'SAPMV50A', package: 'VL', description: 'Create Outbound Delivery with Order Reference', role: 'SAP_BR_SHIPPING_SPECIALIST', area: 'Sales and Distribution — Shipping (SD-SHP)' },
+            LT01: { program: 'SAPML03T', package: 'LVS', description: 'Create Transfer Order', role: 'SAP_BR_WAREHOUSE_CLERK', area: 'Warehouse Management (LE-WM)' },
             FB01: { program: 'SAPMF05A', package: 'FBAS', description: 'Post Document', role: 'SAP_BR_GL_ACCOUNTANT', area: 'Financial Accounting' },
             FB50: { program: 'SAPMF05A', package: 'FBAS', description: 'Enter G/L Account Document', role: 'SAP_BR_GL_ACCOUNTANT', area: 'Financial Accounting' },
             'F-53': { program: 'SAPMF05A', package: 'FBAS', description: 'Post Outgoing Payments - For Suppliers', role: 'SAP_BR_AP_ACCOUNTANT', area: 'Financial Accounting' },
             'F-28': { program: 'SAPMF05A', package: 'FBAS', description: 'Post Incoming Payments - For Customers', role: 'SAP_BR_AR_ACCOUNTANT', area: 'Financial Accounting' },
             ST22: { program: 'SAPMS380', package: 'SABP', description: 'ABAP Dump Analysis (ABAP Runtime Errors)', role: 'SAP_BR_ADMINISTRATOR', area: 'SAP Basis & Diagnostics' },
             BP: { program: 'SAPLBUS_LOCATOR', package: 'BUPA', description: 'Maintain Business Partner', role: 'SAP_BR_MASTER_DATA_SPECIALIST', area: 'Cross-Application' },
-            MIRO: { program: 'SAPLMR1M', package: 'MRM', description: 'Enter Incoming Invoice', role: 'SAP_BR_AP_ACCOUNTANT', area: 'Materials Management (MM)' }
+            MIRO: { program: 'SAPLMR1M', package: 'MRM', description: 'Enter Incoming Invoice', role: 'SAP_BR_AP_ACCOUNTANT', area: 'Materials Management — Invoice Verification (MM-IV)' }
           };
           const known = knownPrograms[cleanTcode];
           try {
@@ -152,13 +152,13 @@ export const AssessmentResultsPage: React.FC = () => {
               systemId: 'S21',
               client: '200',
               targetRelease: 'SAP S/4HANA 2023 Private Edition',
-              programName: known?.program || (cleanTcode.startsWith('Z') ? `Z_${cleanTcode}` : 'SAP_RUNTIME'),
-              packageName: known?.package || (cleanTcode.startsWith('Z') ? 'Z_CUSTOM' : 'CORE'),
-              businessArea: known?.area || (cleanTcode.startsWith('Z') ? 'Custom Extension' : 'Core Enterprise Process'),
+              programName: known?.program || (cleanTcode.startsWith('Z') ? 'PENDING_INTAKE' : 'Not verified'),
+              packageName: known?.package || (cleanTcode.startsWith('Z') ? 'CUSTOM_INTAKE' : 'Not verified'),
+              businessArea: known?.area || (cleanTcode.startsWith('Z') ? 'Custom Extension' : 'Not verified'),
               classification: (cleanTcode.startsWith('Z') || cleanTcode.startsWith('Y')) ? 'CUSTOM' : 'STANDARD',
               status: 'IN_PROGRESS',
               businessContext: {
-                businessProcess: known?.area || 'Core Enterprise Process',
+                businessProcess: known?.area || 'Not verified',
                 primaryScenario: `Operational execution of ${cleanTcode}`,
                 selectedRequirements: ['Real-time dictionary validation', 'Authorization check'],
                 expectedFunctionality: ['Screen navigation', 'Data persistence'],
@@ -166,16 +166,16 @@ export const AssessmentResultsPage: React.FC = () => {
                 businessCriticality: 'HIGH'
               },
               applicationRequirements: {
-                relevantBusinessRole: known?.role || 'SAP_BR_ADMINISTRATOR',
-                knownODataService: 'ODATA_V4_CORE',
+                relevantBusinessRole: known?.role || '',
+                knownODataService: '',
                 requiredFunctionality: ['Standard Transaction Processing'],
                 knownLimitations: 'None documented for baseline',
                 targetReleaseProfile: 'SAP S/4HANA 2023 Private Edition',
                 isUserProvidedUnverified: false
               },
               discoveryMetadata: {
-                programName: known?.program || 'SAP_RUNTIME',
-                packageName: known?.package || 'CORE',
+                programName: known?.program || 'Not verified',
+                packageName: known?.package || 'Not verified',
                 sourceClassification: (cleanTcode.startsWith('Z') || cleanTcode.startsWith('Y')) ? 'CUSTOM' : 'STANDARD'
               } as any
             });
@@ -286,9 +286,18 @@ export const AssessmentResultsPage: React.FC = () => {
           const rec = evidenceEngine.generateRecommendation(target, primaryCandidate, compat, sysAvail);
 
           const hasNoStandardApp = !enrichedMatchingApp && catCandidates.length === 0;
+          const sanitizeAction = (rawAction: string) => {
+            if (target?.status === 'APPROVED' && /approval is invalid|retained in review/i.test(rawAction)) {
+              return hasNoStandardApp
+                ? `Approved for Custom Fiori App build (${target?.tcode || ''}) in Generation Studio.`
+                : `Approved for Standard SAP Fiori adoption (${primaryCandidate?.appId || target?.tcode || ''}).`;
+            }
+            return rawAction;
+          };
           const finalRec: AssessmentRecommendation = hasNoStandardApp
             ? {
                 ...rec,
+                recommendedAction: sanitizeAction(rec.recommendedAction),
                 outcome: 'BUILD',
                 canonicalOutcome: 'BUILD',
                 businessOutcome: 'BUILD'
@@ -297,7 +306,7 @@ export const AssessmentResultsPage: React.FC = () => {
             ? {
                 outcome: target.recommendation.outcome,
                 canonicalOutcome: target.recommendation.canonicalOutcome || evidenceEngine.mapToCanonicalOutcome(target.recommendation.outcome, sysAvail),
-                recommendedAction: target.recommendation.recommendedAction || target.recommendation.action || target.rationale || rec.recommendedAction,
+                recommendedAction: sanitizeAction(target.recommendation.recommendedAction || target.recommendation.action || target.rationale || rec.recommendedAction),
                 supportingEvidence: target.recommendation.supportingEvidence || target.evidenceNotes || rec.supportingEvidence,
                 knownLimitations: target.recommendation.knownLimitations || rec.knownLimitations,
                 outstandingChecks: target.recommendation.outstandingChecks || target.recommendation.prerequisites || rec.outstandingChecks,
@@ -380,41 +389,42 @@ export const AssessmentResultsPage: React.FC = () => {
 
     // 1. Case B: NO Standard App in Catalogue -> 100% Functional Gap (Custom Clean Core RAP Build)
     if (candidates.length === 0) {
+      const displayProg = assessment.programName && assessment.programName !== 'PENDING_VERIFICATION' ? assessment.programName : 'Classic SAP GUI Screen';
       return [
         {
           requirementId: 'REQ-RAP-01',
-          requirementTitle: 'Dynpro Screen Modernization & Interaction',
+          requirementTitle: 'Screen Modernization & Interaction',
           coverageStatus: 'NOT_SUPPORTED' as const,
-          gapExplanation: `Classic Dynpro Screen ${assessment.screenNumber || '0100'} (Program ${assessment.programName || 'SAPMS380'}) requires re-architecting into modern SAP Fiori Elements List Report and Object Page.`,
-          evidence: `S21 DDIC Screen ${assessment.screenNumber || '0100'} • 0% Catalogue Successor Coverage`
+          gapExplanation: `${displayProg} (Screen ${assessment.screenNumber || '0100'}) requires modernizing into a responsive Fiori List Report and Object Page.`,
+          evidence: `No standard Fiori successor in catalog`
         },
         {
           requirementId: 'REQ-RAP-02',
-          requirementTitle: 'Selection Parameters & Variant Filtering',
+          requirementTitle: 'Selection Parameters & Filtering',
           coverageStatus: 'NOT_SUPPORTED' as const,
-          gapExplanation: `Classic SELECT-OPTIONS & selection-screen parameters will transition to a dynamic Fiori Smart Filter Bar with semantic value helps.`,
-          evidence: `S21 Program Parameters -> Target CDS View Entity @UI.selectionField`
+          gapExplanation: `Legacy selection-screen parameters will transition to a Fiori Filter Bar with standard value helps.`,
+          evidence: `Mapped to Fiori Filter & Selection fields`
         },
         {
           requirementId: 'REQ-RAP-03',
           requirementTitle: 'Transactional Processing & Business Logic',
           coverageStatus: 'NOT_SUPPORTED' as const,
-          gapExplanation: `Legacy Dynpro PBO/PAI modules and COMMIT WORK sequences transition to an ABAP RAP Managed Behavior Definition (bdef) with atomic determinations and validations.`,
-          evidence: `Clean Core Tier 2 Managed Saver Architecture (ABAP Cloud)`
+          gapExplanation: `Classic transaction save & validation flow transitions to a Clean Core managed behavior with draft support.`,
+          evidence: `Upgrade-safe Clean Core business logic`
         },
         {
           requirementId: 'REQ-RAP-04',
           requirementTitle: 'Authorization & Security Enforcement',
           coverageStatus: 'SUPPORTED' as const,
-          gapExplanation: `S_TCODE and S_TABU_DIS authorization profiles map cleanly to RAP Global & Instance Authorization methods in ABAP Cloud.`,
-          evidence: `SU24 / PFCG profiles mapped to target RAP Service Binding`
+          gapExplanation: `Existing SAP transaction and data authorization checks map to role-based access in the new Fiori app.`,
+          evidence: `Standard SAP authorization model preserved`
         },
         {
           requirementId: 'REQ-RAP-05',
-          requirementTitle: 'Data Model & Analytical Projections',
+          requirementTitle: 'Data Model & Projections',
           coverageStatus: 'NOT_SUPPORTED' as const,
-          gapExplanation: `Classic ALV grid and WRITE statements transition to CDS View Entity (v2) projections with @UI.lineItem and @Search annotations.`,
-          evidence: `Target CDS Interface View Z_I_${cleanTcode}_M`
+          gapExplanation: `Classic list/table output transitions to Clean Core CDS entities with OData V4 search and table columns.`,
+          evidence: `Clean Core CDS View Entity projection`
         }
       ];
     }
@@ -456,6 +466,103 @@ export const AssessmentResultsPage: React.FC = () => {
           coverageStatus: 'PARTIALLY_SUPPORTED' as const,
           gapExplanation: 'Modern PDF forms via SAP Output Management replace legacy Dynpro spool output.',
           evidence: 'Simplification Item: Output Management for Financials'
+        }
+      ];
+    }
+
+    if (cleanTcode === 'ME51N' || cleanTcode === 'ME52N' || cleanTcode === 'ME53N') {
+      return [
+        {
+          requirementId: 'REQ-PR-01',
+          requirementTitle: 'Purchase Requisition Header & Item Entry (EBAN)',
+          coverageStatus: 'SUPPORTED' as const,
+          gapExplanation: `Standard application ${candidates[0].appId} (${candidates[0].appName}) supports PR item creation, material/service assignment, and delivery date scheduling.`,
+          evidence: `FAL Procurement Scope for ${candidates[0].appId}`
+        },
+        {
+          requirementId: 'REQ-PR-02',
+          requirementTitle: 'Account Assignment (EBKN) & Cost Center Allocation',
+          coverageStatus: 'SUPPORTED' as const,
+          gapExplanation: 'Supports cost center, WBS element, and G/L account assignment per requisition item.',
+          evidence: 'MMPUR_REQ_SSP_MAINTAIN_SRV / MM_PUR_PR_PROFNL_MAINTAIN_SRV'
+        },
+        {
+          requirementId: 'REQ-PR-03',
+          requirementTitle: 'Source of Supply Determination & Catalog Items',
+          coverageStatus: 'SUPPORTED' as const,
+          gapExplanation: 'Automatic source determination from contracts, info records, and self-service catalogs.',
+          evidence: 'SAP S/4HANA Purchasing Source Determination'
+        },
+        {
+          requirementId: 'REQ-PR-04',
+          requirementTitle: 'Flexible Workflow for Requisition Approval',
+          coverageStatus: 'SUPPORTED' as const,
+          gapExplanation: 'Configurable item/overall release workflow replacing classic M_BANF_* release strategies.',
+          evidence: 'Flexible Workflow for Purchase Requisitions'
+        }
+      ];
+    }
+
+    if (cleanTcode === 'MIRO' || cleanTcode === 'MIR7') {
+      return [
+        {
+          requirementId: 'REQ-IV-01',
+          requirementTitle: '3-Way Match (PO, Goods Receipt & Supplier Invoice)',
+          coverageStatus: 'SUPPORTED' as const,
+          gapExplanation: `Standard application ${candidates[0].appId} (${candidates[0].appName}) validates invoice items against PO quantities and GR postings.`,
+          evidence: `FAL MM-IV Scope for ${candidates[0].appId}`
+        },
+        {
+          requirementId: 'REQ-IV-02',
+          requirementTitle: 'Price/Quantity Variance & Tolerance Checks',
+          coverageStatus: 'SUPPORTED' as const,
+          gapExplanation: 'Supports automatic blocking/variance tolerances and unplanned delivery costs.',
+          evidence: 'MM-IV Tolerance & Blocking Engine'
+        },
+        {
+          requirementId: 'REQ-IV-03',
+          requirementTitle: 'Tax Code Calculation & Withholding Tax',
+          coverageStatus: 'SUPPORTED' as const,
+          gapExplanation: 'Real-time tax calculation, balance check, and credit memo/subsequent debit handling.',
+          evidence: 'S/4HANA Invoice Tax & Balance Engine'
+        }
+      ];
+    }
+
+    if (cleanTcode === 'VL01N' || cleanTcode === 'VL02N' || cleanTcode === 'VL03N') {
+      return [
+        {
+          requirementId: 'REQ-SHP-01',
+          requirementTitle: 'Outbound Delivery Creation from Sales Order',
+          coverageStatus: 'SUPPORTED' as const,
+          gapExplanation: `Standard application ${candidates[0].appId} (${candidates[0].appName}) handles delivery due list, route, and shipping point assignment.`,
+          evidence: `FAL SD-SHP Scope for ${candidates[0].appId}`
+        },
+        {
+          requirementId: 'REQ-SHP-02',
+          requirementTitle: 'Picking, Packing & Post Goods Issue (PGI)',
+          coverageStatus: 'SUPPORTED' as const,
+          gapExplanation: 'Integrated picking status, warehouse transfer, and PGI execution.',
+          evidence: 'LE-SHP Delivery & PGI Services'
+        }
+      ];
+    }
+
+    if (cleanTcode.startsWith('LT') || cleanTcode.startsWith('LI') || assessment.packageName === 'LVS') {
+      return [
+        {
+          requirementId: 'REQ-WM-01',
+          requirementTitle: 'LE-WM Transfer Order & Storage Bin Processing',
+          coverageStatus: 'PARTIALLY_SUPPORTED' as const,
+          gapExplanation: 'WebGUI tile only — no native Fiori OData app exists for classic LE-WM. LE-WM compatibility scope usage rights ended in 2025 (final transition 31 May 2026).',
+          evidence: 'SAP Note 2269324 (LE-WM Compatibility Scope -> EWM / Stock Room Management)'
+        },
+        {
+          requirementId: 'REQ-WM-02',
+          requirementTitle: 'Target Migration Path (EWM / Stock Room Management)',
+          coverageStatus: 'NOT_SUPPORTED' as const,
+          gapExplanation: 'Plan migration to SAP EWM (embedded or decentralized) or Stock Room Management; use WebGUI tile only as a short-term bridge.',
+          evidence: `Package ${assessment.packageName || 'LVS'} (LE-WM)`
         }
       ];
     }
@@ -619,8 +726,8 @@ export const AssessmentResultsPage: React.FC = () => {
       {/* Breadcrumb Navigation */}
       <Breadcrumbs
         items={[
-          { label: 'Overview', to: '/overview' },
-          { label: 'Assessment Results', to: '/assessment-results' },
+          { label: 'Transaction Discovery', to: '/transaction-discovery' },
+          { label: 'Assessment History', to: '/assessment-history' },
           { label: `${assessment.tcode} Assessment` }
         ]}
       />
@@ -628,7 +735,6 @@ export const AssessmentResultsPage: React.FC = () => {
       {/* Assessment Header */}
       <AssessmentHeader
         assessment={assessment}
-        onOpenDiscoveryDetails={() => setIsDiscoveryDetailsOpen(true)}
         onOpenExportModal={() => setIsExportOpen(true)}
       />
 
@@ -679,25 +785,6 @@ export const AssessmentResultsPage: React.FC = () => {
           );
         })}
         </div>
-
-        {(() => {
-          const idx = tabs.findIndex((t) => t.key === activeTab);
-          if (idx >= 0 && idx < tabs.length - 1) {
-            const nextTab = tabs[idx + 1];
-            return (
-              <button
-                type="button"
-                className="fiori-btn fiori-btn-primary"
-                onClick={() => handleTabChange(nextTab.key)}
-                style={{ fontSize: '12px', height: '30px', padding: '0 12px', display: 'inline-flex', alignItems: 'center', gap: '5px', marginBottom: '4px' }}
-              >
-                <span>Next: {nextTab.label.replace(/^\d+\.\s*/, '')}</span>
-                <ArrowRight size={13} />
-              </button>
-            );
-          }
-          return null;
-        })()}
       </div>
 
       {/* ========================================================================= */}
@@ -736,13 +823,15 @@ export const AssessmentResultsPage: React.FC = () => {
                 {isStandardMatch ? <ShieldCheck size={24} /> : <Sparkles size={24} />}
               </div>
               <div>
-                <div style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', color: isStandardMatch ? '#15803D' : '#8C19C5', letterSpacing: '0.5px' }}>
-                  STRATEGIC VERDICT: {isStandardMatch ? 'ADD_AND_CONFIGURE' : 'BUILD'}
+                <div style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', color: isStandardMatch ? (/sap gui for html|webgui/i.test(primaryCandidate?.uiTechnology || '') ? '#B45309' : '#15803D') : '#8C19C5', letterSpacing: '0.5px' }}>
+                  {isStandardMatch ? (/sap gui for html|webgui/i.test(primaryCandidate?.uiTechnology || '') ? 'RECOMMENDED: TRANSITIONAL WEBGUI TILE' : 'RECOMMENDED: STANDARD SAP FIORI APP') : 'RECOMMENDED: CUSTOM FIORI APP'}
                 </div>
                 <h2 style={{ margin: '4px 0 6px 0', fontSize: '18px', fontWeight: 700, color: '#0F172A' }}>
                   {isStandardMatch
-                    ? `Add & Configure Standard SAP Fiori Application (${primaryCandidate?.appId} — ${primaryCandidate?.appName})`
-                    : `Custom Clean Core RAP Modernization Required (${assessment.tcode})`}
+                    ? /sap gui for html|webgui/i.test(primaryCandidate?.uiTechnology || '')
+                      ? `Use Transitional WebGUI Tile (${primaryCandidate?.appId} — ${primaryCandidate?.appName})`
+                      : `Use Standard SAP Fiori App (${primaryCandidate?.appId} — ${primaryCandidate?.appName})`
+                    : `Build Custom Fiori App for ${assessment.tcode}`}
                 </h2>
                 <p style={{ margin: 0, fontSize: '13px', color: '#475569', maxWidth: '720px', lineHeight: 1.5 }}>
                   {recommendation.recommendedAction}
@@ -754,7 +843,7 @@ export const AssessmentResultsPage: React.FC = () => {
               <button
                 type="button"
                 className="fiori-btn fiori-btn-primary"
-                onClick={() => handleTabChange(isStandardMatch ? 'FIT_GAP' : 'MODERNIZATION_DECISION')}
+                onClick={() => handleTabChange('FIT_GAP')}
                 style={{
                   display: 'flex',
                   alignItems: 'center',
@@ -764,11 +853,27 @@ export const AssessmentResultsPage: React.FC = () => {
                 }}
               >
                 <Sparkles size={14} />{' '}
-                {isStandardMatch ? 'Inspect Fit-Gap Scope' : 'Commission Custom Build (Stage 3)'}
+                Review Fit-Gap Scope
                 <ArrowRight size={14} />
               </button>
             </div>
           </div>
+
+          {(assessment.packageName === 'LVS' || /^L[TI]\d+/i.test(assessment.tcode || '')) && (
+            <div
+              style={{
+                backgroundColor: '#FEF2F2',
+                border: '1px solid #FCA5A5',
+                borderRadius: '8px',
+                padding: '12px 16px',
+                color: '#991B1B',
+                fontSize: '13px',
+                lineHeight: 1.5
+              }}
+            >
+              <strong>LE-WM Compatibility Scope Expired (SAP Note 2269324):</strong> Classic Warehouse Management (package LVS) usage rights ended in 2025 (final transition 31 May 2026). Plan migration to <strong>SAP EWM (embedded/decentralized)</strong> or <strong>Stock Room Management</strong>; use a WebGUI tile only as a short-term bridge.
+            </div>
+          )}
 
           {/* Independent 5-Dimension Metrics Bar */}
           <div
@@ -790,42 +895,59 @@ export const AssessmentResultsPage: React.FC = () => {
                   </span>
                   <div style={{ display: 'flex', alignItems: 'baseline', gap: '6px' }}>
                     <span style={{ fontSize: '20px', fontWeight: 800, color: 'var(--fiori-navy, #102A43)' }}>
-                      {independentMetrics?.evidenceCompleteness || evidenceScore?.totalScore || 85}%
+                      {evidenceScore?.totalScore !== undefined
+                        ? `${evidenceScore.totalScore}%`
+                        : independentMetrics?.evidenceCompleteness !== undefined
+                          ? `${independentMetrics.evidenceCompleteness}%`
+                          : 'Not verified'}
                     </span>
-                    <span style={{ fontSize: '11px', color: '#16A34A', fontWeight: 600 }}>SUBSTANTIAL</span>
+                    <span style={{ fontSize: '11px', color: '#16A34A', fontWeight: 600 }}>
+                      {evidenceScore?.totalScore !== undefined ? 'VERIFIED' : 'BACKEND'}
+                    </span>
                   </div>
                   <p style={{ margin: 0, fontSize: '11px', color: '#64748B', lineHeight: 1.3 }}>
-                    Verified DDIC (25%), FAL (25%), Release (20%), Services (15%).
+                    DDIC, FAL, Release &amp; Service verification breakdown.
                   </p>
                 </div>
 
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', borderLeft: '1px solid #F1F5F9', paddingLeft: '12px' }}>
                   <span style={{ fontSize: '11px', fontWeight: 700, color: '#64748B', textTransform: 'uppercase' }}>
-                    3. Functional Coverage
+                    2. Functional Coverage
                   </span>
                   <div style={{ display: 'flex', alignItems: 'baseline', gap: '6px' }}>
                     <span style={{ fontSize: '20px', fontWeight: 800, color: 'var(--fiori-navy, #102A43)' }}>
-                      {independentMetrics?.functionalCoverage || 95}%
+                      {(() => {
+                        const supportedCount = fitGapRows.filter((r) => r.coverageStatus === 'SUPPORTED').length;
+                        if (fitGapRows.length > 0 && supportedCount === fitGapRows.length) return '100%';
+                        if (typeof assessment.scoreCoverage === 'number' && assessment.scoreCoverage > 0) return `${assessment.scoreCoverage}%`;
+                        if (independentMetrics?.functionalCoverage !== undefined) return `${independentMetrics.functionalCoverage}%`;
+                        return 'Not verified';
+                      })()}
                     </span>
-                    <span style={{ fontSize: '11px', color: '#2563EB', fontWeight: 600 }}>HIGH FIT</span>
+                    <span style={{ fontSize: '11px', color: '#2563EB', fontWeight: 600 }}>
+                      {/sap gui for html|webgui/i.test(primaryCandidate?.uiTechnology || '') ? 'TRANSITIONAL' : 'FIT SCORE'}
+                    </span>
                   </div>
                   <p style={{ margin: 0, fontSize: '11px', color: '#64748B', lineHeight: 1.3 }}>
-                    Standard Fiori elements application matches business requirements.
+                    {/sap gui for html|webgui/i.test(primaryCandidate?.uiTechnology || '')
+                      ? 'Transitional WebGUI tile — plan native Fiori or EWM successor.'
+                      : 'Standard Fiori elements application match.'}
                   </p>
                 </div>
 
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', borderLeft: '1px solid #F1F5F9', paddingLeft: '12px' }}>
                   <span style={{ fontSize: '11px', fontWeight: 700, color: '#64748B', textTransform: 'uppercase' }}>
-                    4. S/4HANA Compatibility
+                    3. S/4HANA Compatibility
                   </span>
                   <div style={{ display: 'flex', alignItems: 'baseline', gap: '6px' }}>
                     <span style={{ fontSize: '20px', fontWeight: 800, color: 'var(--fiori-navy, #102A43)' }}>
-                      100%
+                      {compatibility?.status === 'COMPATIBLE'
+                        ? 'Compatible'
+                        : compatibility?.status || 'Not verified'}
                     </span>
-                    <span style={{ fontSize: '11px', color: '#16A34A', fontWeight: 600 }}>COMPATIBLE</span>
                   </div>
                   <p style={{ margin: 0, fontSize: '11px', color: '#64748B', lineHeight: 1.3 }}>
-                    S4CORE 108 SP0003 &amp; BASIS 758 SP0003 verified on S21.
+                    {assessment.release || 'SAP S/4HANA 2023'} compatibility status.
                   </p>
                 </div>
               </>
@@ -833,61 +955,59 @@ export const AssessmentResultsPage: React.FC = () => {
               <>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
                   <span style={{ fontSize: '11px', fontWeight: 700, color: '#64748B', textTransform: 'uppercase' }}>
-                    1. S21 DDIC Verification
+                    1. SAP Verification
                   </span>
                   <div style={{ display: 'flex', alignItems: 'baseline', gap: '6px' }}>
-                    <span style={{ fontSize: '20px', fontWeight: 800, color: '#107E3E' }}>
-                      100%
+                    <span style={{ fontSize: '20px', fontWeight: 800, color: assessment.programName && assessment.programName !== 'Not verified' && assessment.programName !== 'PENDING_INTAKE' ? '#107E3E' : '#64748B' }}>
+                      {assessment.programName && assessment.programName !== 'Not verified' && assessment.programName !== 'PENDING_INTAKE' ? 'Verified' : 'Custom / Pending'}
                     </span>
-                    <span style={{ fontSize: '11px', color: '#107E3E', fontWeight: 700 }}>DDIC VERIFIED</span>
                   </div>
                   <p style={{ margin: 0, fontSize: '11px', color: '#64748B', lineHeight: 1.3 }}>
-                    {assessment.programName || 'Program'} in package {assessment.packageName || 'CORE'} ({assessment.softwareComponent || 'SAP_BASIS'}).
+                    SAP transaction verification status.
                   </p>
                 </div>
 
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', borderLeft: '1px solid #F1F5F9', paddingLeft: '12px' }}>
                   <span style={{ fontSize: '11px', fontWeight: 700, color: '#64748B', textTransform: 'uppercase' }}>
-                    2. Catalogue Coverage
+                    2. Standard Fiori Match
                   </span>
                   <div style={{ display: 'flex', alignItems: 'baseline', gap: '6px' }}>
                     <span style={{ fontSize: '20px', fontWeight: 800, color: '#C25E00' }}>
-                      0%
+                      None
                     </span>
-                    <span style={{ fontSize: '11px', color: '#C25E00', fontWeight: 700 }}>100% GAP</span>
+                    <span style={{ fontSize: '11px', color: '#C25E00', fontWeight: 700 }}>CUSTOM BUILD</span>
                   </div>
                   <p style={{ margin: 0, fontSize: '11px', color: '#64748B', lineHeight: 1.3 }}>
-                    Zero standard replacement apps found in SAP Fiori Library (18,225+ apps).
+                    No standard SAP Fiori successor exists for this transaction.
                   </p>
                 </div>
 
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', borderLeft: '1px solid #F1F5F9', paddingLeft: '12px' }}>
                   <span style={{ fontSize: '11px', fontWeight: 700, color: '#64748B', textTransform: 'uppercase' }}>
-                    3. Clean Core Extensibility
+                    3. Clean Core Approach
                   </span>
                   <div style={{ display: 'flex', alignItems: 'baseline', gap: '6px' }}>
                     <span style={{ fontSize: '20px', fontWeight: 800, color: '#8C19C5' }}>
-                      Tier 2
+                      Upgrade-Safe
                     </span>
-                    <span style={{ fontSize: '11px', color: '#8C19C5', fontWeight: 700 }}>DEVELOPER CLOUD</span>
                   </div>
                   <p style={{ margin: 0, fontSize: '11px', color: '#64748B', lineHeight: 1.3 }}>
-                    ABAP Cloud Developer Extensibility on S/4HANA 2023 stack.
+                    Built without modifying standard SAP core objects.
                   </p>
                 </div>
 
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', borderLeft: '1px solid #F1F5F9', paddingLeft: '12px' }}>
                   <span style={{ fontSize: '11px', fontWeight: 700, color: '#64748B', textTransform: 'uppercase' }}>
-                    4. Target Architecture
+                    4. Target Application
                   </span>
                   <div style={{ display: 'flex', alignItems: 'baseline', gap: '6px' }}>
                     <span style={{ fontSize: '16px', fontWeight: 800, color: '#0F172A' }}>
-                      RAP MANAGED
+                      Custom Fiori App
                     </span>
                     <span style={{ fontSize: '11px', color: '#0070F2', fontWeight: 700 }}>ODATA V4</span>
                   </div>
                   <p style={{ margin: 0, fontSize: '11px', color: '#64748B', lineHeight: 1.3 }}>
-                    CDS View Entity (v2) + RAP Managed Behavior + Fiori Elements LR/OP.
+                    Fiori List Report &amp; Object Page with draft support.
                   </p>
                 </div>
               </>
@@ -929,13 +1049,7 @@ export const AssessmentResultsPage: React.FC = () => {
                   <span style={{ color: '#64748B' }}>Domain:</span> <strong>{assessment.businessArea}</strong>
                 </div>
                 <div>
-                  <span style={{ color: '#64748B' }}>Program:</span> <code style={{ fontSize: '11px' }}>{assessment.programName || 'N/A'}</code>
-                </div>
-                <div>
-                  <span style={{ color: '#64748B' }}>Package:</span> <code style={{ fontSize: '11px' }}>{assessment.packageName || 'N/A'}</code>
-                </div>
-                <div>
-                  <span style={{ color: '#64748B' }}>Landscape:</span> <strong>{assessment.systemId} ({assessment.client})</strong>
+                  <span style={{ color: '#64748B' }}>Release:</span> <strong>{assessment.release || 'SAP S/4HANA 2023'}</strong>
                 </div>
               </div>
             </div>
@@ -984,26 +1098,21 @@ export const AssessmentResultsPage: React.FC = () => {
                 </div>
               ) : (
                 <div>
-                  <div style={{ fontSize: '18px', fontWeight: 700, color: '#8C19C5', fontFamily: 'var(--font-mono)' }}>
-                    Z_I_{assessment.tcode.toUpperCase()}_M
+                  <div style={{ fontSize: '18px', fontWeight: 700, color: '#8C19C5' }}>
+                    Custom Fiori App ({assessment.tcode.toUpperCase()})
                   </div>
                   <div style={{ fontSize: '13px', fontWeight: 600, color: '#334155', marginTop: '2px' }}>
-                    Custom Managed RAP Application &amp; Fiori Elements UI
+                    Clean Core Managed Application &amp; Fiori UI
                   </div>
                 </div>
               )}
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', fontSize: '12px', borderTop: '1px solid #F1F5F9', paddingTop: '10px' }}>
                 <div>
-                  <span style={{ color: '#64748B' }}>UI Technology:</span> <strong>{primaryCandidate?.uiTechnology || 'Fiori Elements LR/OP'}</strong>
-                </div>
-                <div>
-                  <span style={{ color: '#64748B' }}>Protocol:</span> <strong>{primaryCandidate ? 'OData V4 / V2' : 'OData V4'}</strong>
-                </div>
-                <div>
                   <span style={{ color: '#64748B' }}>Primary Role:</span> <strong>
                     {primaryCandidate?.businessRoles?.[0] ||
-                     `Z_BR_${assessment.tcode.toUpperCase()}`}
+                     assessment.applicationRequirements?.relevantBusinessRole ||
+                     'Business User'}
                   </strong>
                 </div>
                 <div>
@@ -1012,22 +1121,6 @@ export const AssessmentResultsPage: React.FC = () => {
               </div>
             </div>
           </div>
-
-          {/* Compact 4-Pillar Executive Summary */}
-          <ExecutiveSummary
-            assessment={assessment}
-            evidenceScore={evidenceScore}
-            compatibility={compatibility}
-            systemAvailability={systemAvailability}
-            recommendation={recommendation}
-          />
-
-          {/* Action & Approval Bar */}
-          <RecommendationPanel
-            recommendation={recommendation}
-            assessment={assessment}
-            onAssessmentUpdated={(updated) => setAssessment(updated)}
-          />
         </div>
       )}
 
@@ -1061,11 +1154,10 @@ export const AssessmentResultsPage: React.FC = () => {
                   <tr key={idx}>
                     <td>
                       <div style={{ fontWeight: 600 }}>{fg.requirementTitle}</div>
-                      <code style={{ fontSize: '11px' }}>{fg.requirementId}</code>
                     </td>
                     <td>
-                      <div style={{ fontWeight: 600 }}>{candidates[0]?.appName || `Custom RAP Modernization`}</div>
-                      <code>{candidates[0]?.appId || `Z_I_${assessment.tcode.toUpperCase()}_M`}</code>
+                      <div style={{ fontWeight: 600 }}>{candidates[0]?.appName || `Custom Fiori App`}</div>
+                      <code>{candidates[0]?.appId || assessment.tcode.toUpperCase()}</code>
                     </td>
                     <td>
                       <StatusBadge status={fg.coverageStatus} size="sm" />
@@ -1123,31 +1215,8 @@ export const AssessmentResultsPage: React.FC = () => {
                 />
               )}
             </div>
-          ) : candidates.length === 1 ? (
-            <div
-              style={{
-                padding: '14px 18px',
-                backgroundColor: '#F8FAFC',
-                border: '1px dashed #CBD5E1',
-                borderRadius: 'var(--radius-md, 8px)',
-                fontSize: '12.5px',
-                color: '#334155',
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                flexWrap: 'wrap',
-                gap: '10px'
-              }}
-            >
-              <div>
-                <strong>Single Direct Match:</strong> Standard SAP Fiori successor <strong>{candidates[0]?.appId} ({candidates[0]?.appName})</strong> is the direct verified equivalent for {assessment.tcode}.
-              </div>
-              <span style={{ fontSize: '11px', color: '#107E3E', fontWeight: 700, backgroundColor: '#EDF9F0', border: '1px solid #BCE6C6', padding: '2px 8px', borderRadius: '4px' }}>
-                FAL Certified
-              </span>
-            </div>
-          ) : (
-            /* Custom Build RAP Architecture Blueprint Card */
+          ) : candidates.length === 1 ? null : (
+            /* Custom Build Blueprint Card */
             <div
               style={{
                 backgroundColor: '#FFFFFF',
@@ -1163,37 +1232,37 @@ export const AssessmentResultsPage: React.FC = () => {
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
                 <div>
                   <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '11px', fontWeight: 700, padding: '2px 8px', borderRadius: '4px', backgroundColor: '#F7EDFD', color: '#8C19C5', border: '1px solid #E3BFFF', marginBottom: '4px' }}>
-                    <Sparkles size={13} /> CLEAN CORE CUSTOM BUILD JUSTIFIED
+                    <Sparkles size={13} /> CUSTOM BUILD RECOMMENDED
                   </div>
                   <h4 style={{ margin: 0, fontSize: '15px', fontWeight: 700, color: '#0F172A' }}>
-                    Clean Core Target Architecture Blueprint (100% Functional Gap)
+                    What Will Be Built in Generation Studio
                   </h4>
                   <p style={{ margin: '3px 0 0 0', fontSize: '12.5px', color: '#64748B' }}>
-                    Because zero standard Fiori apps exist for transaction <strong>{assessment.tcode}</strong>, Fiorify commissions a custom Clean Core RAP application stack in Generation Studio.
+                    No standard SAP Fiori app covers <strong>{assessment.tcode}</strong>. Generation Studio will create a complete upgrade-safe application:
                   </p>
                 </div>
               </div>
 
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '10px', fontSize: '12px' }}>
                 <div style={{ padding: '10px 14px', backgroundColor: '#F8FAFC', borderRadius: '6px', border: '1px solid #E2E8F0' }}>
-                  <span style={{ fontSize: '10.5px', fontWeight: 700, color: '#64748B', textTransform: 'uppercase' }}>1. Data Model Layer</span>
-                  <div style={{ fontFamily: 'monospace', fontWeight: 700, color: '#0F172A', marginTop: '2px' }}>ZI_{assessment.tcode.toUpperCase()}</div>
-                  <div style={{ fontSize: '11px', color: '#64748B' }}>CDS Basic Interface View Entity</div>
+                  <span style={{ fontSize: '10.5px', fontWeight: 700, color: '#64748B', textTransform: 'uppercase' }}>1. Data Model</span>
+                  <div style={{ fontWeight: 700, color: '#0F172A', marginTop: '2px' }}>Clean Core CDS Entities</div>
+                  <div style={{ fontSize: '11px', color: '#64748B' }}>Header &amp; line-item tables with standard SAP value helps</div>
                 </div>
                 <div style={{ padding: '10px 14px', backgroundColor: '#F8FAFC', borderRadius: '6px', border: '1px solid #E2E8F0' }}>
-                  <span style={{ fontSize: '10.5px', fontWeight: 700, color: '#64748B', textTransform: 'uppercase' }}>2. Business Logic Layer</span>
-                  <div style={{ fontFamily: 'monospace', fontWeight: 700, color: '#0F172A', marginTop: '2px' }}>ZI_{assessment.tcode.toUpperCase()} (bdef)</div>
-                  <div style={{ fontSize: '11px', color: '#64748B' }}>RAP Managed Behavior with Draft</div>
+                  <span style={{ fontSize: '10.5px', fontWeight: 700, color: '#64748B', textTransform: 'uppercase' }}>2. Business Rules</span>
+                  <div style={{ fontWeight: 700, color: '#0F172A', marginTop: '2px' }}>Validations &amp; Drafts</div>
+                  <div style={{ fontSize: '11px', color: '#64748B' }}>Save/draft handling, approvals, and field checks</div>
                 </div>
                 <div style={{ padding: '10px 14px', backgroundColor: '#F8FAFC', borderRadius: '6px', border: '1px solid #E2E8F0' }}>
-                  <span style={{ fontSize: '10.5px', fontWeight: 700, color: '#64748B', textTransform: 'uppercase' }}>3. Consumption Layer</span>
-                  <div style={{ fontFamily: 'monospace', fontWeight: 700, color: '#0F172A', marginTop: '2px' }}>ZC_{assessment.tcode.toUpperCase()}</div>
-                  <div style={{ fontSize: '11px', color: '#64748B' }}>CDS Projection View with @UI Annotations</div>
+                  <span style={{ fontSize: '10.5px', fontWeight: 700, color: '#64748B', textTransform: 'uppercase' }}>3. Fiori UI &amp; Screens</span>
+                  <div style={{ fontWeight: 700, color: '#0F172A', marginTop: '2px' }}>List Report &amp; Object Page</div>
+                  <div style={{ fontSize: '11px', color: '#64748B' }}>Responsive SAP Horizon UI with live preview</div>
                 </div>
                 <div style={{ padding: '10px 14px', backgroundColor: '#F8FAFC', borderRadius: '6px', border: '1px solid #E2E8F0' }}>
-                  <span style={{ fontSize: '10.5px', fontWeight: 700, color: '#64748B', textTransform: 'uppercase' }}>4. UI &amp; Service Layer</span>
-                  <div style={{ fontFamily: 'monospace', fontWeight: 700, color: '#0F172A', marginTop: '2px' }}>ZUI_{assessment.tcode.toUpperCase()}_O4</div>
-                  <div style={{ fontSize: '11px', color: '#64748B' }}>OData V4 UI Binding + Fiori Elements LR/OP</div>
+                  <span style={{ fontSize: '10.5px', fontWeight: 700, color: '#64748B', textTransform: 'uppercase' }}>4. Handover Package</span>
+                  <div style={{ fontWeight: 700, color: '#0F172A', marginTop: '2px' }}>Ready-to-Run ZIP / abapGit</div>
+                  <div style={{ fontSize: '11px', color: '#64748B' }}>Offline export with functional spec &amp; OData V4 service</div>
                 </div>
               </div>
             </div>
@@ -1236,7 +1305,7 @@ export const AssessmentResultsPage: React.FC = () => {
           odataValidation={odataValidation}
           compatibility={compatibility}
           availability={systemAvailability}
-          evidenceCompleteness={independentMetrics?.evidenceCompleteness || evidenceScore.totalScore}
+          evidenceCompleteness={evidenceScore.totalScore ?? independentMetrics?.evidenceCompleteness ?? 70}
           recommendationConfidence={independentMetrics?.recommendationConfidence || 70}
           onUpdateAssessment={(updated) => setAssessment(updated)}
         />
@@ -1255,12 +1324,6 @@ export const AssessmentResultsPage: React.FC = () => {
         compatibility={compatibility}
         systemAvailability={systemAvailability}
         recommendation={recommendation}
-      />
-
-      <DiscoveryDetailsModal
-        isOpen={isDiscoveryDetailsOpen}
-        onClose={() => setIsDiscoveryDetailsOpen(false)}
-        assessment={assessment}
       />
     </div>
   );

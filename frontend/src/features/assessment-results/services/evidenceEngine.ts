@@ -1256,9 +1256,9 @@ export class EvidenceEngine {
           `Execute end-to-end integration test with target payment/master data scenarios.`
         ],
         requiredNextSteps: [
-          `Basis Team: Activate ICF nodes and OData services in S21 client 200.`,
-          `Security Team: Configure business catalogue in Fiori Launchpad Content Manager (/UI2/FLPCM_CUST).`,
-          `Functional Consultant: Conduct user acceptance testing comparing open-item processing with ${cleanTcode}.`
+          `Confirm OData service activation in target landscape.`,
+          `Assign target business role to pilot users.`,
+          `Validate end-to-end business scenario for ${cleanTcode}.`
         ]
       };
     }

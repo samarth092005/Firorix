@@ -639,7 +639,7 @@ export class OfficialFioriCatalogueAdapter {
         // Case B.2: Live Official Fiori Apps Reference Library lookup for unlisted standard T-Codes
         if (collectedResults.length === 0) {
           const safeTcode = cleanTcode.replace(/'/g, "''");
-          const directByCode = await this.queryLibrary(`appId eq '${safeTcode}'`, 5);
+          const directByCode = await this.queryLibrary(`substringof('${safeTcode}',LeadingTransactionCodes) or appId eq '${safeTcode}'`, 10);
           if (directByCode.success && Array.isArray(directByCode.results)) {
             for (const r of directByCode.results) {
               const norm = normalizeCatalogueApp(r, 'OFFICIAL_CATALOGUE_LIVE');

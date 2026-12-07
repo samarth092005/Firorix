@@ -85,14 +85,14 @@ export function normalizeTypeCell(typeCell, lengthCell) {
   if (dec) return { ...out, type: 'Decimal', precision: Number(dec[2]), scale: Number(dec[3]) };
   if (/^(decimal|dec|curr|quan|numeric|amount)/.test(t)) return { ...out, type: 'Decimal', precision: 15, scale: 2 };
   const ch = t.match(/^(string|char|varchar|text|numc|cuky|unit)\s*\(?\s*(\d+)?\s*\)?$/);
-  if (ch) return { ...out, type: 'String', length: ch[2] ? Number(ch[2]) : num(lengthCell) };
+  if (ch) return { ...out, type: 'String', abapType: ch[1].toUpperCase(), length: ch[2] ? Number(ch[2]) : num(lengthCell) };
   if (/^(int|integer|int4|int2|number)$/.test(t)) return { ...out, type: 'Integer' };
   if (/^(int8|int64|bigint)$/.test(t)) return { ...out, type: 'Integer64' };
   if (/^(date|dats)$/.test(t)) return { ...out, type: 'Date' };
   if (/^(datetime|timestamp|tims|timestampl)$/.test(t)) return { ...out, type: 'DateTime' };
   if (/^(time)$/.test(t)) return { ...out, type: 'Time' };
   if (/^(bool|boolean|flag|abap_bool)$/.test(t)) return { ...out, type: 'Boolean' };
-  if (/^(uuid|guid|raw16|sysuuid)$/.test(t)) return { ...out, type: 'UUID' };
+  if (/^(uuid|guid|raw\s*\(?\s*16\s*\)?|raw|sysuuid(_x16)?)$/.test(t)) return { ...out, type: 'UUID' };
   return out;
 }
 
@@ -113,6 +113,7 @@ function tableFindings(evidenceId, method, block, baseConfidence, out) {
   const iLen = headerIndex(header, [/^(length|len|size)$/i]);
   const iReq = headerIndex(header, [/^(required|mandatory|obligatory)$/i]);
   const iEntity = headerIndex(header, [/^(entity|table|object|structure)$/i]);
+  const iValueHelp = headerIndex(header, [/^(value ?help|check ?table|f4|lookup)$/i]);
   const iStatus = headerIndex(header, [/^status$/i]);
   const iRole = headerIndex(header, [/^(role|persona|user ?role)$/i]);
 
@@ -129,10 +130,12 @@ function tableFindings(evidenceId, method, block, baseConfidence, out) {
         name,
         label: iLabel >= 0 ? String(row[iLabel] || '').trim() || null : null,
         type: t.type,
+        abapType: t.abapType || null,
         sourceType: t.sourceType,
         length: t.length ?? null,
         precision: t.precision ?? null,
         scale: t.scale ?? null,
+        valueHelp: iValueHelp >= 0 ? String(row[iValueHelp] || '').trim() || null : null,
         required: iReq >= 0 ? YES.test(String(row[iReq] || '').trim()) : null
       };
       const conf = uncertainty.length ? baseConfidence - 0.15 : baseConfidence;
@@ -238,6 +241,50 @@ function paragraphFindings(evidenceId, method, block, baseConfidence, out, state
       }));
     }
   }
+  // Parse structured field lines like "- VendorName (CHAR 80)" or "Amount (DEC 13,2)"
+  const fieldLine = text.match(/^[-*•]?\s*([A-Za-z][A-Za-z0-9_ ]{1,40})\s*\(\s*(CHAR|NUMC|DEC|CURR|QUAN|DATS|TIMS|INT1|INT2|INT4|INT8|RAW|UUID|STRING|BOOLEAN)(?:\s+(\d+)(?:\s*,\s*(\d+))?)?\s*\)/i);
+  if (fieldLine) {
+    const fName = fieldLine[1].trim();
+    const rawType = fieldLine[3] ? `${fieldLine[2]}(${fieldLine[3]}${fieldLine[4] ? `,${fieldLine[4]}` : ''})` : fieldLine[2];
+    const t = normalizeTypeCell(rawType, fieldLine[3] || null);
+    out.push(make(evidenceId, method, FINDING_TYPES.FIELD_DEFINITION, fName, {
+      entity: section || null,
+      name: fName.replace(/\s+/g, ''),
+      label: fName,
+      type: t.type,
+      abapType: t.abapType || fieldLine[2].toUpperCase(),
+      sourceType: rawType,
+      length: t.length ?? null,
+      precision: t.precision ?? null,
+      scale: t.scale ?? null,
+      required: /\b(mandatory|required)\b/i.test(text) ? true : null
+    }, {
+      location: block.location, confidence: baseConfidence - 0.1, rule: 'FIELD_TYPE_IN_PARAGRAPH', text, provenance: 'EXTRACTED_VERBATIM'
+    }));
+    return;
+  }
+
+  // Detect authorization object mentions (e.g., "Auth object: Z_VOB")
+  const authObjMatch = text.match(/\bauth(?:orization)?\s*object\s*[:\-]?\s*([A-Z0-9_]{3,})\b/i);
+  if (authObjMatch) {
+    out.push(make(evidenceId, method, FINDING_TYPES.PERSONA_ROLE, authObjMatch[1].toUpperCase(), {
+      role: authObjMatch[1].toUpperCase(),
+      responsibility: text
+    }, {
+      location: block.location, confidence: 0.65, rule: 'AUTH_OBJECT_IN_PARAGRAPH', text, provenance: 'EXTRACTED_VERBATIM'
+    }));
+  }
+
+  // Detect action phrases (Approve / Reject / Submit)
+  const actionMatch = text.match(/\b(actions?|buttons?)\s*[:\-]\s*([^.\n]+)/i);
+  if (actionMatch && !screenSection) {
+    actionMatch[2].split(/,|\/|\band\b/i).map((a) => a.trim()).filter(Boolean).forEach((label) => {
+      out.push(make(evidenceId, method, FINDING_TYPES.ACTION_CANDIDATE, `doc.${norm(label)}`, { label, screen: section || 'Main' }, {
+        location: block.location, confidence: 0.65, rule: 'ACTION_LIST_IN_PARAGRAPH', text
+      }));
+    });
+  }
+
   if (RULE_LANGUAGE.test(text) && text.length < 400) {
     const hints = parseRuleHints(text);
     out.push(make(evidenceId, method, FINDING_TYPES.BUSINESS_RULE_STATEMENT, norm(text).slice(0, 80), { statement: text, hints }, {

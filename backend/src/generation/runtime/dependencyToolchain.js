@@ -38,7 +38,11 @@ function npmCommand() {
 export function run(cmd, args, { cwd, env = {}, timeoutMs = 600000, onLine } = {}) {
   return new Promise((resolve) => {
     const useShell = process.platform === 'win32' && /\.(?:cmd|bat)$/i.test(String(cmd));
-    const child = spawn(cmd, args, { cwd, env: { ...process.env, ...env }, shell: useShell, stdio: ['ignore', 'pipe', 'pipe'] });
+    const execDir = path.dirname(process.execPath);
+    const mergedEnv = { ...process.env, ...env };
+    const pathKey = Object.keys(mergedEnv).find((k) => k.toUpperCase() === 'PATH') || 'PATH';
+    mergedEnv[pathKey] = `${execDir}${path.delimiter}${mergedEnv[pathKey] || ''}`;
+    const child = spawn(cmd, args, { cwd, env: mergedEnv, shell: useShell, stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '';
     const add = (d) => {
       const s = String(d);

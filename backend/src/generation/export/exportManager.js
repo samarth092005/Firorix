@@ -57,9 +57,12 @@ export function scanForSecrets(files) {
   return hits;
 }
 
-// Only custom Z-/Y- transactions use the generated-application export. Standard SAP
-// transactions always keep the original export, even if a specification draft exists.
-const isCustomTransaction = (p) => /^[ZY]/i.test(String(p?.sourceTransactionCode || '').trim());
+// Custom Z-/Y- transactions and standard T-codes verified as BUILD_NEW (no native Fiori app)
+// use the generated-application export. Standard SAP transactions with standard apps keep the original export.
+const isCustomTransaction = (p) =>
+  /^[ZY]/i.test(String(p?.sourceTransactionCode || '').trim()) ||
+  p?.assessmentContext?.recommendation === 'BUILD_NEW' ||
+  p?.recommendation === 'BUILD_NEW';
 const isSpecDrivenProject = (p) => Boolean(p && isCustomTransaction(p) && p.applicationSpec && p.domainModelSpec?.applicationSemantics);
 
 const __filename = fileURLToPath(import.meta.url);

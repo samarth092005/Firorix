@@ -160,9 +160,8 @@ export const StudioNavigation: React.FC<StudioNavigationProps> = ({
       case 1:
         return Boolean(journey?.canUnlockDataModel);
       case 2:
-        return hasEntities;
+        return hasEntities && Boolean(journey?.canUnlockDataModel);
       case 3:
-        if (isCustom && (project.applicationSpec?.versions as Array<{ status?: string }> | undefined)?.some((v) => v.status === 'APPROVED') && project.applicationDesign?.current) return true;
         return Boolean(project.approvedBy) || lifecycle === 'READY_FOR_GENERATION' || lifecycle === 'GENERATED' || lifecycle === 'VALIDATION_COMPLETED' || lifecycle === 'EXPORTED';
       case 4:
         return (lifecycle === 'GENERATED' || lifecycle === 'VALIDATION_COMPLETED' || lifecycle === 'EXPORTED') || (hasArtifacts && Boolean(journey?.canUnlockDataModel));
@@ -244,7 +243,7 @@ export const StudioNavigation: React.FC<StudioNavigationProps> = ({
                 {isLocked ? <Lock size={12} /> : isCompleted ? <Check size={14} strokeWidth={2.5} /> : stage.id}
               </div>
               <div className="studio-step-text">
-                <span className="studio-step-title">{stage.title}</span>
+                <span className="studio-step-title">{stage.id === 6 && isCustom ? 'Export' : stage.title}</span>
               </div>
             </button>
           );

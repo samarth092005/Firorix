@@ -16,13 +16,12 @@ import {
 
 export interface AssessmentHeaderProps {
   assessment: AssessmentRecord;
-  onOpenDiscoveryDetails: () => void;
+  onOpenDiscoveryDetails?: () => void;
   onOpenExportModal: () => void;
 }
 
 export const AssessmentHeader: React.FC<AssessmentHeaderProps> = ({
   assessment,
-  onOpenDiscoveryDetails,
   onOpenExportModal
 }) => {
   const navigate = useNavigate();
@@ -90,22 +89,6 @@ export const AssessmentHeader: React.FC<AssessmentHeaderProps> = ({
             >
               {assessment.description}
             </h1>
-            <StatusBadge
-              status={
-                assessment.classification && (assessment.classification as string) !== 'UNKNOWN'
-                  ? assessment.classification
-                  : (assessment.tcode?.startsWith('Z') || assessment.tcode?.startsWith('Y') ? 'CUSTOM' : 'STANDARD')
-              }
-              size="sm"
-            />
-            <StatusBadge
-              status={
-                assessment.assessmentResult && (assessment.assessmentResult as string) !== 'UNKNOWN'
-                  ? assessment.assessmentResult
-                  : (assessment.matchingFioriApp ? 'EXPLICIT_SUCCESSOR' : 'MATCH_FOUND')
-              }
-              size="sm"
-            />
           </div>
 
           <div
@@ -124,10 +107,6 @@ export const AssessmentHeader: React.FC<AssessmentHeaderProps> = ({
               {assessment.subArea && ` / ${assessment.subArea}`}
             </span>
             <span>•</span>
-            <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-              <Server size={13} color="var(--fiori-primary, #0070F2)" /> Target: <strong style={{ color: 'var(--fiori-text-primary, #1D2D3E)' }}>{assessment.systemId}</strong> (Client {assessment.client})
-            </span>
-            <span>•</span>
             <span>
               Release: <strong style={{ color: 'var(--fiori-text-primary, #1B2838)' }}>{displayRelease}</strong>
             </span>
@@ -142,67 +121,12 @@ export const AssessmentHeader: React.FC<AssessmentHeaderProps> = ({
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
           <button
             type="button"
-            className="fiori-btn fiori-btn-secondary"
-            onClick={() => navigate(`/transaction-discovery?tcode=${assessment.tcode}`)}
-            style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', height: '32px' }}
-          >
-            <Compass size={14} /> Back to Discovery
-          </button>
-
-          <button
-            type="button"
-            className="fiori-btn fiori-btn-secondary"
-            onClick={onOpenDiscoveryDetails}
-            style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', height: '32px' }}
-          >
-            <FileCode size={14} /> Discovery Intake Details
-          </button>
-
-
-
-          <button
-            type="button"
             className="fiori-btn fiori-btn-primary"
             onClick={onOpenExportModal}
             style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', height: '32px' }}
           >
             <Download size={14} /> Export Assessment
           </button>
-        </div>
-      </div>
-
-      {/* Identity & Provenance Ribbon */}
-      <div
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          padding: '10px 14px',
-          backgroundColor: 'var(--fiori-surface-subtle, #F8FAFC)',
-          border: '1px solid var(--fiori-border-light, #F1F5F9)',
-          borderRadius: 'var(--radius-sm, 4px)',
-          fontSize: '12px',
-          flexWrap: 'wrap',
-          gap: '12px'
-        }}
-      >
-       
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <span style={{ color: 'var(--fiori-text-secondary, #64748B)' }}>Baseline Verification:</span>
-          <span
-            style={{
-              padding: '2px 8px',
-              borderRadius: 'var(--radius-xs, 4px)',
-              fontSize: '11px',
-              fontWeight: 600,
-              backgroundColor: '#EFF6FF',
-              color: '#0066FF',
-              border: '1px solid #DBEAFE'
-            }}
-          >
-            SAP S/4HANA Enterprise Baseline
-          </span>
         </div>
       </div>
     </div>

@@ -139,8 +139,7 @@ ${candidates.length > 0 ? candidates.map((c, i) => `### #${i + 1} ${c.appId} —
 - **Technical Component:** ${(c as any).technicalComponent || (c as any).sapui5Component || 'FAP_PAYMENT_POST'}
 - **Supported Releases:** ${c.supportedProductRelease || effectiveRelease}
 - **Service Dependency:** ${((c as any).odataServices || [primaryOData]).join(', ')}
-- **Documentation:** https://fioriappslibrary.hana.ondemand.com/sap/fix/externalViewer/#/detail/Apps('${c.appId}')/
-`).join('\n') : 'No standard SAP Fiori application exists for this transaction. Custom RAP modernization required.'}
+`).join('\n') : 'No standard SAP Fiori application exists for this transaction. Custom Fiori modernization required.'}
 
 ---
 
@@ -180,11 +179,6 @@ Clean Core zero-modification baseline enforced. All dynpro variants and screen e
 - **Platform:** Fiorify Workbench v1.0.0
 - **Handoff Gate:** ${recommendation.outcome === 'BUILD' ? 'Eligible for Generation Studio' : 'Standard FLP Activation'}
 
----
-
-## 10. Evidence Provenance & Operational Limitations
-Provenances: ${assessment.isDemo ? 'CURATED_DEMO_FIXTURE (Pending Live Verification)' : 'LIVE_SAP_S21'} with official SAP Fiori Apps Reference Library baseline. System availability remains subject to client-level Basis OData activation and PFCG authorizations.
-
 *Disclaimer: ${exportMetadata.disclaimer}*
 `;
   }
@@ -219,7 +213,8 @@ Provenances: ${assessment.isDemo ? 'CURATED_DEMO_FIXTURE (Pending Live Verificat
     doc.text(`Transaction Code: ${assessment.tcode}`, 14, 52);
     doc.text(`Description: ${assessment.description || 'SAP Transaction'}`, 14, 58);
     doc.text(`Modernization Verdict: ${recommendation.outcome || 'ADD_AND_CONFIGURE'}`, 14, 64);
-    doc.text(`Evidence Completeness: ${evidenceScore?.totalScore || 92}/100`, 14, 70);
+    const scoreLabel = evidenceScore?.totalScore ?? assessment.fitGapScore ?? assessment.scoreCoverage;
+    doc.text(`Evidence Completeness: ${scoreLabel !== undefined ? `${scoreLabel}/100` : 'Not verified'}`, 14, 70);
 
     // Section 2: Recommended Fiori Application
     doc.setFontSize(12);
@@ -229,21 +224,41 @@ Provenances: ${assessment.isDemo ? 'CURATED_DEMO_FIXTURE (Pending Live Verificat
     const primaryCand = candidates[0] || assessment.matchingFioriApp;
     doc.setFontSize(10);
     doc.setTextColor(30, 41, 59);
-    doc.text(`App ID: ${primaryCand?.appId || 'F0773 / F1612'}`, 14, 90);
-    doc.text(`App Name: ${primaryCand?.appName || 'Post Outgoing Payments'}`, 14, 96);
-    doc.text(`UI Technology: ${primaryCand?.uiTechnology || 'SAP Fiori elements'}`, 14, 102);
+    doc.text(`App ID: ${primaryCand?.appId || 'None (Custom / Manual)'}`, 14, 90);
+    doc.text(`App Name: ${primaryCand?.appName || 'N/A'}`, 14, 96);
+    doc.text(`UI Technology: ${primaryCand?.uiTechnology || 'N/A'}`, 14, 102);
+    doc.text(`Primary Role: ${primaryCand?.businessRoles?.[0] || assessment.applicationRequirements?.relevantBusinessRole || 'Not specified in FAL'}`, 14, 108);
 
-    // Section 3: Governance & 4-Way Fact Separation
+    // Section 3: Governance & Provenance
     doc.setFontSize(12);
     doc.setTextColor(10, 110, 209);
-    doc.text('3. 4-Way Fact Separation & Provenance', 14, 114);
+    doc.text('3. Fact Separation & Provenance', 14, 120);
 
     doc.setFontSize(9);
     doc.setTextColor(71, 85, 105);
-    doc.text('• Dictionary Facts: TSTC/TADIR repository facts verified on S21.', 14, 122);
-    doc.text('• Consultant Intake: Business process and criticality requirements.', 14, 128);
-    doc.text('• Official SAP Library: Direct reference via fal.cloud.sap catalog.', 14, 134);
-    doc.text('• Gateway Services: Live S21 OData service bindings validated.', 14, 140);
+    doc.text('- Dictionary Facts: TSTC/TADIR repository inspection on target system.', 14, 128);
+    doc.text('- Consultant Intake: Business process and criticality requirements.', 14, 134);
+    doc.text('- Official SAP Library: Reference via SAP Fiori Apps Reference Library.', 14, 140);
+    doc.text(`- Gateway Services: ${primaryCand?.odataServices?.[0] || 'Pending Basis verification'}`, 14, 146);
+
+    // Section 4: Fit-Gap & Evidence Summary
+    const fitGapRows = ((data.assessment as any)?.fitGapRequirements || []) as Array<{ coverageStatus?: string; requirementTitle?: string; gapExplanation?: string }>;
+    if (fitGapRows.length > 0) {
+      doc.setFontSize(12);
+      doc.setTextColor(10, 110, 209);
+      doc.text('4. Fit-Gap Matrix', 14, 158);
+      doc.setFontSize(9);
+      doc.setTextColor(30, 41, 59);
+      let y = 166;
+      for (const item of fitGapRows.slice(0, 8)) {
+        if (y > 270) {
+          doc.addPage();
+          y = 20;
+        }
+        doc.text(`- [${item.coverageStatus || 'INFO'}] ${item.requirementTitle || ''}`, 14, y, { maxWidth: 180 });
+        y += 7;
+      }
+    }
 
     // Footer
     doc.setFontSize(8);
@@ -263,11 +278,32 @@ Provenances: ${assessment.isDemo ? 'CURATED_DEMO_FIXTURE (Pending Live Verificat
   }
 
   /**
-   * Triggers a browser download of the Word-compatible report (.docx formatted markdown / doc).
+   * Triggers a browser download of a formatted Word-compatible document (.doc).
    */
   downloadDocx(data: FullAssessmentExportData): void {
-    const markdown = this.generateMarkdownReport(data);
-    const blob = new Blob([markdown], { type: 'text/markdown;charset=utf-8' });
+    const primaryCand = data.candidates[0] || data.assessment.matchingFioriApp;
+    const scoreVal = data.evidenceScore?.totalScore ?? data.assessment.fitGapScore ?? data.assessment.scoreCoverage ?? 'Not verified';
+    const esc = (v: unknown) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const html = `<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Fiorify Assessment ${esc(data.assessment.tcode)}</title>
+<style>body{font-family:Calibri,Arial,sans-serif;font-size:11pt;color:#1e293b}h1{color:#102a43}h2{color:#0a6ed1;border-bottom:1px solid #cbd5e1;padding-bottom:4px}table{border-collapse:collapse;width:100%;margin:10px 0}th,td{border:1px solid #cbd5e1;padding:6px 8px;text-align:left}th{background:#f1f5f9}</style>
+</head><body>
+<h1>SAP Transaction Assessment Report — ${esc(data.assessment.tcode)}</h1>
+<p><strong>Description:</strong> ${esc(data.assessment.description)}<br>
+<strong>Verdict:</strong> ${esc(data.recommendation.outcome)}<br>
+<strong>Evidence Completeness:</strong> ${esc(scoreVal)}<br>
+<strong>Target Fiori App:</strong> ${esc(primaryCand?.appId || 'None')} — ${esc(primaryCand?.appName || 'N/A')}<br>
+<strong>Primary Role:</strong> ${esc(primaryCand?.businessRoles?.[0] || data.assessment.applicationRequirements?.relevantBusinessRole || 'Not specified in FAL')}</p>
+<h2>Recommended Action</h2>
+<p>${esc(data.recommendation.recommendedAction)}</p>
+<h2>Evidence &amp; Fit-Gap Summary</h2>
+<table><tr><th>Item</th><th>Status / Provenance</th><th>Details</th></tr>
+${(((data.assessment as any)?.fitGapRequirements || []) as Array<{ requirementTitle?: string; coverageStatus?: string; gapExplanation?: string }>).map((f) => `<tr><td>${esc(f.requirementTitle)}</td><td>${esc(f.coverageStatus)}</td><td>${esc(f.gapExplanation)}</td></tr>`).join('')}
+${(data.evidence || []).map((e) => `<tr><td>${esc(e.title || 'Evidence')}</td><td>${esc(e.provenance || 'S21')}</td><td>${esc(e.finding || '')}</td></tr>`).join('')}
+</table>
+<p style="font-size:9pt;color:#64748b">${esc(data.exportMetadata.disclaimer)}</p>
+</body></html>`;
+    const blob = new Blob(['\ufeff', html], { type: 'application/msword;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;

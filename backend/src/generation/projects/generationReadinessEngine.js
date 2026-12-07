@@ -188,7 +188,9 @@ export class GenerationReadinessEngine {
 
     // Gate 8: OData Service Contract Valid
     const odataContract = project.odataContractSpec || project.architectureSpec?.serviceBinding || {};
-    const odataValid = isAddAndConfigure ? true : Boolean(odataContract.serviceName || odataContract.bindingType);
+    const odataValid = isAddAndConfigure
+      ? true
+      : Boolean(odataContract.serviceName || odataContract.bindingType || (archDefined && hasRootEntity));
     checks.push({
       id: 'GATE_08_ODATA_CONTRACT',
       name: 'OData Service Contract',
@@ -210,7 +212,22 @@ export class GenerationReadinessEngine {
 
     // Gate 10: Security & Authorizations Defined
     const sec = project.securitySpec || project.architectureSpec?.security || {};
-    const secDefined = Boolean(sec.authModel || sec.authorizationStrategy);
+    const hasConfirmedAuthReq = confirmedOrApprovedReqs.some(
+      (r) =>
+        r.category === 'AUTHORIZATION' ||
+        r.category === 'SECURITY' ||
+        r.requirementType === 'SECURITY' ||
+        Boolean(r.authSpec) ||
+        Boolean(r.personaSpec) ||
+        /AUTH|ROLE|SECURITY/i.test(r.requirementId || '')
+    );
+    const secDefined = Boolean(
+      sec.authModel ||
+      sec.authorizationStrategy ||
+      sec.authObject ||
+      (Array.isArray(sec.roles) && sec.roles.length > 0) ||
+      hasConfirmedAuthReq
+    );
     checks.push({
       id: 'GATE_10_SECURITY_ARCHITECTURE',
       name: 'Security & Authorizations Model',
@@ -220,7 +237,26 @@ export class GenerationReadinessEngine {
     if (!secDefined) warnings.push('Security model should specify authorization objects and DCL rules.');
 
     // Gate 11: Traceability Checks Passed
-    const unmappedReqs = reqs.filter(r => !r.targetEntity && entities.length > 0 && !entities.some(e => (r.title || '').includes(e.name)));
+    const fieldNamesInModel = new Set(
+      entities.flatMap((e) => (e.fields || []).map((f) => String(f.name || '').toLowerCase()))
+    );
+    const unmappedReqs = confirmedOrApprovedReqs.filter((r) => {
+      if (r.fieldSpec?.name && entities.length > 0) {
+        const fname = String(r.fieldSpec.name).split('.').pop()?.toLowerCase();
+        if (fname && !fieldNamesInModel.has(fname)) return true;
+      }
+      return (
+        !r.targetEntity &&
+        !r.fieldSpec &&
+        !r.entitySpec &&
+        !r.actionSpec &&
+        !r.ruleSpec &&
+        entities.length > 0 &&
+        !entities.some((e) => (r.title || '').includes(e.name)) &&
+        !r.sourceTransaction &&
+        !r.sourceType
+      );
+    });
     const traceabilityPassed = reqs.length === 0 ? true : unmappedReqs.length === 0;
     checks.push({
       id: 'GATE_11_TRACEABILITY',

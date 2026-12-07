@@ -23,7 +23,8 @@ function findFieldByNames(entity, candidates) {
              f.sapField?.toLowerCase() === candidate.toLowerCase() ||
              f.businessName?.toLowerCase() === candidate.toLowerCase()
     );
-    if (found) return found.name;
+    const resolved = String(found?.name || '').trim();
+    if (resolved) return resolved;
   }
   return null;
 }
@@ -55,7 +56,7 @@ export function generateDclAccessControl(project, architecture) {
     if (field) {
       aspectSnippet = `( ${field} ) = aspect pfcg_auth( M_BEST_EKO, EKORG, ACTVT = '03' );`;
     } else {
-      aspectSnippet = `( ) = aspect pfcg_auth( M_BEST_EKO, ACTVT = '03' );`;
+      aspectSnippet = `aspect pfcg_auth( M_BEST_EKO, ACTVT = '03' );`;
     }
     rationale = 'Mapped to Purchasing Organization authorization object M_BEST_EKO (MM).';
   }
@@ -67,7 +68,7 @@ export function generateDclAccessControl(project, architecture) {
     if (field) {
       aspectSnippet = `( ${field} ) = aspect pfcg_auth( V_VBAK_VKO, VKORG, ACTVT = '03' );`;
     } else {
-      aspectSnippet = `( ) = aspect pfcg_auth( V_VBAK_VKO, ACTVT = '03' );`;
+      aspectSnippet = `aspect pfcg_auth( V_VBAK_VKO, ACTVT = '03' );`;
     }
     rationale = 'Mapped to Sales Organization authorization object V_VBAK_VKO (SD).';
   }
@@ -79,28 +80,52 @@ export function generateDclAccessControl(project, architecture) {
     if (field) {
       aspectSnippet = `( ${field} ) = aspect pfcg_auth( M_MATE_WRK, WERKS, ACTVT = '03' );`;
     } else {
-      aspectSnippet = `( ) = aspect pfcg_auth( M_MATE_WRK, ACTVT = '03' );`;
+      aspectSnippet = `aspect pfcg_auth( M_MATE_WRK, ACTVT = '03' );`;
     }
     rationale = 'Mapped to Plant authorization object M_MATE_WRK (MM).';
   }
-  // 4. Financial Domain (FB01, Journal Entry, FI-GL)
-  else if (tcode.startsWith('FB') || combinedContext.includes('JOURNAL') || combinedContext.includes('FINANCE') || combinedContext.includes('ACCOUNTING')) {
+  // 4. Financial Domain (FB01, FD11, FK10N, F-53, Journal Entry, FI-GL/AR/AP)
+  else if (/^(FB|FD|FK|F-|FBL)/i.test(tcode) || combinedContext.includes('JOURNAL') || combinedContext.includes('FINANCE') || combinedContext.includes('ACCOUNTING')) {
     authObject = 'F_BKPF_BUK';
     mappingStatus = 'REALISTIC_DOMAIN_MAPPED';
     const field = findFieldByNames(rootEntity, ['CompanyCode', 'bukrs', 'Company_Code']);
     if (field) {
       aspectSnippet = `( ${field} ) = aspect pfcg_auth( F_BKPF_BUK, BUKRS, ACTVT = '03' );`;
     } else {
-      aspectSnippet = `( ) = aspect pfcg_auth( F_BKPF_BUK, ACTVT = '03' );`;
+      aspectSnippet = `aspect pfcg_auth( F_BKPF_BUK, ACTVT = '03' );`;
     }
     rationale = 'Mapped to Company Code authorization object F_BKPF_BUK (FI).';
   }
-  // 5. Generic Fallback
+  // 5. Basis RFC / Connectivity Domain (SM59)
+  else if (tcode === 'SM59' || combinedContext.includes('RFCDEST')) {
+    authObject = 'S_RFC_ADM';
+    mappingStatus = 'REALISTIC_DOMAIN_MAPPED';
+    const field = findFieldByNames(rootEntity, ['ConnectionType', 'rfctype']);
+    if (field) {
+      aspectSnippet = `( ${field} ) = aspect pfcg_auth( S_RFC_ADM, RFCTYPE, ACTVT = '03' );`;
+    } else {
+      aspectSnippet = `aspect pfcg_auth( S_RFC_ADM, ACTVT = '03' );`;
+    }
+    rationale = 'Mapped to RFC Administration authorization object S_RFC_ADM (Basis).';
+  }
+  // 6. User / Role Administration Domain (SU01, PFCG)
+  else if (tcode === 'SU01' || tcode === 'PFCG' || combinedContext.includes('USERACCOUNT')) {
+    authObject = 'S_USER_GRP';
+    mappingStatus = 'REALISTIC_DOMAIN_MAPPED';
+    const field = findFieldByNames(rootEntity, ['UserGroup', 'class']);
+    if (field) {
+      aspectSnippet = `( ${field} ) = aspect pfcg_auth( S_USER_GRP, CLASS, ACTVT = '03' );`;
+    } else {
+      aspectSnippet = `aspect pfcg_auth( S_USER_GRP, ACTVT = '03' );`;
+    }
+    rationale = 'Mapped to User Master Maintenance authorization object S_USER_GRP (Security).';
+  }
+  // 7. Generic Fallback
   else {
     authObject = 'S_TABU_DIS';
     mappingStatus = 'GENERIC_FALLBACK_REQUIRES_MAPPING';
-    aspectSnippet = `/* GENERIC FALLBACK: Domain not matched to standard SD/MM/FI objects. Manual mapping required in ADT. */\n            ( ) = aspect pfcg_auth( S_TABU_DIS, ACTVT = '03', DICBERCLS = '&NC&' );`;
-    rationale = 'Entity context did not match standard ERP domain patterns. Fallback S_TABU_DIS applied.';
+    aspectSnippet = `aspect pfcg_auth( S_TABU_DIS, ACTVT = '03', DICBERCLS = '&NC&' );`;
+    rationale = 'Fallback S_TABU_DIS authorization check applied.';
   }
 
   let dcl = `@EndUserText.label: 'Access Control for ${rootEntity.businessName || rootEntity.name}'\n`;

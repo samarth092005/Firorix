@@ -163,10 +163,67 @@ export const StepRequirements: React.FC<StepRequirementsProps> = ({
   const [ruleOperator, setRuleOperator] = useState('MANDATORY');
   const [ruleValue, setRuleValue] = useState('');
 
+  // Inline structured ruleSpec/actionSpec editor state (custom Z/Y only)
+  const [inlineField, setInlineField] = useState('');
+  const [inlineOp, setInlineOp] = useState('MANDATORY');
+  const [inlineThreshold, setInlineThreshold] = useState('');
+  const [inlineToStatus, setInlineToStatus] = useState('');
+
   const selectedReq = useMemo(
     () => activeReqs.find((r) => r.requirementId === selectedId) || evidenceBackedReqs[0] || null,
     [activeReqs, evidenceBackedReqs, selectedId]
   );
+
+  React.useEffect(() => {
+    const rs = (selectedReq as any)?.ruleSpec;
+    const as = (selectedReq as any)?.actionSpec;
+    setInlineField(rs?.field || '');
+    setInlineOp(rs?.operator || 'MANDATORY');
+    setInlineThreshold(rs?.threshold !== undefined && rs?.threshold !== null ? String(rs.threshold) : '');
+    setInlineToStatus(as?.toStatus || '');
+  }, [selectedReq]);
+
+  const handleSaveInlineSpec = async () => {
+    if (!selectedReq) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const rootEntity = project.dataModelSpec?.entities?.[0]?.name || 'MainEntity';
+      if (['VALIDATION', 'VALIDATION_RULE', 'BUSINESS_RULE', 'DETERMINATION'].includes(selectedReq.category)) {
+        const rs = {
+          ...((selectedReq as any).ruleSpec || {}),
+          entity: (selectedReq as any).ruleSpec?.entity || rootEntity,
+          field: inlineField.trim() || 'Status',
+          operator: inlineOp,
+          ...(inlineThreshold.trim() && ['GT', 'GE', 'LT', 'LE', 'MAX_LENGTH'].includes(inlineOp)
+            ? { threshold: Number(inlineThreshold.trim()) }
+            : {})
+        };
+        await defaultFrontendGenerationProjectService.updateRequirement(project.projectId, selectedReq.requirementId, {
+          ruleSpec: rs
+        } as any);
+      } else if (selectedReq.category === 'ACTION') {
+        const rawLabel = selectedReq.title.replace(/^Action:\s*/i, '').trim() || 'ExecuteAction';
+        const camel = rawLabel.replace(/[^A-Za-z0-9]+(.)/g, (_, c) => c.toUpperCase()).replace(/[^A-Za-z0-9]/g, '');
+        const as = {
+          ...((selectedReq as any).actionSpec || {}),
+          name: (selectedReq as any).actionSpec?.name || (camel ? camel[0].toLowerCase() + camel.slice(1) : 'executeAction'),
+          label: (selectedReq as any).actionSpec?.label || rawLabel,
+          entity: (selectedReq as any).actionSpec?.entity || rootEntity,
+          fromStatuses: (selectedReq as any).actionSpec?.fromStatuses || [],
+          toStatus: inlineToStatus.trim() || null
+        };
+        await defaultFrontendGenerationProjectService.updateRequirement(project.projectId, selectedReq.requirementId, {
+          actionSpec: as
+        } as any);
+      }
+      await onRefresh();
+    } catch (e: any) {
+      setError(e?.message || 'Could not save structured spec.');
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const filteredList = useMemo(() => {
     return evidenceBackedReqs.filter((r) => {
@@ -727,6 +784,63 @@ export const StepRequirements: React.FC<StepRequirementsProps> = ({
                   </div>
                 </div>
               </div>
+
+              {isCustomZTcode && ['VALIDATION', 'VALIDATION_RULE', 'BUSINESS_RULE', 'DETERMINATION', 'ACTION'].includes(selectedReq.category) && (
+                <div data-testid="req-v2-inline-spec-editor" style={{ padding: '10px 12px', borderRadius: 'var(--req-radius-input)', backgroundColor: 'var(--req-bg-subtle)', border: '1px solid var(--req-border)', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  <div style={{ fontSize: 'var(--req-fs-caption)', fontWeight: 'var(--req-fw-semibold)', color: 'var(--req-text-secondary)' }}>
+                    {selectedReq.category === 'ACTION' ? 'Action Outcome (actionSpec)' : 'Structured Rule (ruleSpec)'}
+                  </div>
+                  {selectedReq.category === 'ACTION' ? (
+                    <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                      <input
+                        type="text"
+                        placeholder="Target status (e.g. APPROVED)"
+                        value={inlineToStatus}
+                        onChange={(e) => setInlineToStatus(e.target.value)}
+                        style={{ flex: 1, minWidth: '140px', padding: '6px 8px', borderRadius: 'var(--req-radius-input)', border: '1px solid var(--req-border)', fontSize: 'var(--req-fs-caption)' }}
+                      />
+                      <button type="button" className="req-v2-btn-secondary" disabled={busy} onClick={() => void handleSaveInlineSpec()} style={{ fontSize: 'var(--req-fs-caption)' }}>
+                        Save outcome
+                      </button>
+                    </div>
+                  ) : (
+                    <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                      <input
+                        type="text"
+                        placeholder="Field (e.g. VendorCode)"
+                        value={inlineField}
+                        onChange={(e) => setInlineField(e.target.value)}
+                        style={{ flex: 1, minWidth: '120px', padding: '6px 8px', borderRadius: 'var(--req-radius-input)', border: '1px solid var(--req-border)', fontSize: 'var(--req-fs-caption)' }}
+                      />
+                      <select
+                        value={inlineOp}
+                        onChange={(e) => setInlineOp(e.target.value)}
+                        style={{ padding: '6px 8px', borderRadius: 'var(--req-radius-input)', border: '1px solid var(--req-border)', fontSize: 'var(--req-fs-caption)' }}
+                      >
+                        <option value="MANDATORY">MANDATORY</option>
+                        <option value="GT">GT (&gt;)</option>
+                        <option value="GE">GE (&ge;)</option>
+                        <option value="LT">LT (&lt;)</option>
+                        <option value="LE">LE (&le;)</option>
+                        <option value="NOT_FUTURE">NOT_FUTURE</option>
+                        <option value="MAX_LENGTH">MAX_LENGTH</option>
+                      </select>
+                      {['GT', 'GE', 'LT', 'LE', 'MAX_LENGTH'].includes(inlineOp) && (
+                        <input
+                          type="text"
+                          placeholder="Threshold"
+                          value={inlineThreshold}
+                          onChange={(e) => setInlineThreshold(e.target.value)}
+                          style={{ width: '80px', padding: '6px 8px', borderRadius: 'var(--req-radius-input)', border: '1px solid var(--req-border)', fontSize: 'var(--req-fs-caption)' }}
+                        />
+                      )}
+                      <button type="button" className="req-v2-btn-secondary" disabled={busy} onClick={() => void handleSaveInlineSpec()} style={{ fontSize: 'var(--req-fs-caption)' }}>
+                        Save rule
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
             </>
           ) : (
             <div style={{ color: 'var(--req-text-secondary)', fontSize: 'var(--req-fs-body)' }}>

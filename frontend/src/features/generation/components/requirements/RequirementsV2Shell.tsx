@@ -360,7 +360,7 @@ export const RequirementsV2Shell: React.FC<RequirementsV2ShellProps> = ({ projec
         </button>
 
         <div className="req-v2-footer-status" data-testid="req-v2-footer-status">
-          {exitEval.canExit ? `Ready for ${nextStep ? STEP_META[nextStep].label : 'CDS Model'}` : exitEval.missingReason}
+          {exitEval.canExit ? `Ready for ${nextStep ? STEP_META[nextStep].label : isCustomZTcode ? 'Build' : 'CDS Model'}` : exitEval.missingReason}
         </div>
 
         <button
@@ -376,9 +376,10 @@ export const RequirementsV2Shell: React.FC<RequirementsV2ShellProps> = ({ projec
               return;
             }
             // Step 5: Single unified approval (approveRequirementsSpec + uiApproved)
+            const targetAfterApprove: StudioInternalView = isCustomZTcode ? 'ui-generator' : 'data-model';
             const isAlreadyApprovedAndCurrent = isSpecApproved && !isStaleApproval && Boolean(uiPrefs?.uiApproved) && !noEvidenceLock.locked;
             if (isAlreadyApprovedAndCurrent) {
-              onNavigateView('data-model');
+              onNavigateView(targetAfterApprove);
               return;
             }
             setApproving(true);
@@ -400,7 +401,7 @@ export const RequirementsV2Shell: React.FC<RequirementsV2ShellProps> = ({ projec
                   ...updatedUi,
                   requirementsSpec: { ...approvedRes.requirementsSpec, uiPreferences: nextUiPrefs }
                 });
-                onNavigateView('data-model');
+                onNavigateView(targetAfterApprove);
               } catch (specErr: any) {
                 // Roll back uiApproved if approveRequirementsSpec failed
                 await defaultFrontendGenerationProjectService.updateProject(project.projectId, {

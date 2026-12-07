@@ -3,7 +3,7 @@ applications:
   - name: fiorify-staging
     routes:
       - route: fiorify-staging.cfapps.eu10-005.hana.ondemand.com
-    memory: 512M
+    memory: 640M
     disk_quota: 768M
     buildpacks:
       - nodejs_buildpack
@@ -13,11 +13,11 @@ applications:
     health-check-timeout: 60
     health-check-invocation-timeout: 10
     env:
-      NODE_ENV: production
+      NODE_ENV: staging
       FIORIFY_DEPLOYMENT_STAGE: staging
-      NODE_OPTIONS: "--max-old-space-size=384"
+      NODE_OPTIONS: "--max-old-space-size=480"
       FIORIFY_AUTH_PROVIDER: XSUAA
-      FIORIFY_PERSISTENCE: hana
+      FIORIFY_PERSISTENCE: sqlite
       FIORIFY_ENFORCE_AUTH: "true"
       FIORIFY_TRUST_PROXY: "true"
       CORS_ALLOWED_ORIGINS: "https://fiorify-staging.cfapps.eu10-005.hana.ondemand.com"

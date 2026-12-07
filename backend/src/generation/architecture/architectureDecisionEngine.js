@@ -28,7 +28,9 @@ export class ArchitectureDecisionEngine {
       throw new Error('Project record is required for architecture evaluation.');
     }
 
-    const requirements = project.requirementsSpec?.items || [];
+    const requirements = project.requirementsSpec?.requirements?.length
+      ? project.requirementsSpec.requirements
+      : (project.requirementsSpec?.items || []);
     const dataModel = project.dataModelSpec || {};
     const entities = dataModel.entities || [];
     const relationships = dataModel.relationships || [];
@@ -39,18 +41,18 @@ export class ArchitectureDecisionEngine {
     const childEntities = entities.filter((e) => e.entityId !== rootEntity?.entityId);
 
     // Analyze operations required from confirmed requirements (fall back to draft requirements if none confirmed yet)
-    const confirmedReqs = requirements.filter((r) => r.status === 'CONFIRMED');
+    const confirmedReqs = requirements.filter((r) => r.status === 'CONFIRMED' || r.status === 'APPROVED');
     const evalReqs = confirmedReqs.length > 0 ? confirmedReqs : requirements;
     const categories = new Set(evalReqs.map((r) => r.category));
 
-    const hasCreate = categories.has('DATA_CREATE') || evalReqs.some((r) => /\b(create|insert|new|add)\b/i.test(r.title));
-    const hasUpdate = categories.has('DATA_UPDATE') || categories.has('ACTION') || evalReqs.some((r) => /\b(update|modify|change|edit)\b/i.test(r.title));
-    const hasDelete = categories.has('DATA_DELETE') || evalReqs.some((r) => /\b(delete|remove|cancel)\b/i.test(r.title));
+    const hasCreate = categories.has('DATA_CREATE') || evalReqs.some((r) => /\b(create|insert|new|add|onboard|submit)\b/i.test(`${r.title} ${r.description || ''}`));
+    const hasUpdate = categories.has('DATA_UPDATE') || categories.has('ACTION') || categories.has('WORKFLOW') || evalReqs.some((r) => Boolean(r.actionSpec) || /\b(update|modify|change|edit|approve|reject|maintain|save)\b/i.test(`${r.title} ${r.description || ''}`));
+    const hasDelete = categories.has('DATA_DELETE') || evalReqs.some((r) => /\b(delete|remove|cancel)\b/i.test(`${r.title} ${r.description || ''}`));
     const sourceTcode = (project.sourceTransactionCode || '').toUpperCase().trim();
     const isTransactionalTcode =
       /^(CR01|CR02|VA01|VA02|ME21N|ME22N|FB01|FB02|FB50|FB60|FB70|MM01|MM02|IW21|IW22|IW31|IW32|XK01|XK02|XD01|XD02|BP|MIGO|MIRO)$/i.test(sourceTcode) ||
       (/^[A-Z]{1,3}0[12]N?$/i.test(sourceTcode) && !/^(ST|SM|SL|AL|DB|SE|SU)/i.test(sourceTcode));
-    const isTransactional = hasCreate || hasUpdate || hasDelete || (confirmedReqs.length === 0 && isTransactionalTcode);
+    const isTransactional = hasCreate || hasUpdate || hasDelete || childEntities.length > 0 || (confirmedReqs.length === 0 && isTransactionalTcode);
 
     const hasDraftNeed = isTransactional && (
       evalReqs.some((r) => /draft|approval|workflow|multi-step|temporary save/i.test(`${r.title} ${r.description}`)) ||
@@ -64,7 +66,7 @@ export class ArchitectureDecisionEngine {
     );
 
     const isMonitoringOrReporting =
-      /^(ST22|SM21|SM59|SM50|SM66|SLG1|AL08|ST03|DB02|STAT)/i.test(sourceTcode) ||
+      /^(ST22|SM21|SM50|SM66|SLG1|AL08|ST03|DB02|STAT)/i.test(sourceTcode) ||
       /dump|monitor|analysis|audit log|system trace|runtime error/i.test(`${project.projectName} ${project.description || ''}`);
 
     // Check evidence sufficiency

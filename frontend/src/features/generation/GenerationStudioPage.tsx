@@ -72,6 +72,9 @@ export const GenerationStudioPage: React.FC = () => {
       } else {
         updated.delete('view');
       }
+      if (view !== 'requirements') {
+        updated.delete('step');
+      }
       if (clearIncoming) {
         updated.delete('assessmentId');
         updated.delete('sourceAssessmentId');

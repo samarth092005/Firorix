@@ -33,6 +33,7 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
 
   // Standalone fields
   const [standaloneName, setStandaloneName] = useState('');
+  const [standaloneTcode, setStandaloneTcode] = useState('');
   const [standaloneDesc, setStandaloneDesc] = useState('');
   const [standaloneRelease, setStandaloneRelease] = useState('SAP S/4HANA 2023 On-Premise');
   const [standalonePackage, setStandalonePackage] = useState('ZCUSTOM_CORE');
@@ -143,9 +144,11 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
           return;
         }
 
+        const normalizedTcode = standaloneTcode.trim().toUpperCase().replace(/\s+/g, '');
         await onSubmit({
           projectName: standaloneName.trim(),
           description: standaloneDesc.trim(),
+          ...(normalizedTcode ? { sourceTransactionCode: normalizedTcode } : {}),
           origin: 'STANDALONE',
           targetRelease: standaloneRelease,
           targetDeploymentModel: 'ON_PREMISE',
@@ -324,6 +327,20 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
                   onChange={(e) => setStandaloneName(e.target.value)}
                   style={{ width: '100%', height: '36px', fontSize: '13px' }}
                   required
+                />
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#334155', marginBottom: '4px' }}>
+                  Source Transaction Code (Optional — use Z* / Y* for Custom Screenshot Flow)
+                </label>
+                <input
+                  type="text"
+                  placeholder="e.g. ZMM_PO_CREATE"
+                  className="fiori-input"
+                  value={standaloneTcode}
+                  onChange={(e) => setStandaloneTcode(e.target.value.toUpperCase())}
+                  style={{ width: '100%', height: '36px', fontSize: '13px', fontFamily: 'var(--font-mono)' }}
                 />
               </div>
 

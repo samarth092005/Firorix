@@ -425,30 +425,120 @@ export class DataModelService {
       missingEvidence.push('Source package was not resolved; clean core Tier 2 Z-package suggested.');
     }
 
-    // Synthesize domain archetype for the transaction code across all 10 enterprise domains
-    const archetype = semanticArchetypeEngine.synthesizeArchetype({
-      tcode,
-      description: project.projectName || project.description || '',
-      businessArea: businessDomain,
-      targetRelease: project.targetRelease || 'SAP S/4HANA 2023 Private Edition'
-    });
-
-    const starterModel = archetype.starterDataModel || {};
-    entities = (starterModel.entities || []).map((ent) =>
-      createEntityRecord({
-        ...ent,
-        fields: (ent.fields || []).map((fld) =>
-          createFieldRecord({
-            ...fld,
-            provenance: fld.isKey ? 'VERIFIED_LOCAL_METADATA' : (hasDdicProgram ? 'LIVE_SAP_S21' : 'CURATED_REFERENCE')
-          })
-        )
-      })
+    // Build entities directly from confirmed requirements (entitySpec / fieldSpec) when present
+    const confirmedReqs = (project.requirementsSpec?.items || []).filter(
+      (r) => !r.isSuperseded && (r.status === 'CONFIRMED' || r.status === 'APPROVED')
     );
+    const reqEntityMap = new Map();
+    const defaultRootName = `Z_I_${cleanTcode}`;
 
-    relationships = (starterModel.relationships || []).map((rel) =>
-      createRelationshipRecord(rel)
-    );
+    for (const r of confirmedReqs) {
+      if (r.entitySpec?.name) {
+        const eName = String(r.entitySpec.name).replace(/[^A-Za-z0-9_]/g, '') || defaultRootName;
+        if (!reqEntityMap.has(eName)) {
+          reqEntityMap.set(eName, {
+            name: eName,
+            label: r.entitySpec.label || eName,
+            entityType: r.entitySpec.parent ? 'CHILD' : 'ROOT',
+            parentEntity: r.entitySpec.parent?.entity || null,
+            fields: []
+          });
+        }
+      }
+      if (r.fieldSpec?.name) {
+        const rawName = String(r.fieldSpec.name).trim();
+        const dotIdx = rawName.indexOf('.');
+        const eName = (r.fieldSpec.entity || (dotIdx > 0 ? rawName.slice(0, dotIdx) : defaultRootName)).replace(/[^A-Za-z0-9_]/g, '') || defaultRootName;
+        const fName = (dotIdx > 0 ? rawName.slice(dotIdx + 1) : rawName).replace(/[^A-Za-z0-9_]/g, '');
+        if (!fName) continue;
+        if (!reqEntityMap.has(eName)) {
+          reqEntityMap.set(eName, {
+            name: eName,
+            label: eName,
+            entityType: reqEntityMap.size === 0 ? 'ROOT' : 'CHILD',
+            parentEntity: null,
+            fields: []
+          });
+        }
+        const t = String(r.fieldSpec.type || 'String').toLowerCase();
+        const abapType = t === 'uuid' ? 'sysuuid_x16'
+          : t === 'decimal' ? 'abap.dec'
+          : t === 'integer' || t === 'integer64' ? 'abap.int4'
+          : t === 'date' ? 'abap.dats'
+          : t === 'time' ? 'abap.tims'
+          : t === 'datetime' ? 'abap.utclong'
+          : t === 'boolean' ? 'abap.boolean'
+          : String(r.fieldSpec.abapType || '').toUpperCase() === 'NUMC' ? 'abap.numc'
+          : 'abap.char';
+        reqEntityMap.get(eName).fields.push({
+          name: fName,
+          label: r.fieldSpec.label || fName,
+          type: abapType,
+          length: r.fieldSpec.length || (abapType === 'sysuuid_x16' ? 16 : abapType === 'abap.char' ? 60 : undefined),
+          isKey: Boolean(r.fieldSpec.isKey),
+          isMandatory: Boolean(r.fieldSpec.mandatory || r.fieldSpec.required),
+          provenance: 'CUSTOMER_CONFIRMED'
+        });
+      }
+    }
+
+    if (reqEntityMap.size > 0) {
+      const reqEntitiesList = [...reqEntityMap.values()];
+      const rootName = reqEntitiesList[0].name;
+      entities = reqEntitiesList.map((ent, idx) => {
+        const hasKey = ent.fields.some((f) => f.isKey);
+        const keyField = hasKey ? [] : [{
+          name: `${ent.name.replace(/^Z_I_/i, '').slice(0, 14)}UUID`,
+          label: 'Technical Key',
+          type: 'sysuuid_x16',
+          length: 16,
+          isKey: true,
+          isMandatory: true,
+          semanticRole: 'KEY',
+          provenance: 'VERIFIED_LOCAL_METADATA'
+        }];
+        return createEntityRecord({
+          name: ent.name,
+          label: ent.label,
+          entityType: idx === 0 ? 'ROOT' : 'CHILD',
+          fields: [...keyField, ...ent.fields].map((fld) => createFieldRecord(fld))
+        });
+      });
+      relationships = reqEntitiesList.slice(1).map((child) =>
+        createRelationshipRecord({
+          name: `${child.name}Assoc`,
+          sourceEntity: child.parentEntity || rootName,
+          targetEntity: child.name,
+          type: 'COMPOSITION',
+          cardinality: '0..*'
+        })
+      );
+    } else {
+      // Synthesize domain archetype when no confirmed entity/field requirements exist
+      const archetype = semanticArchetypeEngine.synthesizeArchetype({
+        tcode,
+        description: project.projectName || project.description || '',
+        businessArea: businessDomain,
+        targetRelease: project.targetRelease || 'SAP S/4HANA 2023 Private Edition'
+      });
+
+      const starterModel = archetype.starterDataModel || {};
+      entities = (starterModel.entities || []).map((ent) =>
+        createEntityRecord({
+          ...ent,
+          fields: (ent.fields || []).map((fld) =>
+            createFieldRecord({
+              ...fld,
+              provenance: fld.isKey ? 'VERIFIED_LOCAL_METADATA' : (hasDdicProgram ? 'LIVE_SAP_S21' : 'CURATED_REFERENCE')
+            })
+          )
+        })
+      );
+
+      relationships = (starterModel.relationships || []).map((rel) =>
+        createRelationshipRecord(rel)
+      );
+    }
 
     // 1. MASTER_DETAIL (2-Tier Header + Item Composition)
     const masterDetailModel = {

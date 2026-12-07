@@ -18,24 +18,7 @@ export const LandingProductPreview: React.FC = () => {
 
   return (
     <div className="product-preview-frame">
-      {/* 1. Window Top Titlebar */}
-      <div className="preview-window-titlebar">
-        <div className="preview-window-dots">
-          <span className="dot dot-close" />
-          <span className="dot dot-minimize" />
-          <span className="dot dot-maximize" />
-        </div>
-        <div className="preview-window-address">
-          <Lock size={11} className="preview-lock-icon" />
-          <span>fiorify.corp / transaction-analysis / ME21N</span>
-        </div>
-        <div className="preview-window-tag">
-          <span className="preview-live-dot" />
-          <span>Demo Environment</span>
-        </div>
-      </div>
-
-      {/* 2. Application Workspace Header */}
+      {/* 1. Application Workspace Header */}
       <div className="preview-app-header">
         <div className="preview-app-title-group">
           <div className="preview-app-icon">
@@ -77,27 +60,7 @@ export const LandingProductPreview: React.FC = () => {
         </div>
       </div>
 
-      {/* 4. Analysis Summary Status Bar */}
-      <div className="preview-checklist-bar">
-        <div className="preview-check-item">
-          <CheckCircle2 size={13} className="check-icon-green" />
-          <span>T-Code Verified</span>
-        </div>
-        <div className="preview-check-item">
-          <CheckCircle2 size={13} className="check-icon-green" />
-          <span>DDIC Analyzed</span>
-        </div>
-        <div className="preview-check-item">
-          <CheckCircle2 size={13} className="check-icon-green" />
-          <span>Standard Fiori Match</span>
-        </div>
-        <div className="preview-check-item">
-          <CheckCircle2 size={13} className="check-icon-green" />
-          <span>Fit-Gap Validated</span>
-        </div>
-      </div>
-
-      {/* 5. Governed Recommendation Panel */}
+      {/* 4. Governed Recommendation Panel */}
       <div className="preview-recommendation-card">
         <div className="preview-rec-header">
           <div className="preview-rec-left">
@@ -122,46 +85,6 @@ export const LandingProductPreview: React.FC = () => {
             <span className="chip-label">PFCG Role:</span>
             <span className="chip-val mono">{data.recommendation.pfcgRole}</span>
           </div>
-        </div>
-      </div>
-
-      {/* 6. Synthetic PO Table Preview */}
-      <div className="preview-table-container">
-        <div className="preview-table-header">
-          <div className="preview-table-title">
-            <Table size={13} />
-            <span>Demonstration Purchase Order Records</span>
-          </div>
-          <span className="preview-table-count">3 items</span>
-        </div>
-        <table className="preview-table">
-          <thead>
-            <tr>
-              <th>PO Number</th>
-              <th>Supplier</th>
-              <th>Company Code</th>
-              <th>Net Amount</th>
-              <th>Status</th>
-            </tr>
-          </thead>
-          <tbody>
-            {data.sampleRecords.map((rec) => (
-              <tr key={rec.poNumber}>
-                <td className="cell-po-num">{rec.poNumber}</td>
-                <td>{rec.supplier}</td>
-                <td><span className="cell-company">{rec.companyCode}</span></td>
-                <td>{rec.currency === 'USD' ? '$' : '€'}{rec.netAmount}</td>
-                <td>
-                  <span className={`cell-status-pill status-${rec.status.toLowerCase().replace(/\s+/g, '-')}`}>
-                    {rec.status}
-                  </span>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        <div className="preview-table-footer">
-          <span>Synthetic demonstration records &bull; Isolated local preview &bull; Zero live SAP mutation</span>
         </div>
       </div>
     </div>

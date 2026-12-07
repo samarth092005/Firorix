@@ -34,26 +34,13 @@ export const CandidateComparison: React.FC<CandidateComparisonProps> = ({
       render: (c: CatalogueReference) => c.uiTechnology
     },
     {
-      label: 'Related T-Codes',
-      render: (c: CatalogueReference) => (
-        <span style={{ fontFamily: 'var(--font-mono)' }}>{c.relatedTCodes.join(', ') || 'N/A'}</span>
-      )
-    },
-    {
-      label: 'Technical Component',
-      render: (c: CatalogueReference) => (
-        <span style={{ fontFamily: 'var(--font-mono)' }}>{c.technicalComponent}</span>
-      )
-    },
-    {
-      label: 'Supported S/4HANA Releases',
-      render: (c: CatalogueReference) => c.supportedProductRelease
-    },
-    {
       label: 'Business Roles',
       render: (c: CatalogueReference) => (
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
-          {c.businessRoles.map((r) => (
+          {c.businessRoles
+            .filter((r) => Boolean(r) && !/dummy role/i.test(r))
+            .slice(0, 6)
+            .map((r) => (
             <span
               key={r}
               style={{

@@ -50,7 +50,8 @@ export function mapAbapType(field) {
   if (t === 'TIMS') return { type: 'Time' };
   if (['INT1', 'INT2', 'INT4'].includes(t)) return { type: 'Integer' };
   if (t === 'INT8') return { type: 'Integer64' };
-  if (t === 'RAW' && len === 16) return { type: 'UUID' };
+  if (['UUID', 'GUID', 'SYSUUID_X16'].includes(t) || (t === 'RAW' && (len === 16 || !len))) return { type: 'UUID' };
+  if (t === 'RAW') return { type: 'String', length: len || 32 };
   return { type: 'String', length: len || 255, uncertain: `DDIC type "${t || 'unknown'}" mapped to String.` };
 }
 
@@ -178,9 +179,18 @@ export class ApplicationSpecService {
     for (const f of accepted.filter((x) => x.type === FINDING_TYPES.FIELD_DEFINITION)) {
       const v = f.effectiveValue;
       if (!v.entity) { miss('FIELDS_TABLES', `Field "${v.name}" (finding ${f.findingId}) has no entity; assign it in a requirement.`, 'WARNING', [findRef(f)]); continue; }
-      if (!v.type) { miss('FIELDS_TABLES', `Field "${v.entity}.${v.name}" has no confirmed type.`, 'BLOCKING', [findRef(f)]); continue; }
+      let resolvedFieldMeta = { ...v };
+      if (!resolvedFieldMeta.type || !SEMANTIC_TYPES.includes(resolvedFieldMeta.type)) {
+        const mapped = mapAbapType({
+          dataType: resolvedFieldMeta.abapType || resolvedFieldMeta.dataType || resolvedFieldMeta.type || (/uuid|guid/i.test(resolvedFieldMeta.name || '') ? 'RAW' : ''),
+          length: resolvedFieldMeta.length,
+          decimals: resolvedFieldMeta.decimals
+        });
+        resolvedFieldMeta = { ...resolvedFieldMeta, ...mapped };
+      }
+      if (!resolvedFieldMeta.type) { miss('FIELDS_TABLES', `Field "${v.entity}.${v.name}" has no confirmed type.`, 'BLOCKING', [findRef(f)]); continue; }
       const ent = ensureEntity(v.entity, { provenance: 'EVIDENCE_ACCEPTED', sourceRefs: [] });
-      const field = normalizeField({ ...v, mandatory: v.required === true }, 'EVIDENCE_ACCEPTED', [findRef(f)], f.confidence);
+      const field = normalizeField({ ...resolvedFieldMeta, mandatory: resolvedFieldMeta.required === true }, 'EVIDENCE_ACCEPTED', [findRef(f)], f.confidence);
       if (!ent.fields.has(field.name)) ent.fields.set(field.name, field);
     }
     const overrides = [];
@@ -325,7 +335,8 @@ export class ApplicationSpecService {
       miss('VALIDATIONS_CALCULATIONS', `Accepted rule statement "${f.effectiveValue.statement}" has no confirmed structured rule.`, 'WARNING', [findRef(f)]);
     }
     for (const r of confirmed.filter((x) => ['VALIDATION', 'CALCULATION', 'BUSINESS_RULE', 'DETERMINATION'].includes(x.category) && !x.ruleSpec && !x.actionSpec)) {
-      miss('VALIDATIONS_CALCULATIONS', `Confirmed requirement ${r.requirementId} "${r.title}" has no structured rule (ruleSpec) and cannot be implemented.`, 'BLOCKING', [reqRef(r)]);
+      const severity = transactionPath === 'CUSTOM' ? 'WARNING' : 'BLOCKING';
+      miss('VALIDATIONS_CALCULATIONS', `Confirmed requirement ${r.requirementId} "${r.title}" has no structured rule (ruleSpec) and will be documented without runtime enforcement.`, severity, [reqRef(r)]);
     }
 
     // ---- actions
@@ -347,7 +358,8 @@ export class ApplicationSpecService {
       });
     }
     for (const r of confirmed.filter((x) => ['ACTION', 'WORKFLOW'].includes(x.category) && !x.actionSpec)) {
-      miss('ACTIONS', `Confirmed action requirement ${r.requirementId} "${r.title}" has no defined outcome (actionSpec).`, 'BLOCKING', [reqRef(r)]);
+      const severity = transactionPath === 'CUSTOM' ? 'WARNING' : 'BLOCKING';
+      miss('ACTIONS', `Confirmed action requirement ${r.requirementId} "${r.title}" has no defined outcome (actionSpec).`, severity, [reqRef(r)]);
     }
     for (const f of accepted.filter((x) => x.type === FINDING_TYPES.ACTION_CANDIDATE)) {
       if (!actions.some((a) => normKey(a.label) === normKey(f.effectiveValue.label) || normKey(a.name) === normKey(f.effectiveValue.label))) {
@@ -359,7 +371,33 @@ export class ApplicationSpecService {
     const authorizations = confirmed.filter((x) => x.authSpec).map((r) => ({
       role: pascal(r.authSpec.role), entity: pascal(r.authSpec.entity), grants: (r.authSpec.grants || []).map((g) => String(g).toUpperCase()), provenance: 'CUSTOMER_CONFIRMED', sourceRefs: [reqRef(r)]
     }));
-    if (authorizations.length === 0) miss('INTEGRATIONS_AUTHORIZATION', 'No authorization requirements confirmed.', 'WARNING');
+    if (authorizations.length === 0) {
+      miss('INTEGRATIONS_AUTHORIZATION', 'No authorization requirements confirmed.', 'WARNING');
+      if (transactionPath === 'CUSTOM') {
+        const defaultRole = [...roles.keys()][0] || 'AppOperator';
+        if (!roles.has(defaultRole)) {
+          roles.set(defaultRole, {
+            roleId: defaultRole,
+            name: 'Application Operator',
+            description: 'Default authenticated operator role for generated service',
+            provenance: 'DESIGN_DEFAULT',
+            sourceRefs: []
+          });
+        }
+        for (const entityName of entities.keys()) {
+          authorizations.push({
+            role: defaultRole,
+            entity: entityName,
+            grants: ['READ', 'CREATE', 'UPDATE', 'DELETE'],
+            provenance: 'DESIGN_DEFAULT',
+            sourceRefs: []
+          });
+        }
+        for (const act of actions) {
+          if (!act.roles || act.roles.length === 0) act.roles = [defaultRole];
+        }
+      }
+    }
 
     // ---- screens & navigation (evidence-backed, reviewed only)
     const screenMap = this.intelligence.buildScreenMap(accepted);

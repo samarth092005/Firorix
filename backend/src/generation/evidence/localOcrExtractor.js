@@ -2,7 +2,6 @@ import crypto from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createWorker } from 'tesseract.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -167,6 +166,30 @@ export function extractOcrFindingsFromResult({ evidenceId, sourceFilename, data 
 }
 
 /**
+ * Validates image magic bytes before handing a buffer to tesseract.js/Leptonica
+ * so corrupt or non-image payloads fail cleanly instead of crashing native decoders.
+ */
+export function isSupportedImageBuffer(buffer) {
+  if (!Buffer.isBuffer(buffer) || buffer.length < 16) return false;
+  // PNG: 89 50 4E 47 0D 0A 1A 0A
+  if (buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47) return true;
+  // JPEG: FF D8 FF
+  if (buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) return true;
+  // GIF: GIF8
+  if (buffer[0] === 0x47 && buffer[1] === 0x49 && buffer[2] === 0x46 && buffer[3] === 0x38) return true;
+  // BMP: BM
+  if (buffer[0] === 0x42 && buffer[1] === 0x4d) return true;
+  // WEBP: RIFF....WEBP
+  if (
+    buffer.subarray(0, 4).toString('ascii') === 'RIFF' &&
+    buffer.subarray(8, 12).toString('ascii') === 'WEBP'
+  ) {
+    return true;
+  }
+  return false;
+}
+
+/**
  * Runs offline tesseract.js OCR on a PNG/JPEG/WEBP buffer using bundled local tessdata.
  * Enforces concurrency limit (2) and per-file timeout (60s).
  */
@@ -174,6 +197,9 @@ export async function runLocalScreenshotOcr(
   buffer,
   { evidenceId, sourceFilename = 'screenshot.png', timeoutMs = DEFAULT_TIMEOUT_MS, langPath = LOCAL_TESSDATA_DIR } = {}
 ) {
+  if (!isSupportedImageBuffer(buffer)) {
+    throw new Error(`Unsupported or corrupt image buffer for OCR (${sourceFilename}).`);
+  }
   await acquireSlot();
   let worker = null;
   let timer = null;
@@ -183,6 +209,7 @@ export async function runLocalScreenshotOcr(
       const workerErrorPromise = new Promise((_, rej) => {
         rejectWorkerError = rej;
       });
+      const { createWorker } = await import('tesseract.js');
       worker = await createWorker('eng', 1, {
         langPath,
         cachePath: os.tmpdir(),

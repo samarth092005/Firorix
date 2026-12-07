@@ -10,6 +10,7 @@ import { defaultPreviewSessionStore } from './previewSessionStore.js';
 import { startMockODataServer } from './mockODataServer.js';
 import { defaultGenerationProjectStore } from '../projects/generationProjectStore.js';
 import { defaultArchitectureDecisionEngine } from '../architecture/architectureDecisionEngine.js';
+import { buildProjectMockDataMap } from './domainMockDataBuilder.js';
 
 export class PreviewManager {
   constructor(projectStore = defaultGenerationProjectStore, sessionStore = defaultPreviewSessionStore) {
@@ -24,96 +25,44 @@ export class PreviewManager {
    * @returns {Object} { [entityName]: Array<Object> }
    */
   generateSyntheticRecords(project) {
-    const syntheticStore = {};
     const entities = project.dataModelSpec?.entities || [];
     const rootEntity = entities.find((e) => e.entityType === 'ROOT' || e.isRoot) || entities[0];
-    if (!rootEntity) return syntheticStore;
+    if (!rootEntity) return {};
 
-    // Generate root entities first (prefer AI-synthesized realistic rows when available)
-    const rootRecords = [];
-    const rootKeyField = (rootEntity.fields || []).find((f) => f.isKey) || { name: 'ID' };
-    const rootBizKeyField = (rootEntity.fields || []).find((f) => f.semanticRole === 'BUSINESS_KEY');
+    const syntheticStore = buildProjectMockDataMap(project, 15, 2);
     const aiRows = Array.isArray(project.dataModelSpec?.sampleMockRows) ? project.dataModelSpec.sampleMockRows : [];
+    const now = new Date().toISOString();
 
-    if (aiRows.length > 0) {
-      for (let i = 0; i < aiRows.length; i++) {
-        const aiRow = aiRows[i] || {};
-        const record = {};
+    if (aiRows.length > 0 && Array.isArray(syntheticStore[rootEntity.name])) {
+      const baseRows = syntheticStore[rootEntity.name];
+      syntheticStore[rootEntity.name] = aiRows.map((aiRow, idx) => {
+        const base = baseRows[idx % baseRows.length] || {};
+        const merged = { ...base };
         for (const f of rootEntity.fields || []) {
-          record[f.name] = aiRow[f.name] !== undefined && aiRow[f.name] !== null && aiRow[f.name] !== ''
-            ? aiRow[f.name]
-            : this._generateSyntheticFieldValue(f, i + 1, rootEntity, null, null);
+          if (aiRow?.[f.name] !== undefined && aiRow[f.name] !== null && aiRow[f.name] !== '') {
+            merged[f.name] = aiRow[f.name];
+          }
         }
-        const now = new Date().toISOString();
-        record.CreatedBy = aiRow.CreatedBy || 'MOCK_ADMIN';
-        record.CreatedAt = aiRow.CreatedAt || now;
-        record.LastChangedBy = aiRow.LastChangedBy || 'MOCK_ADMIN';
-        record.LastChangedAt = aiRow.LastChangedAt || now;
-        record.LocalLastChangedAt = aiRow.LocalLastChangedAt || now;
-        rootRecords.push(record);
-      }
-    } else {
-      for (let i = 1; i <= 5; i++) {
-        const record = {};
-        for (const f of rootEntity.fields || []) {
-          record[f.name] = this._generateSyntheticFieldValue(f, i, rootEntity, null, null);
-        }
-        const now = new Date().toISOString();
-        record.CreatedBy = 'MOCK_ADMIN';
-        record.CreatedAt = now;
-        record.LastChangedBy = 'MOCK_ADMIN';
-        record.LastChangedAt = now;
-        record.LocalLastChangedAt = now;
-        rootRecords.push(record);
-      }
+        return merged;
+      });
     }
-    syntheticStore[rootEntity.name] = rootRecords;
 
-    // Generate child entities linked to parent records
-    const childEntities = entities.filter((e) => e.entityId !== rootEntity.entityId);
-    for (const child of childEntities) {
-      const childRecords = [];
-      const parentKeyField = (child.fields || []).find((f) => f.semanticRole === 'PARENT_KEY');
-      let itemSeq = 1;
-
-      for (let pIdx = 0; pIdx < rootRecords.length; pIdx++) {
-        const parentRec = rootRecords[pIdx];
-        const parentKeyValue = parentRec[rootKeyField.name];
-
-        // 2 items per parent
-        for (let itemIdx = 1; itemIdx <= 2; itemIdx++) {
-          const childRec = {};
-          for (const f of child.fields || []) {
-            if (f.semanticRole === 'PARENT_KEY' || (parentKeyField && f.name === parentKeyField.name)) {
-              childRec[f.name] = parentKeyValue;
-            } else {
-              childRec[f.name] = this._generateSyntheticFieldValue(f, itemSeq, child, rootEntity, parentRec);
-            }
-          }
-          const numField = child.fields.find((f) => f.semanticRole === 'ITEM_NUMBER');
-          if (numField && childRec[numField.name] !== undefined) {
-            childRec[numField.name] = String(itemIdx * 10).padStart(numField.length || 3, '0');
-          }
-
-          // Balance debit / credit for Finance line items:
-          // Item 10: Debit 'S' 1000 EUR
-          // Item 20: Credit 'H' 1000 EUR
-          if (childRec.DebitCreditCode) {
-            childRec.DebitCreditCode = itemIdx === 1 ? 'S' : 'H';
-            childRec.Amount = 1000.00;
-          }
-
-          const now = new Date().toISOString();
-          childRec.CreatedBy = 'MOCK_ADMIN';
-          childRec.CreatedAt = now;
-          childRec.LastChangedBy = 'MOCK_ADMIN';
-          childRec.LastChangedAt = now;
-          childRec.LocalLastChangedAt = now;
-          childRecords.push(childRec);
-          itemSeq++;
+    for (const entName of Object.keys(syntheticStore)) {
+      syntheticStore[entName] = (syntheticStore[entName] || []).map((rec, idx) => {
+        const out = {
+          CreatedBy: 'SAP_ADMIN',
+          CreatedAt: now,
+          LastChangedBy: 'SAP_ADMIN',
+          LastChangedAt: now,
+          LocalLastChangedAt: now,
+          ...rec
+        };
+        if (out.DebitCreditCode) {
+          out.DebitCreditCode = idx % 2 === 0 ? 'S' : 'H';
+          out.Amount = 1000.00;
         }
-      }
-      syntheticStore[child.name] = childRecords;
+        return out;
+      });
     }
 
     return syntheticStore;

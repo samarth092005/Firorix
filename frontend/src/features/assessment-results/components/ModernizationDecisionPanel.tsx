@@ -132,35 +132,44 @@ export const ModernizationDecisionPanel: React.FC<ModernizationDecisionPanelProp
     cleanRole(assessment.matchingFioriApp?.businessRoles?.[0]) ||
     cleanRole(assessment.applicationRequirements?.relevantBusinessRole) ||
     knownRoleFallback[tcodeUpper] ||
-    'Pending Basis Check (Not resolved from SAP S21)';
+    'To be assigned by Basis / Security team';
 
   const resolvedRoleStatus =
-    roleValidation?.[0]?.roleAvailabilityStatus ||
-    (availability?.roleAssignmentStatus === 'ASSIGNED' ? 'READY_FOR_USE' : 'REQUIRES_PFCG_ROLE_ASSIGNMENT');
+    roleValidation?.[0]?.roleAvailabilityStatus === 'READY_FOR_USE' || availability?.roleAssignmentStatus === 'ASSIGNED'
+      ? 'Assigned'
+      : 'Pending Assignment';
 
-  const resolvedODataService =
-    odataValidation?.[0]?.serviceName ||
-    selectedCandidate?.odataServices?.[0] ||
-    assessment.matchingFioriApp?.odataServices?.[0] ||
-    (assessment.applicationRequirements?.knownODataService &&
-      assessment.applicationRequirements.knownODataService !== 'ODATA_V4_CORE' &&
-      assessment.applicationRequirements.knownODataService !== 'Service binding determined by FAL'
-      ? assessment.applicationRequirements.knownODataService
-      : '') ||
-    knownODataFallback[tcodeUpper] ||
-    'Pending Basis Check (Not resolved from SAP S21)';
+  const isWebGuiMatch = /sap gui for html|webgui/i.test(
+    selectedCandidate?.uiTechnology || assessment.matchingFioriApp?.uiTechnology || ''
+  );
+
+  const resolvedODataService = isWebGuiMatch
+    ? 'ITS / SAP GUI for HTML (No OData Service)'
+    : odataValidation?.[0]?.serviceName ||
+      selectedCandidate?.odataServices?.[0] ||
+      assessment.matchingFioriApp?.odataServices?.[0] ||
+      (assessment.applicationRequirements?.knownODataService &&
+        assessment.applicationRequirements.knownODataService !== 'ODATA_V4_CORE' &&
+        assessment.applicationRequirements.knownODataService !== 'Service binding determined by FAL'
+        ? assessment.applicationRequirements.knownODataService
+        : '') ||
+      knownODataFallback[tcodeUpper] ||
+      'To be confirmed by Basis team';
 
   const resolvedODataStatus =
-    odataValidation?.[0]?.registrationStatus ||
-    (availability?.serviceRegistrationStatus === 'REGISTERED' ? 'REGISTERED_ACTIVE' : 'PENDING_BASIS_CHECK');
+    isWebGuiMatch
+      ? 'Not Required (WebGUI)'
+      : odataValidation?.[0]?.registrationStatus === 'REGISTERED_ACTIVE' || availability?.serviceRegistrationStatus === 'REGISTERED'
+        ? 'Active'
+        : 'Pending Activation';
 
   const resolvedCatalog =
     knownCatalogFallback[tcodeUpper] ||
-    (selectedCandidate?.appId ? `Fiori Catalog for ${selectedCandidate.appId} (Verify in FLP Content Manager)` : 'Pending Basis Check (Verify in FLP Content Manager)');
+    (selectedCandidate?.appId ? `Fiori Catalog for ${selectedCandidate.appId}` : 'To be mapped in Fiori Launchpad');
 
   const resolvedIcfPath =
     odataValidation?.[0]?.icfPath ||
-    (resolvedODataService.startsWith('Pending') ? 'Pending OData Service Resolution' : `/sap/opu/odata/sap/${resolvedODataService}`);
+    (resolvedODataService.startsWith('To be') || isWebGuiMatch ? (isWebGuiMatch ? '/sap/bc/gui/sap/its/webgui' : 'To be confirmed in SICF') : `/sap/opu/odata/sap/${resolvedODataService}`);
 
   const currentSystemId = assessment.systemId || 'S21';
   const currentClient = assessment.client || '200';
@@ -263,14 +272,14 @@ export const ModernizationDecisionPanel: React.FC<ModernizationDecisionPanelProp
           odataServices: candidateObj.odataServices
         },
         author: 'Lead SAP Consultant',
-        comment: `Modernization Decision Stage 4: Associated official candidate ${candidateObj.appId} ("${candidateObj.appName}") to assessment.`
+        comment: `Selected standard SAP Fiori application ${candidateObj.appId} ("${candidateObj.appName}").`
       });
 
       if (result && result.assessment && onUpdateAssessment) {
         onUpdateAssessment(result.assessment);
       }
       setCandidateSaveStatus('SUCCESS');
-      setCandidateSaveMsg(`Standard SAP Fiori application ${candidateObj.appId} successfully bound to assessment.`);
+      setCandidateSaveMsg(`Standard SAP Fiori application ${candidateObj.appId} selected.`);
       await loadDecisionHistory();
     } catch (err: any) {
       setCandidateSaveStatus('ERROR');
@@ -302,15 +311,15 @@ export const ModernizationDecisionPanel: React.FC<ModernizationDecisionPanelProp
           acknowledgedCount,
           totalSteps: 4
         },
-        author: 'SAP Security & Basis Consultant',
-        comment: `Modernization Decision Stage 4: Recorded adoption readiness checklist (${acknowledgedCount}/4 prerequisites acknowledged) for ${currentSystemId} client ${currentClient}.`
+        author: 'SAP Consultant',
+        comment: `Confirmed adoption readiness (${acknowledgedCount}/4 steps completed).`
       });
 
       if (result && result.assessment && onUpdateAssessment) {
         onUpdateAssessment(result.assessment);
       }
       setReadinessSaveStatus('SUCCESS');
-      setReadinessSaveMsg('Adoption readiness checklist successfully recorded in audit trail.');
+      setReadinessSaveMsg('Adoption readiness confirmed.');
       await loadDecisionHistory();
     } catch (err: any) {
       setReadinessSaveStatus('ERROR');
@@ -441,7 +450,7 @@ export const ModernizationDecisionPanel: React.FC<ModernizationDecisionPanelProp
               Modernization Decision & Enablement Workbench
             </h2>
             <p style={{ fontSize: '13px', color: '#556B82', margin: 0, lineHeight: 1.4 }}>
-              Select and execute authoritative architectural modernization actions governed by verified S21 evidence and Clean Core rules.
+              Select and execute modernization actions governed by verified assessment evidence and Clean Core rules.
             </p>
           </div>
 
@@ -475,7 +484,7 @@ export const ModernizationDecisionPanel: React.FC<ModernizationDecisionPanelProp
               }}
             >
               {canonicalOutcome === 'ADD_AND_CONFIGURE' ? 'ADD & CONFIGURE' :
-               canonicalOutcome === 'BUILD' ? 'CUSTOM RAP BUILD' :
+               canonicalOutcome === 'BUILD' ? 'CUSTOM FIORI BUILD' :
                canonicalOutcome.replace(/_/g, ' ')}
             </span>
           </div>
@@ -488,31 +497,28 @@ export const ModernizationDecisionPanel: React.FC<ModernizationDecisionPanelProp
             <span style={{ fontSize: '12.5px', fontWeight: 700, fontFamily: 'monospace', color: '#0070F2' }}>{assessment.tcode}</span>
           </div>
           <div style={{ backgroundColor: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: '6px', padding: '8px 12px', display: 'flex', flexDirection: 'column', gap: '2px' }}>
-            <span style={{ fontSize: '10.5px', fontWeight: 600, textTransform: 'uppercase', color: '#64748B' }}>Target Landscape</span>
-            <span style={{ fontSize: '12.5px', fontWeight: 600, color: '#0F172A' }}>{currentSystemId} (Client {currentClient})</span>
-          </div>
-          <div style={{ backgroundColor: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: '6px', padding: '8px 12px', display: 'flex', flexDirection: 'column', gap: '2px' }}>
             <span style={{ fontSize: '10.5px', fontWeight: 600, textTransform: 'uppercase', color: '#64748B' }}>Business Area</span>
             <span style={{ fontSize: '12.5px', fontWeight: 600, color: '#0F172A', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
               {assessment.businessArea || 'Core Operations'}
             </span>
           </div>
           <div style={{ backgroundColor: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: '6px', padding: '8px 12px', display: 'flex', flexDirection: 'column', gap: '2px' }}>
-            <span style={{ fontSize: '10.5px', fontWeight: 600, textTransform: 'uppercase', color: '#64748B' }}>Evidence Completeness</span>
-            <span style={{ fontSize: '12.5px', fontWeight: 700, color: '#0F172A' }}>{evidenceCompleteness}%</span>
-          </div>
-          <div style={{ backgroundColor: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: '6px', padding: '8px 12px', display: 'flex', flexDirection: 'column', gap: '2px' }}>
-            <span style={{ fontSize: '10.5px', fontWeight: 600, textTransform: 'uppercase', color: '#64748B' }}>Lifecycle Status</span>
+            <span style={{ fontSize: '10.5px', fontWeight: 600, textTransform: 'uppercase', color: '#64748B' }}>Status</span>
             <span style={{ fontSize: '12.5px', fontWeight: 700, color: '#0070F2' }}>
-              {assessment.lifecycleStatus || assessment.status || 'IN_PROGRESS'}
+              {(assessment.lifecycleStatus || assessment.status) === 'APPROVED'
+                ? 'Approved'
+                : (assessment.lifecycleStatus || assessment.status) === 'COMPLETED'
+                  ? 'Completed'
+                  : 'Ready for Decision'}
             </span>
           </div>
         </div>
       </div>
 
       {/* 2. Sub-Tabs Selector (Workbench Navigation - 2 Canonical Strategic Paths) */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '14px' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: isNoStandardCandidate ? '1fr' : 'repeat(auto-fit, minmax(280px, 1fr))', gap: '14px' }}>
         {/* Path 1: Adopt & Configure Standard Fiori App */}
+        {!isNoStandardCandidate && (
         <button
           type="button"
           disabled={isNoStandardCandidate}
@@ -550,10 +556,11 @@ export const ModernizationDecisionPanel: React.FC<ModernizationDecisionPanelProp
               Adopt & Configure Standard Fiori App
             </div>
             <div style={{ fontSize: '12px', color: '#64748B', marginTop: '3px', lineHeight: 1.4 }}>
-              Bind verified SAP Fiori candidate & complete Basis/Security activation prerequisites
+              Select verified SAP Fiori candidate &amp; complete adoption readiness checklist
             </div>
           </div>
         </button>
+        )}
 
         {/* Path 2: Custom Clean Core RAP Build (Studio) */}
         <button
@@ -587,10 +594,10 @@ export const ModernizationDecisionPanel: React.FC<ModernizationDecisionPanelProp
           </div>
           <div>
             <div style={{ fontSize: '15px', fontWeight: 700, color: activeTab === 'BUILD_STUDIO' ? '#6B0E99' : '#1E293B' }}>
-              Custom Clean Core RAP Build (Studio)
+              Custom Fiori App Build (Studio)
             </div>
             <div style={{ fontSize: '12px', color: '#64748B', marginTop: '3px', lineHeight: 1.4 }}>
-              Commission custom ABAP CDS / RAP managed application handoff for genuine gaps
+              Commission a custom upgrade-safe SAP Fiori application for genuine gaps
             </div>
           </div>
         </button>
@@ -604,24 +611,24 @@ export const ModernizationDecisionPanel: React.FC<ModernizationDecisionPanelProp
             <div>
               <h3 style={{ fontSize: '16px', fontWeight: 700, color: '#0F233A', margin: '0 0 4px 0', display: 'flex', alignItems: 'center', gap: '8px' }}>
                 <BookmarkCheck size={20} color="#0070F2" />
-                Standard SAP Fiori Adoption & Configuration Blueprint
+                Standard SAP Fiori Adoption
               </h3>
               <p style={{ fontSize: '13px', color: '#556B82', margin: 0 }}>
-                Standard Fiori application fulfills requirements. Bind official catalogue candidate and complete Basis/Security launchpad prerequisites.
+                Select the target SAP Fiori application and confirm adoption readiness.
               </p>
             </div>
             {!isBuildRecommended && (
               <span style={{ padding: '4px 10px', borderRadius: '4px', backgroundColor: '#EDF9F0', color: '#107E3E', border: '1px solid #BCE6C6', fontSize: '12px', fontWeight: 700 }}>
-                Clean Core Recommended Path
+                Recommended Path
               </span>
             )}
           </div>
 
-          {/* Section A: Candidate Association */}
+          {/* Section A: Candidate Selection */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
             <h4 style={{ fontSize: '14px', fontWeight: 700, color: '#1E293B', margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
               <BookmarkCheck size={18} color="#0070F2" />
-              1. Official Catalogue Candidate Association
+              1. Select Target SAP Fiori Application
             </h4>
 
             {candidateSaveMsg && (
@@ -632,9 +639,17 @@ export const ModernizationDecisionPanel: React.FC<ModernizationDecisionPanelProp
             )}
 
             {candidates.length > 0 ? (
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(360px, 1fr))', gap: '16px' }}>
-                {candidates.map(candidate => {
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: '14px' }}>
+                {(candidates.some(c => !/sap gui for html|webgui/i.test(c.uiTechnology || ''))
+                  ? candidates.filter(c => !(c.appId === assessment.tcode && /sap gui for html|webgui/i.test(c.uiTechnology || '')))
+                  : candidates
+                ).map(candidate => {
                   const isSelected = selectedCandidateId === candidate.appId;
+                  const cleanDesc = ((candidate.description || '')
+                    .replace(/<[^>]+>/g, ' ')
+                    .replace(/others\s*:\s*dummy role/gi, '')
+                    .replace(/\s+/g, ' ')
+                    .trim()) || 'Standard SAP Fiori application';
                   return (
                     <div
                       key={candidate.appId}
@@ -647,7 +662,7 @@ export const ModernizationDecisionPanel: React.FC<ModernizationDecisionPanelProp
                         cursor: 'pointer',
                         display: 'flex',
                         flexDirection: 'column',
-                        gap: '10px',
+                        gap: '8px',
                         boxShadow: isSelected ? '0 0 0 1px #0070F2, 0 3px 8px rgba(0, 112, 242, 0.12)' : 'none',
                         transition: 'all 0.2s ease'
                       }}
@@ -656,29 +671,18 @@ export const ModernizationDecisionPanel: React.FC<ModernizationDecisionPanelProp
                         <span style={{ fontFamily: 'monospace', fontSize: '13px', fontWeight: 700, padding: '2px 8px', backgroundColor: '#EAF3FE', color: '#0070F2', borderRadius: '4px', border: '1px solid #C2DCFF' }}>
                           {candidate.appId}
                         </span>
-                        <span style={{ fontSize: '11px', fontWeight: 600, padding: '2px 8px', backgroundColor: '#F1F5F9', color: '#475569', borderRadius: '4px' }}>
-                          {candidate.uiTechnology}
-                        </span>
+                        {isSelected && (
+                          <span style={{ fontSize: '11px', fontWeight: 700, padding: '2px 8px', backgroundColor: '#DCFCE7', color: '#166534', borderRadius: '4px' }}>
+                            Selected
+                          </span>
+                        )}
                       </div>
                       <h4 style={{ fontSize: '14.5px', fontWeight: 700, color: '#0F172A', margin: 0 }}>
                         {candidate.appName}
                       </h4>
                       <p style={{ fontSize: '12px', color: '#64748B', lineHeight: 1.4, margin: 0, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
-                        {candidate.description}
+                        {cleanDesc}
                       </p>
-
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: '8px', borderTop: '1px solid #F1F5F9', fontSize: '11.5px', color: '#64748B' }}>
-                        <span>Release: {candidate.supportedProductRelease}</span>
-                        <a
-                          href={candidate.officialSourceUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                          onClick={e => e.stopPropagation()}
-                          style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', color: '#0070F2', textDecoration: 'none', fontWeight: 600 }}
-                        >
-                          FAL Reference <ExternalLink size={13} />
-                        </a>
-                      </div>
                     </div>
                   );
                 })}
@@ -744,79 +748,19 @@ export const ModernizationDecisionPanel: React.FC<ModernizationDecisionPanelProp
                 }}
               >
                 <Save size={15} />
-                {candidateSaveStatus === 'SAVING' ? 'Saving Candidate...' : 'Save Selected Candidate to Assessment'}
+                {candidateSaveStatus === 'SAVING' ? 'Confirming...' : 'Confirm Selected App'}
               </button>
             </div>
             )}
           </div>
 
-          {/* Section B: Administrative Enablement Checklist */}
+          {/* Section B: Adoption & Readiness Checklist */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', paddingTop: '16px', borderTop: '1px solid #EDF0F2' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
               <h4 style={{ fontSize: '14px', fontWeight: 700, color: '#1E293B', margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
                 <Sliders size={18} color="#0070F2" />
-                2. Administrative Adoption & Configuration Checklist
+                2. Adoption &amp; Readiness Checklist
               </h4>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const runbook = [
-                      `# Basis & Security Activation Runbook — ${assessment.tcode}`,
-                      ``,
-                      `- **Transaction:** ${assessment.tcode} (${assessment.description || 'N/A'})`,
-                      `- **Target System:** ${currentSystemId} (Client ${currentClient})`,
-                      `- **Recommended Fiori App:** ${activeCandidate?.appId || 'N/A'} — ${activeCandidate?.appName || 'N/A'}`,
-                      `- **UI Technology:** ${activeCandidate?.uiTechnology || 'SAP Fiori elements'}`,
-                      ``,
-                      `## 1. Security PFCG Role Assignment`,
-                      `- **Business Role:** \`${resolvedRole}\``,
-                      `- **Status:** ${resolvedRoleStatus}`,
-                      ``,
-                      `## 2. Fiori Launchpad Business Catalog`,
-                      `- **Catalog ID:** \`${resolvedCatalog}\``,
-                      ``,
-                      `## 3. SAP Gateway OData Service`,
-                      `- **Service Name:** \`${resolvedODataService}\``,
-                      `- **Status:** ${resolvedODataStatus}`,
-                      ``,
-                      `## 4. SICF Node Activation`,
-                      `- **ICF Path:** \`${resolvedIcfPath}\``,
-                      ``,
-                      `> Note: Fiorify enforces zero SAP writes. Execute these activation steps manually in SAP GUI / Basis transport workflow.`
-                    ].join('\n');
-                    const blob = new Blob([runbook], { type: 'text/markdown;charset=utf-8' });
-                    const url = URL.createObjectURL(blob);
-                    const a = document.createElement('a');
-                    a.href = url;
-                    a.download = `Basis_Runbook_${assessment.tcode}.md`;
-                    document.body.appendChild(a);
-                    a.click();
-                    document.body.removeChild(a);
-                    URL.revokeObjectURL(url);
-                  }}
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '5px',
-                    padding: '4px 10px',
-                    borderRadius: '4px',
-                    backgroundColor: '#EFF6FF',
-                    border: '1px solid #BFDBFE',
-                    color: '#1D4ED8',
-                    fontSize: '11px',
-                    fontWeight: 600,
-                    cursor: 'pointer'
-                  }}
-                >
-                  <FileCode2 size={13} />
-                  Download Basis Runbook (.md)
-                </button>
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', padding: '3px 8px', borderRadius: '4px', backgroundColor: '#FEF9F1', border: '1px solid #FFDCB0', color: '#A04E00', fontSize: '11px', fontWeight: 600 }}>
-                  <ShieldAlert size={13} />
-                  No SAP Writes Performed by Fiorify
-                </span>
-              </div>
             </div>
 
             {readinessSaveMsg && (
@@ -826,208 +770,54 @@ export const ModernizationDecisionPanel: React.FC<ModernizationDecisionPanelProp
               </div>
             )}
 
-            {/* Progress Header */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', backgroundColor: '#F8FAFC', padding: '12px 16px', borderRadius: '6px', border: '1px solid #E2E8F0' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '12px' }}>
-                <span style={{ fontWeight: 700, color: '#1E293B' }}>Enablement Progress ({acknowledgedCount} of 4 Prerequisites Acknowledged)</span>
-                <span style={{ fontWeight: 700, color: '#0070F2' }}>{acknowledgedPercent}%</span>
-              </div>
-              <div style={{ width: '100%', height: '8px', backgroundColor: '#E2E8F0', borderRadius: '4px', overflow: 'hidden' }}>
-                <div style={{ height: '100%', width: `${acknowledgedPercent}%`, background: 'linear-gradient(90deg, #0070F2 0%, #107E3E 100%)', borderRadius: '4px', transition: 'width 0.3s ease' }} />
-              </div>
-            </div>
-
-            {/* 4 Enablement Step Cards */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-              {/* Step 1: Security PFCG Role */}
-              <div style={{ backgroundColor: checklistAck.pfcgRole ? '#FBFDFC' : '#FFFFFF', border: `1px solid ${checklistAck.pfcgRole ? '#BCE6C6' : '#E2E8F0'}`, borderRadius: '8px', padding: '14px 16px', display: 'flex', gap: '14px', alignItems: 'flex-start', transition: 'all 0.2s ease' }}>
-                <div style={{ width: '30px', height: '30px', borderRadius: '50%', backgroundColor: checklistAck.pfcgRole ? '#EDF9F0' : '#EAF3FE', color: checklistAck.pfcgRole ? '#107E3E' : '#0070F2', border: `1px solid ${checklistAck.pfcgRole ? '#BCE6C6' : '#C2DCFF'}`, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                  <KeyRound size={15} />
-                </div>
-                <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
-                    <h4 style={{ fontSize: '13.5px', fontWeight: 700, color: '#0F172A', margin: 0 }}>1. PFCG Business Role Assignment (Security Team)</h4>
-                    <span style={{ fontSize: '10.5px', fontWeight: 600, padding: '2px 8px', borderRadius: '4px', backgroundColor: '#F1F5F9', color: '#475569', border: '1px solid #E2E8F0' }}>Security & Basis</span>
-                  </div>
-                  <p style={{ fontSize: '12px', color: '#475569', lineHeight: 1.45, margin: 0 }}>
-                    Assign business role template to end users in client {currentClient} using transaction <code style={{ color: '#0070F2', fontWeight: 600 }}>PFCG</code> / <code style={{ color: '#0070F2', fontWeight: 600 }}>SU01</code>.
-                  </p>
-
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: '6px', padding: '6px 12px', fontFamily: 'monospace', fontSize: '12px', color: '#0050B3' }}>
-                    <span>Role: <strong>{resolvedRole}</strong></span>
-                    <button
-                      type="button"
-                      onClick={() => handleCopy('role', resolvedRole)}
-                      style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '3px 8px', borderRadius: '4px', border: '1px solid #CBD5E1', backgroundColor: '#FFFFFF', color: '#475569', fontSize: '11px', cursor: 'pointer' }}
-                    >
-                      {copiedKey === 'role' ? <Check size={12} color="#107E3E" /> : <Copy size={12} />}
-                      {copiedKey === 'role' ? 'Copied!' : 'Copy'}
-                    </button>
-                  </div>
-
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: '4px', paddingTop: '8px', borderTop: '1px dashed #E2E8F0', flexWrap: 'wrap', gap: '8px' }}>
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '11px', fontWeight: 600, padding: '3px 8px', borderRadius: '4px', backgroundColor: '#FEF4E8', color: '#C25E00', border: '1px solid #FFDCB0' }}>
-                      <AlertTriangle size={12} />
-                      Status: {resolvedRoleStatus} in {currentSystemId} client {currentClient}
-                    </span>
-
-                    <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '12px', fontWeight: 600, color: '#1E293B' }}>
-                      <input
-                        type="checkbox"
-                        checked={checklistAck.pfcgRole}
-                        onChange={e => setChecklistAck({ ...checklistAck, pfcgRole: e.target.checked })}
-                        style={{ width: '15px', height: '15px', cursor: 'pointer', accentColor: '#0070F2' }}
-                      />
-                      <span>Acknowledge Role Requirement</span>
-                    </label>
-                  </div>
-                </div>
-              </div>
-
-              {/* Step 2: Fiori Launchpad Catalog */}
-              <div style={{ backgroundColor: checklistAck.flpCatalog ? '#FBFDFC' : '#FFFFFF', border: `1px solid ${checklistAck.flpCatalog ? '#BCE6C6' : '#E2E8F0'}`, borderRadius: '8px', padding: '14px 16px', display: 'flex', gap: '14px', alignItems: 'flex-start', transition: 'all 0.2s ease' }}>
-                <div style={{ width: '30px', height: '30px', borderRadius: '50%', backgroundColor: checklistAck.flpCatalog ? '#EDF9F0' : '#EAF3FE', color: checklistAck.flpCatalog ? '#107E3E' : '#0070F2', border: `1px solid ${checklistAck.flpCatalog ? '#BCE6C6' : '#C2DCFF'}`, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                  <LayoutGrid size={15} />
-                </div>
-                <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
-                    <h4 style={{ fontSize: '13.5px', fontWeight: 700, color: '#0F172A', margin: 0 }}>2. Fiori Launchpad Catalog & Space Mapping (Fiori Admin)</h4>
-                    <span style={{ fontSize: '10.5px', fontWeight: 600, padding: '2px 8px', borderRadius: '4px', backgroundColor: '#F1F5F9', color: '#475569', border: '1px solid #E2E8F0' }}>Fiori Admin</span>
-                  </div>
-                  <p style={{ fontSize: '12px', color: '#475569', lineHeight: 1.45, margin: 0 }}>
-                    Confirm business catalog is mapped in Launchpad Content Manager (<code style={{ color: '#0070F2', fontWeight: 600 }}>/UI2/FLPCM_CUST</code>) and assigned to spaces/pages.
-                  </p>
-
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: '6px', padding: '6px 12px', fontFamily: 'monospace', fontSize: '12px', color: '#0050B3' }}>
-                    <span>Catalog: <strong>{resolvedCatalog}</strong></span>
-                    <button
-                      type="button"
-                      onClick={() => handleCopy('catalog', resolvedCatalog)}
-                      style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '3px 8px', borderRadius: '4px', border: '1px solid #CBD5E1', backgroundColor: '#FFFFFF', color: '#475569', fontSize: '11px', cursor: 'pointer' }}
-                    >
-                      {copiedKey === 'catalog' ? <Check size={12} color="#107E3E" /> : <Copy size={12} />}
-                      {copiedKey === 'catalog' ? 'Copied!' : 'Copy'}
-                    </button>
-                  </div>
-
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: '4px', paddingTop: '8px', borderTop: '1px dashed #E2E8F0', flexWrap: 'wrap', gap: '8px' }}>
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '11px', fontWeight: 600, padding: '3px 8px', borderRadius: '4px', backgroundColor: '#FEF4E8', color: '#C25E00', border: '1px solid #FFDCB0' }}>
-                      <AlertTriangle size={12} />
-                      Status: PENDING_CATALOG_CONFIRMATION in {currentSystemId}
-                    </span>
-
-                    <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '12px', fontWeight: 600, color: '#1E293B' }}>
-                      <input
-                        type="checkbox"
-                        checked={checklistAck.flpCatalog}
-                        onChange={e => setChecklistAck({ ...checklistAck, flpCatalog: e.target.checked })}
-                        style={{ width: '15px', height: '15px', cursor: 'pointer', accentColor: '#0070F2' }}
-                      />
-                      <span>Acknowledge Catalog Mapping</span>
-                    </label>
-                  </div>
-                </div>
-              </div>
-
-              {/* Step 3: SAP Gateway Service Registration */}
-              <div style={{ backgroundColor: checklistAck.odataMaint ? '#FBFDFC' : '#FFFFFF', border: `1px solid ${checklistAck.odataMaint ? '#BCE6C6' : '#E2E8F0'}`, borderRadius: '8px', padding: '14px 16px', display: 'flex', gap: '14px', alignItems: 'flex-start', transition: 'all 0.2s ease' }}>
-                <div style={{ width: '30px', height: '30px', borderRadius: '50%', backgroundColor: checklistAck.odataMaint ? '#EDF9F0' : '#EAF3FE', color: checklistAck.odataMaint ? '#107E3E' : '#0070F2', border: `1px solid ${checklistAck.odataMaint ? '#BCE6C6' : '#C2DCFF'}`, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                  <Server size={15} />
-                </div>
-                <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
-                    <h4 style={{ fontSize: '13.5px', fontWeight: 700, color: '#0F172A', margin: 0 }}>3. SAP Gateway Service Registration (Basis Team)</h4>
-                    <span style={{ fontSize: '10.5px', fontWeight: 600, padding: '2px 8px', borderRadius: '4px', backgroundColor: '#F1F5F9', color: '#475569', border: '1px solid #E2E8F0' }}>Basis & Gateway</span>
-                  </div>
-                  <p style={{ fontSize: '12px', color: '#475569', lineHeight: 1.45, margin: 0 }}>
-                    {resolvedODataService.includes('None') ? 'Standard WebGUI transaction runs on native ICF ITS runtime; zero custom OData service activation required.' : 'Activate OData service in transaction /IWFND/MAINT_SERVICE with system alias LOCAL.'}
-                  </p>
-
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: '6px', padding: '6px 12px', fontFamily: 'monospace', fontSize: '12px', color: '#0050B3' }}>
-                    <span>OData Service: <strong>{resolvedODataService}</strong></span>
-                    <button
-                      type="button"
-                      onClick={() => handleCopy('service', resolvedODataService)}
-                      style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '3px 8px', borderRadius: '4px', border: '1px solid #CBD5E1', backgroundColor: '#FFFFFF', color: '#475569', fontSize: '11px', cursor: 'pointer' }}
-                    >
-                      {copiedKey === 'service' ? <Check size={12} color="#107E3E" /> : <Copy size={12} />}
-                      {copiedKey === 'service' ? 'Copied!' : 'Copy'}
-                    </button>
-                  </div>
-
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: '4px', paddingTop: '8px', borderTop: '1px dashed #E2E8F0', flexWrap: 'wrap', gap: '8px' }}>
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '11px', fontWeight: 600, padding: '3px 8px', borderRadius: '4px', backgroundColor: '#FEF4E8', color: '#C25E00', border: '1px solid #FFDCB0' }}>
-                      <AlertTriangle size={12} />
-                      Status: {resolvedODataStatus} on system {currentSystemId}
-                    </span>
-
-                    <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '12px', fontWeight: 600, color: '#1E293B' }}>
-                      <input
-                        type="checkbox"
-                        checked={checklistAck.odataMaint}
-                        onChange={e => setChecklistAck({ ...checklistAck, odataMaint: e.target.checked })}
-                        style={{ width: '15px', height: '15px', cursor: 'pointer', accentColor: '#0070F2' }}
-                      />
-                      <span>Acknowledge Service Registration</span>
-                    </label>
-                  </div>
-                </div>
-              </div>
-
-              {/* Step 4: ICF Node Activation in SICF */}
-              <div style={{ backgroundColor: checklistAck.sicfNode ? '#FBFDFC' : '#FFFFFF', border: `1px solid ${checklistAck.sicfNode ? '#BCE6C6' : '#E2E8F0'}`, borderRadius: '8px', padding: '14px 16px', display: 'flex', gap: '14px', alignItems: 'flex-start', transition: 'all 0.2s ease' }}>
-                <div style={{ width: '30px', height: '30px', borderRadius: '50%', backgroundColor: checklistAck.sicfNode ? '#EDF9F0' : '#EAF3FE', color: checklistAck.sicfNode ? '#107E3E' : '#0070F2', border: `1px solid ${checklistAck.sicfNode ? '#BCE6C6' : '#C2DCFF'}`, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                  <Network size={15} />
-                </div>
-                <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
-                    <h4 style={{ fontSize: '13.5px', fontWeight: 700, color: '#0F172A', margin: 0 }}>4. ICF Node Activation in SICF (Basis Team)</h4>
-                    <span style={{ fontSize: '10.5px', fontWeight: 600, padding: '2px 8px', borderRadius: '4px', backgroundColor: '#F1F5F9', color: '#475569', border: '1px solid #E2E8F0' }}>Basis Team</span>
-                  </div>
-                  <p style={{ fontSize: '12px', color: '#475569', lineHeight: 1.45, margin: 0 }}>
-                    Verify ICF tree path is active without 403/404 restrictions in transaction <code style={{ color: '#0070F2', fontWeight: 600 }}>SICF</code>.
-                  </p>
-
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: '6px', padding: '6px 12px', fontFamily: 'monospace', fontSize: '12px', color: '#0050B3' }}>
-                    <span>ICF Tree: <strong>{resolvedIcfPath}</strong></span>
-                    <button
-                      type="button"
-                      onClick={() => handleCopy('icf', resolvedIcfPath)}
-                      style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '3px 8px', borderRadius: '4px', border: '1px solid #CBD5E1', backgroundColor: '#FFFFFF', color: '#475569', fontSize: '11px', cursor: 'pointer' }}
-                    >
-                      {copiedKey === 'icf' ? <Check size={12} color="#107E3E" /> : <Copy size={12} />}
-                      {copiedKey === 'icf' ? 'Copied!' : 'Copy'}
-                    </button>
-                  </div>
-
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: '4px', paddingTop: '8px', borderTop: '1px dashed #E2E8F0', flexWrap: 'wrap', gap: '8px' }}>
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '11px', fontWeight: 600, padding: '3px 8px', borderRadius: '4px', backgroundColor: '#FEF4E8', color: '#C25E00', border: '1px solid #FFDCB0' }}>
-                      <AlertTriangle size={12} />
-                      Status: PENDING_SICF_ACTIVATION on system {currentSystemId}
-                    </span>
-
-                    <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '12px', fontWeight: 600, color: '#1E293B' }}>
-                      <input
-                        type="checkbox"
-                        checked={checklistAck.sicfNode}
-                        onChange={e => setChecklistAck({ ...checklistAck, sicfNode: e.target.checked })}
-                        style={{ width: '15px', height: '15px', cursor: 'pointer', accentColor: '#0070F2' }}
-                      />
-                      <span>Acknowledge ICF Node Active</span>
-                    </label>
-                  </div>
-                </div>
-              </div>
+            {/* Compact Business Readiness Checklist */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '10px' }}>
+              {[
+                { key: 'pfcgRole', title: 'Business Role Access', desc: 'Confirm target business users have the required role access.' },
+                { key: 'flpCatalog', title: 'Fiori Launchpad Tile', desc: 'Confirm the app tile is available on the user launchpad.' },
+                { key: 'odataMaint', title: 'Application Data Access', desc: 'Confirm the app data service is active for end users.' },
+                { key: 'sicfNode', title: 'User Acceptance Sign-Off', desc: 'Confirm end-to-end testing is complete without access issues.' }
+              ].map((step) => {
+                const checked = Boolean(checklistAck[step.key]);
+                return (
+                  <label
+                    key={step.key}
+                    style={{
+                      backgroundColor: checked ? '#FBFDFC' : '#FFFFFF',
+                      border: `1px solid ${checked ? '#BCE6C6' : '#E2E8F0'}`,
+                      borderRadius: '8px',
+                      padding: '12px 14px',
+                      display: 'flex',
+                      gap: '10px',
+                      alignItems: 'flex-start',
+                      cursor: 'pointer',
+                      transition: 'all 0.15s ease'
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={(e) => setChecklistAck({ ...checklistAck, [step.key]: e.target.checked })}
+                      style={{ width: '16px', height: '16px', marginTop: '2px', cursor: 'pointer', accentColor: '#0070F2', flexShrink: 0 }}
+                    />
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                      <span style={{ fontSize: '13px', fontWeight: 700, color: '#0F172A' }}>{step.title}</span>
+                      <span style={{ fontSize: '12px', color: '#64748B', lineHeight: 1.4 }}>{step.desc}</span>
+                    </div>
+                  </label>
+                );
+              })}
             </div>
 
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: '12px', borderTop: '1px solid #EDF0F2', flexWrap: 'wrap', gap: '12px' }}>
               <div style={{ fontSize: '12px', color: '#64748B' }}>
-                System: <strong style={{ color: '#0F172A' }}>{currentSystemId} (Client {currentClient})</strong> • Prerequisites Acknowledged: <strong style={{ color: '#0070F2' }}>{acknowledgedCount}/4</strong>
+                Steps Completed: <strong style={{ color: '#0070F2' }}>{acknowledgedCount}/4</strong>
               </div>
               <button
                 type="button"
                 onClick={handleRecordAdoptionReadiness}
-                disabled={readinessSaveStatus === 'SAVING'}
+                disabled={readinessSaveStatus === 'SAVING' || acknowledgedCount < 4}
+                title={acknowledgedCount < 4 ? 'Acknowledge all 4 prerequisites before recording readiness' : undefined}
                 style={{
                   display: 'inline-flex',
                   alignItems: 'center',
@@ -1038,14 +828,14 @@ export const ModernizationDecisionPanel: React.FC<ModernizationDecisionPanelProp
                   fontWeight: 600,
                   borderRadius: '6px',
                   border: 'none',
-                  cursor: readinessSaveStatus === 'SAVING' ? 'not-allowed' : 'pointer',
-                  backgroundColor: '#0070F2',
+                  cursor: (readinessSaveStatus === 'SAVING' || acknowledgedCount < 4) ? 'not-allowed' : 'pointer',
+                  backgroundColor: (readinessSaveStatus === 'SAVING' || acknowledgedCount < 4) ? '#94A3B8' : '#0070F2',
                   color: '#FFFFFF',
                   boxShadow: '0 1px 2px rgba(0, 112, 242, 0.2)'
                 }}
               >
                 <CheckSquare size={16} />
-                {readinessSaveStatus === 'SAVING' ? 'Recording Readiness...' : 'Record Adoption Readiness in Audit Trail'}
+                {readinessSaveStatus === 'SAVING' ? 'Confirming Readiness...' : 'Confirm Adoption Readiness'}
               </button>
             </div>
           </div>
@@ -1059,10 +849,10 @@ export const ModernizationDecisionPanel: React.FC<ModernizationDecisionPanelProp
             <div>
               <h3 style={{ fontSize: '16px', fontWeight: 700, color: '#0F233A', margin: '0 0 4px 0', display: 'flex', alignItems: 'center', gap: '8px' }}>
                 <Sparkles size={20} color="#8C19C5" />
-                Handoff to Generation Studio (Custom RAP Modernization)
+                Handoff to Generation Studio (Custom Fiori App)
               </h3>
               <p style={{ fontSize: '13px', color: '#556B82', margin: 0 }}>
-                Commission custom ABAP CDS / RAP application generation. Requires verified preconditions, architect sign-off, and clean core compliance.
+                Commission custom SAP Fiori application generation. Requires verified preconditions and architect sign-off.
               </p>
             </div>
             <span style={{ padding: '4px 10px', borderRadius: '4px', backgroundColor: isBuildRecommended ? '#F7EDFD' : '#FEF4E8', color: isBuildRecommended ? '#8C19C5' : '#C25E00', border: `1px solid ${isBuildRecommended ? '#E3BFFF' : '#FFDCB0'}`, fontSize: '12px', fontWeight: 700 }}>
@@ -1075,8 +865,8 @@ export const ModernizationDecisionPanel: React.FC<ModernizationDecisionPanelProp
             <div style={{ display: 'flex', alignItems: 'flex-start', gap: '12px', padding: '14px 16px', borderRadius: '6px', backgroundColor: '#F0FDF4', border: '1px solid #BBF7D0', color: '#166534', fontSize: '12.5px', lineHeight: 1.45 }}>
               <CheckCircle2 size={18} style={{ flexShrink: 0, marginTop: '2px', color: '#16A34A' }} />
               <div>
-                <strong>Clean Core Custom Build Formally Justified:</strong> No standard SAP Fiori successor exists for <strong>{assessment.tcode}</strong>.
-                Commissioning a custom SAP Fiori Elements / ABAP RESTful Application Programming Model (RAP) application under Clean Core Tier 2 (Cloud Developer Extensibility) is the recommended modernization path.
+                <strong>Custom Build Formally Justified:</strong> No standard SAP Fiori successor exists for <strong>{assessment.tcode}</strong>.
+                Commissioning a custom, upgrade-safe SAP Fiori application is the recommended modernization path.
               </div>
             </div>
           ) : (
@@ -1116,31 +906,6 @@ export const ModernizationDecisionPanel: React.FC<ModernizationDecisionPanelProp
               </div>
             </div>
           )}
-
-          {/* Target Architecture Baseline */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', backgroundColor: '#F8FAFC', padding: '14px 18px', borderRadius: '6px', border: '1px solid #E2E8F0' }}>
-            <h4 style={{ fontSize: '11.5px', fontWeight: 700, color: '#64748B', textTransform: 'uppercase', margin: 0, display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <Cpu size={14} /> Target Architecture Baseline (SAP S/4HANA 2023)
-            </h4>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '12px' }}>
-              <div style={{ backgroundColor: '#FFFFFF', border: '1px solid #E2E8F0', borderRadius: '6px', padding: '10px 14px', display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                <span style={{ fontSize: '10.5px', fontWeight: 600, textTransform: 'uppercase', color: '#64748B' }}>Backend Model</span>
-                <span style={{ fontFamily: 'monospace', fontSize: '12.5px', fontWeight: 700, color: '#0F172A' }}>RAP Managed</span>
-              </div>
-              <div style={{ backgroundColor: '#FFFFFF', border: '1px solid #E2E8F0', borderRadius: '6px', padding: '10px 14px', display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                <span style={{ fontSize: '10.5px', fontWeight: 600, textTransform: 'uppercase', color: '#64748B' }}>CDS View Type</span>
-                <span style={{ fontFamily: 'monospace', fontSize: '12.5px', fontWeight: 700, color: '#0F172A' }}>View Entity (v2)</span>
-              </div>
-              <div style={{ backgroundColor: '#FFFFFF', border: '1px solid #E2E8F0', borderRadius: '6px', padding: '10px 14px', display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                <span style={{ fontSize: '10.5px', fontWeight: 600, textTransform: 'uppercase', color: '#64748B' }}>Protocol</span>
-                <span style={{ fontFamily: 'monospace', fontSize: '12.5px', fontWeight: 700, color: '#0F172A' }}>OData V4</span>
-              </div>
-              <div style={{ backgroundColor: '#FFFFFF', border: '1px solid #E2E8F0', borderRadius: '6px', padding: '10px 14px', display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                <span style={{ fontSize: '10.5px', fontWeight: 600, textTransform: 'uppercase', color: '#64748B' }}>Frontend UI</span>
-                <span style={{ fontFamily: 'monospace', fontSize: '12.5px', fontWeight: 700, color: '#0F172A' }}>Fiori Elements LR/OP</span>
-              </div>
-            </div>
-          </div>
 
           {/* Architect Sign-Off Inputs (only shown when standard candidates exist) */}
           {hasStandardMatch ? (
@@ -1182,42 +947,37 @@ export const ModernizationDecisionPanel: React.FC<ModernizationDecisionPanelProp
         </div>
       )}
 
-      {/* 7. Action Summary & Audit History */}
+      {/* 7. Action Summary & Audit History (shown only when decisions are recorded) */}
+      {recordedDecisions.length > 0 && (
       <div style={{ backgroundColor: '#FFFFFF', border: '1px solid #DDE2E5', borderRadius: '8px', padding: '18px 22px', boxShadow: '0 1px 3px rgba(29, 45, 62, 0.05)', display: 'flex', flexDirection: 'column', gap: '14px' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid #EDF0F2', paddingBottom: '10px' }}>
           <h3 style={{ fontSize: '13.5px', fontWeight: 700, color: '#0F233A', margin: 0, display: 'flex', alignItems: 'center', gap: '6px' }}>
             <Clock size={16} color="#0070F2" />
-            Modernization Action Summary & Governance Audit Trail
+            Modernization Action Summary
           </h3>
-          <span style={{ fontSize: '11px', fontFamily: 'monospace', fontWeight: 700, color: '#107E3E', backgroundColor: '#EDF9F0', border: '1px solid #BCE6C6', padding: '2px 8px', borderRadius: '4px', display: 'flex', alignItems: 'center', gap: '4px' }}>
-            <ShieldCheck size={13} /> SHA-256 Chained
-          </span>
         </div>
 
-        {recordedDecisions.length > 0 ? (
-          <div style={{ display: 'flex', flexDirection: 'column', border: '1px solid #E2E8F0', borderRadius: '6px', overflow: 'hidden', maxHeight: '220px', overflowY: 'auto' }}>
-            {recordedDecisions.map((dec, idx) => (
-              <div key={dec.actionId || idx} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 14px', backgroundColor: '#FFFFFF', borderBottom: idx < recordedDecisions.length - 1 ? '1px solid #EDF0F2' : 'none', fontSize: '12px', gap: '12px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', overflow: 'hidden' }}>
-                  <span style={{ fontFamily: 'monospace', fontSize: '10.5px', fontWeight: 700, padding: '2px 6px', borderRadius: '4px', backgroundColor: '#EAF3FE', color: '#0070F2', whiteSpace: 'nowrap' }}>
-                    {dec.actionType}
-                  </span>
-                  <span style={{ color: '#334155', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                    {dec.comment}
-                  </span>
-                </div>
-                <span style={{ color: '#94A3B8', fontSize: '11px', whiteSpace: 'nowrap' }}>
-                  {dec.author} • {new Date(dec.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+        <div style={{ display: 'flex', flexDirection: 'column', border: '1px solid #E2E8F0', borderRadius: '6px', overflow: 'hidden', maxHeight: '220px', overflowY: 'auto' }}>
+          {recordedDecisions.map((dec, idx) => (
+            <div key={dec.actionId || idx} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 14px', backgroundColor: '#FFFFFF', borderBottom: idx < recordedDecisions.length - 1 ? '1px solid #EDF0F2' : 'none', fontSize: '12px', gap: '12px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', overflow: 'hidden' }}>
+                <span style={{ fontSize: '10.5px', fontWeight: 700, padding: '2px 6px', borderRadius: '4px', backgroundColor: '#EAF3FE', color: '#0070F2', whiteSpace: 'nowrap' }}>
+                  {dec.actionType === 'ADD_FOUND' ? 'App Selected' : dec.actionType === 'CONFIGURE_ADOPT_READINESS' ? 'Readiness Confirmed' : dec.actionType.replace(/_/g, ' ')}
+                </span>
+                <span style={{ color: '#334155', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  {(dec.comment || '')
+                    .replace(/^Modernization Decision Stage \d+:\s*/i, '')
+                    .replace(/\s+for\s+[A-Z0-9-]+\s+client\s+\d+\.?$/i, '.')}
                 </span>
               </div>
-            ))}
-          </div>
-        ) : (
-          <div style={{ padding: '16px', textAlign: 'center', color: '#64748B', fontSize: '12.5px', backgroundColor: '#F8FAFC', borderRadius: '6px' }}>
-            No modernization decisions have been recorded for this assessment yet. Choose an action above to commit a decision.
-          </div>
-        )}
+              <span style={{ color: '#94A3B8', fontSize: '11px', whiteSpace: 'nowrap' }}>
+                {dec.author} • {new Date(dec.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+              </span>
+            </div>
+          ))}
+        </div>
       </div>
+      )}
     </div>
   );
 };

@@ -11,8 +11,17 @@ import { formatCdsViewName, formatChildCdsViewName } from './cdsViewEntityGenera
 import { toDdicFieldName } from './persistenceTableGenerator.js';
 
 function buildMappingBlock(entity, tableName) {
+  const SKIP_ADMIN_FIELDS = new Set([
+    'client', 'mandt',
+    'createdby', 'created_by',
+    'createdat', 'created_at',
+    'lastchangedby', 'last_changed_by',
+    'lastchangedat', 'last_changed_at',
+    'locallastchangedat', 'local_last_changed_at'
+  ]);
   let block = `\n  mapping for ${tableName.toLowerCase()}\n  {\n`;
   for (const f of entity.fields || []) {
+    if (SKIP_ADMIN_FIELDS.has(String(f.name || '').toLowerCase())) continue;
     block += `    ${f.name.padEnd(20)} = ${toDdicFieldName(f.name)};\n`;
   }
   block += `    CreatedBy            = created_by;\n`;

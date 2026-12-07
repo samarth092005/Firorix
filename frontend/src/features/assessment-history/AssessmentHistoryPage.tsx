@@ -66,11 +66,13 @@ export const AssessmentHistoryPage: React.FC = () => {
         if (!existing) {
           map.set(item.tcode, item);
         } else {
+          const itemTs = new Date((item as any).updatedAt || item.createdAt || 0).getTime();
+          const existingTs = new Date((existing as any).updatedAt || existing.createdAt || 0).getTime();
           const isBetter =
             (item.status === 'APPROVED' && existing.status !== 'APPROVED') ||
             (item.status === 'COMPLETED' && existing.status === 'PENDING_VERIFICATION') ||
             (item.matchingFioriApp && !existing.matchingFioriApp) ||
-            item.id > existing.id;
+            (itemTs !== existingTs ? itemTs > existingTs : item.id > existing.id);
           if (isBetter) {
             map.set(item.tcode, item);
           }
@@ -312,6 +314,32 @@ export const AssessmentHistoryPage: React.FC = () => {
         }
         actions={[
           {
+            label: 'Export CSV',
+            variant: 'secondary',
+            onClick: () => {
+              const headers = ['ID', 'T-Code', 'Description', 'System', 'Classification', 'Status', 'FitScore', 'UpdatedAt'];
+              const escapeCsv = (val: unknown) => `"${String(val ?? '').replace(/"/g, '""')}"`;
+              const rows = filteredAssessments.map((a) => [
+                a.id,
+                a.tcode,
+                a.description,
+                a.systemId,
+                a.classification,
+                a.status,
+                a.fitGapScore ?? a.scoreCoverage ?? '',
+                a.updatedAt || a.createdAt || ''
+              ].map(escapeCsv).join(','));
+              const csv = [headers.join(','), ...rows].join('\r\n');
+              const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+              const url = URL.createObjectURL(blob);
+              const link = document.createElement('a');
+              link.href = url;
+              link.download = `fiorify_assessment_history_${new Date().toISOString().slice(0, 10)}.csv`;
+              link.click();
+              URL.revokeObjectURL(url);
+            }
+          },
+          {
             label: 'New Assessment',
             icon: SearchCode,
             variant: 'primary',
@@ -334,7 +362,7 @@ export const AssessmentHistoryPage: React.FC = () => {
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '10px' }}>
           <SectionHeader
             title="All Recorded Assessments"
-            description={`Showing ${filteredAssessments.length} of ${processedAssessments.length} unique transactions assessed for ${uiConfig.defaultSystem.id} S/4HANA 2023.`}
+            description={`Showing ${filteredAssessments.length} of ${processedAssessments.length} ${deduplicateLatest ? 'unique transactions' : 'recorded assessments'} assessed for ${uiConfig.defaultSystem.id} S/4HANA 2023.`}
           />
           {/* Deduplication Toggle */}
           <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', color: 'var(--fiori-text-secondary, #64748B)', cursor: 'pointer' }}>

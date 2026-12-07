@@ -158,6 +158,33 @@ export const UnifiedDiscoveryWorkspace: React.FC<UnifiedDiscoveryWorkspaceProps>
       { tcode: 'VA02', desc: 'Change Sales Order', mod: 'SD-SLS' },
       { tcode: 'VL01N', desc: 'Create Outbound Delivery with Reference', mod: 'LE-SHP' }
     ],
+    PP: [
+      { tcode: 'CO01', desc: 'Create Production Order', mod: 'PP-SFC' },
+      { tcode: 'MD04', desc: 'Display Stock/Requirements Situation', mod: 'PP-MRP' },
+      { tcode: 'CS01', desc: 'Create Material BOM', mod: 'PP-BD' }
+    ],
+    PM: [
+      { tcode: 'IW31', desc: 'Create Maintenance Order', mod: 'PM-WOC' },
+      { tcode: 'IW21', desc: 'Create PM Notification', mod: 'PM-QM' },
+      { tcode: 'IE01', desc: 'Create Equipment', mod: 'PM-EQM' }
+    ],
+    QM: [
+      { tcode: 'QA01', desc: 'Create Inspection Lot', mod: 'QM-IM' },
+      { tcode: 'QA32', desc: 'Inspection Lot Selection', mod: 'QM-IM' }
+    ],
+    WM: [
+      { tcode: 'LI04', desc: 'Print System Inventory Record', mod: 'LE-WM' },
+      { tcode: 'LT01', desc: 'Create Transfer Order', mod: 'LE-WM' },
+      { tcode: 'LS24', desc: 'Display Quants for Material', mod: 'LE-WM' }
+    ],
+    HCM: [
+      { tcode: 'CAT2', desc: 'Time Sheet: Maintain Times', mod: 'PT-TS' },
+      { tcode: 'PA30', desc: 'Maintain HR Master Data', mod: 'PA-PA' }
+    ],
+    BASIS: [
+      { tcode: 'ST22', desc: 'ABAP Dump Analysis', mod: 'BC-ABA' },
+      { tcode: 'SM21', desc: 'Online System Log Analysis', mod: 'BC-CCM' }
+    ],
     CUSTOM: [
       { tcode: 'ZPURCHASE', desc: 'Legacy Custom Purchase Approval Dynpro', mod: 'Z-Custom' },
       { tcode: 'ZFIORI_REPORT', desc: 'Custom Financial Consolidation Dynpro', mod: 'Z-Custom' }
@@ -193,6 +220,7 @@ export const UnifiedDiscoveryWorkspace: React.FC<UnifiedDiscoveryWorkspaceProps>
       let discoRes: TransactionDiscoveryResponse | null = null;
       let catCandidates: CatalogueReference[] = [];
       let pipelineRes: UnifiedDiscoveryMatchResult | null = null;
+      let backendTimedOut = false;
 
       try {
         pipelineRes = await apiClient.discoverAndMatch({
@@ -259,6 +287,7 @@ export const UnifiedDiscoveryWorkspace: React.FC<UnifiedDiscoveryWorkspaceProps>
           catCandidates = isNotFound ? [] : (mappedCandidates as any);
         }
       } catch (pipeErr: any) {
+        backendTimedOut = Boolean(pipeErr?.isTimeout || pipeErr?.statusCode === 408);
         console.warn('[Discovery Workspace] Backend match pipeline fallback:', pipeErr?.message);
         setFallbackNotice(
           `Backend / SAP S21 discovery unavailable (${pipeErr?.message || 'network/auth error'}). Showing local offline catalogue fallback.`
@@ -266,19 +295,39 @@ export const UnifiedDiscoveryWorkspace: React.FC<UnifiedDiscoveryWorkspaceProps>
       }
 
       // If backend was unreachable or returned empty, graceful fallback to local adapters
+      // Avoid re-hitting live S21 when the primary pipeline already timed out
       if (!discoRes) {
         setFallbackNotice((prev) => prev || 'Backend returned no discovery payload. Showing local offline catalogue fallback.');
-        const [localDisco, localCat] = await Promise.all([
-          sapDiscoveryAdapter.inspectTransaction({
-            requestId,
-            tcode: cleanTcode,
-            systemId: sysId,
-            client,
-            targetRelease,
-            timestamp: new Date().toISOString()
-          }),
-          fioriCatalogueAdapter.getAppsByTCode(cleanTcode)
-        ]);
+        const localCat = await fioriCatalogueAdapter.getAppsByTCode(cleanTcode);
+        const localDisco: TransactionDiscoveryResponse = backendTimedOut
+          ? {
+              requestId,
+              tcode: cleanTcode,
+              systemId: sysId,
+              client,
+              targetRelease,
+              timestamp: new Date().toISOString(),
+              exists: /^[ZY]/i.test(cleanTcode) || localCat.length > 0 ? true : null,
+              verificationStatus: localCat.length > 0 ? 'VERIFIED' : 'PENDING_VERIFICATION',
+              classification: (/^[ZY]/i.test(cleanTcode) ? 'CUSTOM' : 'STANDARD') as any,
+              description: localCat[0]?.appName || `${cleanTcode} Business Transaction`,
+              programName: null,
+              screenNumber: '0100',
+              packageName: /^[ZY]/i.test(cleanTcode) ? 'Z_CUSTOM' : null,
+              originalSystem: /^[ZY]/i.test(cleanTcode) ? 'S21' : 'SAP',
+              softwareComponent: 'S4CORE 108',
+              metadataStatus: localCat.length > 0 ? 'PARTIAL' : 'NOT_AVAILABLE',
+              isLiveVerified: false,
+              provenance: 'LOCAL_OFFLINE_CACHE'
+            } as any
+          : await sapDiscoveryAdapter.inspectTransaction({
+              requestId,
+              tcode: cleanTcode,
+              systemId: sysId,
+              client,
+              targetRelease,
+              timestamp: new Date().toISOString()
+            });
         const isCustomFallback = /^[ZY]/i.test(cleanTcode) || cleanTcode.startsWith('/');
         if (!isCustomFallback && (localDisco.exists === null || localDisco.verificationStatus === 'PENDING_VERIFICATION')) {
           discoRes = { ...localDisco, exists: false, verificationStatus: 'NOT_FOUND', classification: 'NOT_FOUND' as any };
@@ -815,7 +864,7 @@ export const UnifiedDiscoveryWorkspace: React.FC<UnifiedDiscoveryWorkspaceProps>
             <span>
               {progressState === 'VALIDATING' && 'Validating transaction code format and namespace rules...'}
               {progressState === 'CONNECTING' && 'Connecting to SAP S21 Gateway and probing ADT endpoints...'}
-              {progressState === 'SEARCHING_TRANSACTION' && 'Querying TSTC, TADIR, and SU24 authorization catalogs...'}
+              {progressState === 'SEARCHING_TRANSACTION' && 'Querying  catalogs...'}
               {progressState === 'COLLECTING_EVIDENCE' && 'Compiling multi-source technical evidence and service bindings...'}
               {progressState === 'SEARCHING_CATALOGUE' && 'Scanning official S/4HANA 2023 Fiori application catalogue...'}
               {progressState === 'MATCHING' && 'Executing 10-stage deterministic ranking and compatibility scoring...'}

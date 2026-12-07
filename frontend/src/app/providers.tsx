@@ -43,8 +43,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const resetDemoData = async () => {
     try {
       const token = typeof window !== 'undefined'
-        ? (localStorage.getItem('fiorify_auth_token') || 'fiorify_dev_token_ADMIN')
-        : 'fiorify_dev_token_ADMIN';
+        ? (localStorage.getItem('fiorify_auth_token') || '')
+        : '';
       await fetch('/api/v1/system/reset-demo', {
         method: 'POST',
         headers: {

@@ -133,10 +133,10 @@ const DEMO_SCENARIOS: DemoTCodeScenario[] = [
 export const LandingPage: React.FC = () => {
   const navigate = useNavigate();
   const [activeScenario, setActiveScenario] = useState<DemoTCodeScenario>(DEMO_SCENARIOS[0]);
-  const [activeStudioTab, setActiveStudioTab] = useState<'CDS' | 'BEHAVIOR' | 'PREVIEW' | 'HANDOVER'>('CDS');
+  const [activeStudioTab, setActiveStudioTab] = useState<'CDS' | 'BEHAVIOR' | 'HANDOVER'>('CDS');
   const [copiedCode, setCopiedCode] = useState<boolean>(false);
 
-  const handleLaunchDemo = (targetUrl: string = '/overview') => {
+  const handleLaunchDemo = (targetUrl: string = '/transaction-discovery') => {
     navigate(`/login?mode=demo&redirect=${encodeURIComponent(targetUrl)}`);
   };
 
@@ -192,26 +192,17 @@ ENDMETHOD.`;
       <header className="landing-nav">
         <div className="landing-brand-area" onClick={() => navigate('/')}>
           <FiorifyLogo variant="compact" size="md" />
-          <span className="nav-version-badge">Enterprise Edition</span>
         </div>
 
         <nav className="landing-nav-links">
-          <a href="#discovery" className="landing-nav-link">
-            <SearchCode size={15} />
+          <a href="#sandbox" className="landing-nav-link">
             <span>T-Code Discovery</span>
           </a>
           <a href="#fit-gap" className="landing-nav-link">
-            <ShieldCheck size={15} />
             <span>Fit-Gap Governance</span>
           </a>
           <a href="#studio" className="landing-nav-link">
-            <Code2 size={15} />
             <span>RAP Studio</span>
-            <span className="nav-new-pill">NEW</span>
-          </a>
-          <a href="#compliance" className="landing-nav-link">
-            <CheckCircle2 size={15} />
-            <span>Clean Core</span>
           </a>
         </nav>
 
@@ -226,7 +217,7 @@ ENDMETHOD.`;
           <button
             type="button"
             className="btn-primary-compact"
-            onClick={() => handleLaunchDemo('/overview')}
+            onClick={() => handleLaunchDemo('/transaction-discovery')}
           >
             <span>Launch Platform Demo</span>
             <ArrowRight size={14} />
@@ -239,11 +230,6 @@ ENDMETHOD.`;
           ==================================================================== */}
       <section className="landing-hero-two-col">
         <div className="hero-content-left">
-          <div className="hero-pill-badge">
-            <span className="pulse-dot" />
-            <span>The Enterprise Modernization Accelerator for SAP S/4HANA</span>
-          </div>
-
           <h1 className="hero-headline">
             Eliminate SAP GUI Legacy Debt. Accelerate <span className="landing-brand-accent">Clean Core Fiori</span> Adoption.
           </h1>
@@ -256,7 +242,7 @@ ENDMETHOD.`;
             <button
               type="button"
               className="btn-hero-primary"
-              onClick={() => handleLaunchDemo('/overview')}
+              onClick={() => handleLaunchDemo('/transaction-discovery')}
             >
               <Zap size={17} />
               <span>Enter Enterprise Workspace</span>
@@ -271,31 +257,6 @@ ENDMETHOD.`;
               <SearchCode size={16} color="#0066FF" />
               <span>Analyze Transaction Code</span>
             </button>
-
-            <a href="#sandbox" className="btn-hero-ghost">
-              <span>Explore Interactive Sandbox</span>
-              <ArrowRight size={13} />
-            </a>
-          </div>
-
-          {/* Compact Enterprise Trust Indicators */}
-          <div className="hero-trust-bar">
-            <div className="trust-item">
-              <CheckCircle2 size={15} className="trust-check-icon" />
-              <span>Standard-First Priority</span>
-            </div>
-            <div className="trust-item">
-              <CheckCircle2 size={15} className="trust-check-icon" />
-              <span>Clean Core Governance</span>
-            </div>
-            <div className="trust-item">
-              <CheckCircle2 size={15} className="trust-check-icon" />
-              <span>RAP Managed with Draft &amp; EML</span>
-            </div>
-            <div className="trust-item">
-              <CheckCircle2 size={15} className="trust-check-icon" />
-              <span>Zero Mutation Safety</span>
-            </div>
           </div>
         </div>
 
@@ -306,35 +267,7 @@ ENDMETHOD.`;
       </section>
 
       {/* ====================================================================
-          3. PLATFORM METRICS
-          ==================================================================== */}
-      <section className="clean-core-strip" id="compliance">
-        <div className="clean-core-inner">
-          <div className="kpi-metric-card">
-            <div className="kpi-value">85%</div>
-            <div className="kpi-label">Faster Assessment Cycles</div>
-            <p className="kpi-desc">Instantly analyzes DDIC tables, screens, authorizations, and Fiori catalog equivalents.</p>
-          </div>
-          <div className="kpi-metric-card">
-            <div className="kpi-value">14,000+</div>
-            <div className="kpi-label">Verified Standard Apps</div>
-            <p className="kpi-desc">Live synchronization with official SAP Fiori Apps Reference Library across all S/4HANA releases.</p>
-          </div>
-          <div className="kpi-metric-card">
-            <div className="kpi-value">100%</div>
-            <div className="kpi-label">Clean Core Compliance</div>
-            <p className="kpi-desc">Tier 2 Cloud Development model with C1-released CDS value helps and zero core modification.</p>
-          </div>
-          <div className="kpi-metric-card">
-            <div className="kpi-value">0 RISK</div>
-            <div className="kpi-label">Non-Mutating Sandbox</div>
-            <p className="kpi-desc">Strict read-only safety guardrails for SAP DEV/QA/PRD landscapes with offline abapGit handover.</p>
-          </div>
-        </div>
-      </section>
-
-      {/* ====================================================================
-          4. INTERACTIVE PRODUCT SANDBOX
+          3. INTERACTIVE PRODUCT SANDBOX
           ==================================================================== */}
       <section className="sandbox-section" id="sandbox">
         <div className="sandbox-container">
@@ -467,21 +400,11 @@ ENDMETHOD.`;
 
               <button
                 type="button"
-                className={`studio-tab-btn ${activeStudioTab === 'PREVIEW' ? 'active' : ''}`}
-                onClick={() => setActiveStudioTab('PREVIEW')}
-              >
-                <Eye size={16} />
-                <span>3. Watermarked Mock Preview</span>
-                <span className="tab-pill-live">ODATA V4</span>
-              </button>
-
-              <button
-                type="button"
                 className={`studio-tab-btn ${activeStudioTab === 'HANDOVER' ? 'active' : ''}`}
                 onClick={() => setActiveStudioTab('HANDOVER')}
               >
                 <Package size={16} />
-                <span>4. abapGit &amp; Eclipse ADT Handover</span>
+                <span>3. abapGit &amp; Eclipse ADT Handover</span>
                 <span className="tab-pill">SOP / CTS</span>
               </button>
             </div>
@@ -542,62 +465,6 @@ ENDMETHOD.`;
                 </div>
               )}
 
-              {activeStudioTab === 'PREVIEW' && (
-                <div className="studio-preview-simulation">
-                  <div className="mock-watermark-banner">
-                    <Shield size={14} />
-                    <span>LOCAL MOCK PREVIEW — SYNTHETIC DATA ONLY — NOT CONNECTED TO SAP S21</span>
-                  </div>
-                  <div className="mock-fiori-toolbar">
-                    <span className="mock-toolbar-title">Purchase Orders (5 items)</span>
-                    <div className="mock-toolbar-actions">
-                      <span className="mock-btn-sm">Filter</span>
-                      <span className="mock-btn-sm mock-btn-primary">Create Purchase Order</span>
-                    </div>
-                  </div>
-                  <div className="mock-table-wrapper">
-                    <table className="mock-table">
-                      <thead>
-                        <tr>
-                          <th>PO Number</th>
-                          <th>Company Code</th>
-                          <th>Supplier</th>
-                          <th>Total Amount</th>
-                          <th>Currency</th>
-                          <th>Status</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        <tr>
-                          <td><strong>4500010001</strong></td>
-                          <td>1000 (US Headquarters)</td>
-                          <td>100001 (Acme Industrial)</td>
-                          <td>$142,500.00</td>
-                          <td>USD</td>
-                          <td><span className="mock-badge-success">APPROVED</span></td>
-                        </tr>
-                        <tr>
-                          <td><strong>4500010002</strong></td>
-                          <td>1000 (US Headquarters)</td>
-                          <td>100003 (Apex Logistics)</td>
-                          <td>$28,400.00</td>
-                          <td>USD</td>
-                          <td><span className="mock-badge-draft">IN_PROCESS</span></td>
-                        </tr>
-                        <tr>
-                          <td><strong>4500010003</strong></td>
-                          <td>2000 (Europe Distribution)</td>
-                          <td>100005 (Global Tech Corp)</td>
-                          <td>€67,890.00</td>
-                          <td>EUR</td>
-                          <td><span className="mock-badge-pending">PENDING_REVIEW</span></td>
-                        </tr>
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              )}
-
               {activeStudioTab === 'HANDOVER' && (
                 <div className="studio-handover-grid">
                   <div className="handover-tree-col">
@@ -606,21 +473,21 @@ ENDMETHOD.`;
                       <span>abapGit Repository Package Structure</span>
                     </div>
                     <pre className="handover-tree-content">
-{`📁 src/
-├── 📄 .abapgit.xml (Repository Descriptor)
-├── 📁 tables/
+{`src/
+├── .abapgit.xml (Repository Descriptor)
+├── tables/
 │   ├── zpo_hdr.tabl.sql
 │   └── zpo_hdr_d.tabl.sql (Draft Table)
-├── 📁 cds/
+├── cds/
 │   ├── zi_purchaseorder.ddls.asddls
 │   └── zc_purchaseorder.ddls.asddls
-├── 📁 annotations/
+├── annotations/
 │   └── zc_purchaseorder.bdef.asddlxs
-├── 📁 behavior/
+├── behavior/
 │   └── zi_purchaseorder.bdef.asbds
-├── 📁 behavior_classes/
+├── behavior_classes/
 │   └── bp_i_purchaseorder.clas.abap
-└── 📁 services/
+└── services/
     ├── zui_purchaseorder.srvd.asrvds
     └── zui_purchaseorder_o4.srvb.json`}
                     </pre>
@@ -632,10 +499,10 @@ ENDMETHOD.`;
                       <span>Developer Handover SOP Steps</span>
                     </div>
                     <ol className="handover-steps-list">
-                      <li><strong>CTS Transport Assignment:</strong> Authorize developer Workbench Transport Request (`TRKORR`).</li>
+                      <li><strong>CTS Transport Assignment:</strong> Authorize developer Workbench Transport Request (<code>TRKORR</code>).</li>
                       <li><strong>Eclipse ADT Import:</strong> Import 17 artifacts via abapGit offline branch.</li>
-                      <li><strong>Activation Order:</strong> DDIC Tables $\rightarrow$ CDS Interface $\rightarrow$ Projection $\rightarrow$ MDE $\rightarrow$ BDEF $\rightarrow$ Class Pool.</li>
-                      <li><strong>Service Binding:</strong> Publish OData V4 UI service in transaction `/IWFND/V4_ADMIN`.</li>
+                      <li><strong>Activation Order:</strong> DDIC Tables → CDS Interface → Projection → MDE → BDEF → Class Pool.</li>
+                      <li><strong>Service Binding:</strong> Publish OData V4 UI service in transaction <code>/IWFND/V4_ADMIN</code>.</li>
                     </ol>
                   </div>
                 </div>
@@ -734,111 +601,7 @@ ENDMETHOD.`;
       </section>
 
       {/* ====================================================================
-          7. ENTERPRISE CAPABILITIES
-          ==================================================================== */}
-      <section className="capabilities-section" id="discovery">
-        <div className="section-intro">
-          <span className="section-kicker">Engineered For Enterprise Scale</span>
-          <h2 className="section-headline">Why Enterprise SAP Architects Choose Fiorify</h2>
-        </div>
-
-        <div className="capabilities-grid">
-          <div className="capability-card">
-            <div className="capability-icon-wrap">
-              <ShieldCheck size={22} />
-            </div>
-            <h3 className="capability-title">Standard-First Enforcement</h3>
-            <p className="capability-desc">
-              Hard governance guardrails prevent development teams from reinventing standard SAP applications. Custom BUILD is only unlocked upon proven functional gaps.
-            </p>
-          </div>
-
-          <div className="capability-card">
-            <div className="capability-icon-wrap">
-              <GitBranch size={22} />
-            </div>
-            <h3 className="capability-title">Clean Core Tier 2 Compliance</h3>
-            <p className="capability-desc">
-              All generated CDS and ABAP artifacts reference C1-released views (`I_CompanyCode`, `I_Supplier`, etc.) ensuring compatibility with future S/4HANA release upgrades.
-            </p>
-          </div>
-
-          <div className="capability-card">
-            <div className="capability-icon-wrap">
-              <Lock size={22} />
-            </div>
-            <h3 className="capability-title">Zero Direct Mutation Safety</h3>
-            <p className="capability-desc">
-              No direct write operations to SAP backend repositories. Artifacts are delivered via abapGit XML packages for review and governed CTS Workbench Transport assignment.
-            </p>
-          </div>
-
-          <div className="capability-card">
-            <div className="capability-icon-wrap">
-              <LayoutTemplate size={22} />
-            </div>
-            <h3 className="capability-title">Turnkey Fiori Elements</h3>
-            <p className="capability-desc">
-              Synthesizes responsive List Report and Object Page applications with live UI annotations, full OData V4 support, and multi-language i18n configurations.
-            </p>
-          </div>
-
-          <div className="capability-card">
-            <div className="capability-icon-wrap">
-              <Terminal size={22} />
-            </div>
-            <h3 className="capability-title">Instant In-Process Preview</h3>
-            <p className="capability-desc">
-              Run and test generated applications in an isolated loopback mock OData V4 runtime with domain-aware synthetic records and balanced accounting debits/credits.
-            </p>
-          </div>
-
-          <div className="capability-card">
-            <div className="capability-icon-wrap">
-              <Building2 size={22} />
-            </div>
-            <h3 className="capability-title">Multi-Tenant Governance</h3>
-            <p className="capability-desc">
-              Complete tenant isolation with cryptographic HMAC-SHA256 audit logging, immutable approval history, and role-based access control for Enterprise Architects.
-            </p>
-          </div>
-        </div>
-      </section>
-
-      {/* ====================================================================
-          8. FINAL CALL TO ACTION
-          ==================================================================== */}
-      <section className="cta-banner-section">
-        <div className="cta-banner-card">
-          <div>
-            <span className="cta-kicker">Transform Your SAP Landscape Today</span>
-            <h2 className="cta-title">Ready to Modernize Your SAP GUI Transactions?</h2>
-            <p className="cta-desc">
-              Accelerate your S/4HANA modernization, enforce Clean Core governance and deliver modern SAP Fiori applications.
-            </p>
-          </div>
-          <div className="cta-actions">
-            <button
-              type="button"
-              className="btn-cta-primary"
-              onClick={() => handleLaunchDemo('/overview')}
-            >
-              <span>Launch Live Workspace</span>
-              <ArrowRight size={16} />
-            </button>
-            <button
-              type="button"
-              className="btn-cta-secondary"
-              onClick={() => handleLaunchDemo('/transaction-discovery')}
-            >
-              <span>Try T-Code Discovery</span>
-            </button>
-          </div>
-        </div>
-      </section>
-
-      {/* ====================================================================
-          9. ENTERPRISE FOOTER
+          6. ENTERPRISE FOOTER
           ==================================================================== */}
       <footer className="landing-footer">
         <div className="footer-left">

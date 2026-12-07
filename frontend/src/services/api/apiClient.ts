@@ -485,7 +485,7 @@ export class ApiClient {
     const isTestEnv = typeof window === 'undefined' || (typeof (globalThis as { process?: { env?: { NODE_ENV?: string } } }).process !== 'undefined' && (globalThis as { process?: { env?: { NODE_ENV?: string } } }).process?.env?.NODE_ENV === 'test');
     this.config = {
       baseUrl: envBaseUrl,
-      timeoutMs: isTestEnv ? 3000 : 15000,
+      timeoutMs: isTestEnv ? 3000 : 30000,
       ...config
     };
   }
@@ -1382,7 +1382,7 @@ export const apiClientConfig: ApiClientConfig = {
     typeof import.meta !== 'undefined' && import.meta.env?.VITE_API_BASE_URL
       ? import.meta.env.VITE_API_BASE_URL
       : '/api/v1',
-  timeoutMs: 15000
+  timeoutMs: 30000
 };
 
 export const apiClient = new ApiClient(apiClientConfig);

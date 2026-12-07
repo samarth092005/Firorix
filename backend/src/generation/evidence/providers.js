@@ -31,11 +31,11 @@ export const PROVIDER_LOCALITY = Object.freeze({ EXTERNAL: 'EXTERNAL', LOCAL: 'L
 
 const VISION_SYSTEM_PROMPT = [
   'You describe one SAP GUI or SAP Fiori application screenshot as structured JSON.',
-  'Report only what is visible. Do not infer hidden business rules, ABAP technical names, or data types.',
+  'Report what is visible and infer obvious UI control types (e.g. date picker -> Date, amount/quantity -> Decimal, checkbox -> Boolean, mandatory asterisk * -> mandatory: true).',
   'Return JSON: {"screenType": "SAP_GUI"|"SAP_FIORI"|"OTHER", "transactionCode": string|null, "screenTitle": string, "titleConfidence": 0..1,',
   '"tabs": [{"label": string, "active": boolean, "bbox": [x,y,w,h], "confidence": 0..1}],',
   '"sections": [{"title": string, "bbox": [x,y,w,h], "confidence": 0..1}],',
-  '"fields": [{"label": string, "value": string|null, "controlType": "input"|"dropdown"|"checkbox"|"display"|"date", "bbox": [x,y,w,h], "confidence": 0..1}],',
+  '"fields": [{"label": string, "value": string|null, "controlType": "input"|"dropdown"|"checkbox"|"display"|"date", "inferredType": "String"|"Decimal"|"Integer"|"Date"|"Boolean", "mandatory": boolean, "bbox": [x,y,w,h], "confidence": 0..1}],',
   '"buttons": [{"label": string, "bbox": [x,y,w,h], "confidence": 0..1}],',
   '"tables": [{"title": string|null, "columns": [string], "bbox": [x,y,w,h], "confidence": 0..1}],',
   '"statusIndicators": [{"label": string, "value": string|null, "status": string|null, "bbox": [x,y,w,h], "confidence": 0..1}],',

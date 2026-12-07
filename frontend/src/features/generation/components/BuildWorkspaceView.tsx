@@ -388,7 +388,7 @@ export const BuildWorkspaceView: React.FC<BuildWorkspaceViewProps> = ({
               cursor: fioriCount === 0 || isFullStackBuilding ? 'not-allowed' : 'pointer'
             }}
           >
-            <span>Next: Live Preview</span>
+            <span>{isBuildStale ? 'Next: Live Preview (Outdated)' : 'Next: Live Preview'}</span>
             <ArrowRight size={14} />
           </button>
         </div>
@@ -515,7 +515,7 @@ export const BuildWorkspaceView: React.FC<BuildWorkspaceViewProps> = ({
             </div>
             {(abapApproved || abapCount > 0) && (
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '12px', fontWeight: 600, color: '#16A34A', backgroundColor: '#F0FDF4', padding: '3px 9px', borderRadius: '999px', border: '1px solid #BBF7D0' }}>
-                <CheckCircle2 size={13} /> {abapApproved ? 'Approved' : `${abapCount} Files`}
+                <CheckCircle2 size={13} /> {abapApproved ? 'Approved' : `${abapCount} ${abapCount === 1 ? 'File' : 'Files'}`}
               </span>
             )}
           </div>
@@ -567,7 +567,7 @@ export const BuildWorkspaceView: React.FC<BuildWorkspaceViewProps> = ({
             </div>
             {(fioriApproved || fioriCount > 0) && (
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '12px', fontWeight: 600, color: '#16A34A', backgroundColor: '#F0FDF4', padding: '3px 9px', borderRadius: '999px', border: '1px solid #BBF7D0' }}>
-                <CheckCircle2 size={13} /> {fioriApproved ? 'Approved' : `${fioriCount} Files`}
+                <CheckCircle2 size={13} /> {fioriApproved ? 'Approved' : `${fioriCount} ${fioriCount === 1 ? 'File' : 'Files'}`}
               </span>
             )}
           </div>

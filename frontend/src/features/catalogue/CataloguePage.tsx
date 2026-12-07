@@ -68,19 +68,15 @@ export const CataloguePage: React.FC = () => {
       description: app.description || '',
       relatedTCodes: app.leadingTransactionCodes || [app.appId],
       supportedProductRelease: app.productVersion || 'SAP S/4HANA 2023',
-      uiTechnology: (app.uiTechnology?.includes('elements')
-        ? 'SAP Fiori elements'
-        : app.uiTechnology?.includes('GUI')
-        ? 'SAP GUI for HTML'
-        : 'SAP Fiori elements') as any,
-      businessRoles: app.businessRole ? app.businessRole.split(/[,*|]/).map((r) => r.trim()).filter(Boolean) : [],
+      uiTechnology: (app.uiTechnology || 'SAP Fiori elements') as any,
+      businessRoles: app.businessRole ? app.businessRole.split(/[,*|]/).map((r) => r.trim()).filter((r) => Boolean(r) && !/dummy role/i.test(r)) : [],
       businessCatalogues: app.businessCatalog ? [app.businessCatalog] : [],
       odataServices: app.odataServices || [],
       technicalComponent: app.softwareComponent || 'S4CORE 108',
       implementationInfo: 'Verified in SAP Fiori Catalogue',
       officialSourceUrl: app.documentationUrl || `https://fal.cloud.sap/apps/${app.appId}`,
       sourceVerificationDate: new Date().toISOString().substring(0, 10),
-      importVersion: 'FAL_2023_BASELINE',
+      importVersion: app.productVersion || 'FAL_SNAPSHOT',
       isCuratedDemoData: false
     }));
   }, [apps]);
@@ -131,7 +127,10 @@ export const CataloguePage: React.FC = () => {
   }, [loadStatus]);
 
   useEffect(() => {
-    loadCatalogue();
+    const timer = window.setTimeout(() => {
+      loadCatalogue();
+    }, 300);
+    return () => window.clearTimeout(timer);
   }, [loadCatalogue]);
 
   // Provenance Badge
@@ -261,7 +260,7 @@ export const CataloguePage: React.FC = () => {
             <h1 className="catalogue-heading">SAP Fiori Applications Catalogue</h1>
           </div>
           <p className="catalogue-subtitle">
-            Authoritative Fiori application metadata synchronized from the SAP Fiori Apps Reference Library (17,049 Global Apps).
+            Fiori application metadata cached from the SAP Fiori Apps Reference Library ({(statusInfo as any)?.cachedCount ?? (statusInfo as any)?.totalRecords ?? apps.length} cached apps).
           </p>
         </div>
 

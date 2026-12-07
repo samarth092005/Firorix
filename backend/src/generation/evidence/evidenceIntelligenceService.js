@@ -719,6 +719,14 @@ export class EvidenceIntelligenceService {
       ? [v.label || v.name, v.type && v.type !== 'Unknown' ? `${v.type}${v.length ? `(${v.length})` : ''}` : '', v.required === true || v.mandatory === true ? 'required' : ''].filter(Boolean).join(' · ')
       : '';
     const description = overrides.description || (fieldDesc || String(v.statement || v.responsibility || v.meaning || v.text || f.text || JSON.stringify(v))).slice(0, 1000);
+    const isCustomProject = /^[ZY]/i.test(String(project.sourceTransactionCode || '').trim());
+    const rootEntity =
+      project.dataModelSpec?.entities?.[0]?.name ||
+      project.assessmentContext?.sourceIntelligence?.rootEntity ||
+      v.entity ||
+      v.screen ||
+      'MainEntity';
+
     const isActionFinding = f.type === FINDING_TYPES.ACTION_CANDIDATE || f.type === FINDING_TYPES.BUTTON;
     let synthesizedActionSpec = null;
     if (isActionFinding && !overrides.actionSpec) {
@@ -736,12 +744,6 @@ export class EvidenceIntelligenceService {
               : /close|complete/i.test(rawLabel)
                 ? 'COMPLETED'
                 : null;
-      const rootEntity =
-        project.dataModelSpec?.entities?.[0]?.name ||
-        project.assessmentContext?.sourceIntelligence?.rootEntity ||
-        v.entity ||
-        v.screen ||
-        'MainEntity';
       synthesizedActionSpec = {
         name: actionName,
         label: rawLabel,
@@ -751,6 +753,30 @@ export class EvidenceIntelligenceService {
       };
     }
 
+    const isRuleFinding = [FINDING_TYPES.BUSINESS_RULE_STATEMENT, FINDING_TYPES.VALIDATION_MESSAGE].includes(f.type);
+    let synthesizedRuleSpec = null;
+    if (isCustomProject && isRuleFinding && !overrides.ruleSpec) {
+      const stmt = `${title} ${description}`.trim();
+      const mandMatch = stmt.match(/([A-Za-z][A-Za-z0-9_]*)\s+(?:is|must be)\s+(?:mandatory|required)/i)
+        || stmt.match(/(?:mandatory|required)\s+(?:field\s+)?([A-Za-z][A-Za-z0-9_]*)/i);
+      const gtMatch = stmt.match(/([A-Za-z][A-Za-z0-9_]*)\s+(?:must be\s+)?(?:greater than|>)\s*(-?\d+(?:\.\d+)?)/i);
+      const ltMatch = stmt.match(/([A-Za-z][A-Za-z0-9_]*)\s+(?:must be\s+)?(?:less than|<)\s*(-?\d+(?:\.\d+)?)/i);
+      if (mandMatch) {
+        synthesizedRuleSpec = { entity: rootEntity, field: mandMatch[1], operator: 'MANDATORY', message: description };
+      } else if (gtMatch) {
+        synthesizedRuleSpec = { entity: rootEntity, field: gtMatch[1], operator: 'GT', threshold: Number(gtMatch[2]), message: description };
+      } else if (ltMatch) {
+        synthesizedRuleSpec = { entity: rootEntity, field: ltMatch[1], operator: 'LT', threshold: Number(ltMatch[2]), message: description };
+      }
+    }
+
+    const defaultAcceptanceCriteria = overrides.acceptanceCriteria
+      || (synthesizedActionSpec
+        ? [`Action "${synthesizedActionSpec.label}" executes and persists cleanly.`]
+        : isCustomProject
+          ? [`Verified from uploaded evidence (${item.originalFilename || evidenceId}): ${title}.`]
+          : []);
+
     const payload = {
       title,
       description,
@@ -759,7 +785,7 @@ export class EvidenceIntelligenceService {
       status: 'DRAFT',
       sourceType: 'MANUAL_INPUT',
       evidenceClassification: 'CUSTOMER_PROVIDED',
-      acceptanceCriteria: overrides.acceptanceCriteria || (synthesizedActionSpec ? [`Action "${synthesizedActionSpec.label}" executes and persists cleanly.`] : []),
+      acceptanceCriteria: defaultAcceptanceCriteria,
       relatedEvidenceReferences: [{
         evidenceId,
         location: JSON.stringify(f.location || {}).slice(0, 200),
@@ -768,7 +794,7 @@ export class EvidenceIntelligenceService {
       sourceFindingIds: [findingId],
       ...(f.type === FINDING_TYPES.FIELD_DEFINITION ? { fieldSpec: { entity: v.entity, name: v.name, label: v.label, type: v.type, length: v.length, precision: v.precision, scale: v.scale, mandatory: v.required === true } } : {}),
       ...(f.type === FINDING_TYPES.SCREEN_FIELD ? { fieldSpec: { entity: v.entity || undefined, name: v.name || String(v.label || '').replace(/[^A-Za-z0-9]+/g, ''), label: v.label, type: v.type || 'String', mandatory: v.required === true } } : {}),
-      ...(overrides.ruleSpec ? { ruleSpec: overrides.ruleSpec } : {}),
+      ...(overrides.ruleSpec || synthesizedRuleSpec ? { ruleSpec: overrides.ruleSpec || synthesizedRuleSpec } : {}),
       ...(overrides.actionSpec || synthesizedActionSpec ? { actionSpec: overrides.actionSpec || synthesizedActionSpec } : {}),
       ...(overrides.statusSpec ? { statusSpec: overrides.statusSpec } : {}),
       ...(overrides.entitySpec ? { entitySpec: overrides.entitySpec } : {}),

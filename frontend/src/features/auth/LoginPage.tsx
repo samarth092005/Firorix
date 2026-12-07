@@ -57,7 +57,7 @@ export const LoginPage: React.FC = () => {
       } else if (tcodeTarget) {
         navigate(`/transaction-discovery?tcode=${encodeURIComponent(tcodeTarget)}`);
       } else {
-        navigate('/overview');
+        navigate('/transaction-discovery');
       }
     } catch (err: any) {
       setError(err.message || 'Authentication failed. Please verify your credentials.');
@@ -79,7 +79,7 @@ export const LoginPage: React.FC = () => {
       } else if (tcodeTarget) {
         navigate(`/transaction-discovery?tcode=${encodeURIComponent(tcodeTarget)}`);
       } else {
-        navigate('/overview');
+        navigate('/transaction-discovery');
       }
     } catch (err: any) {
       setError(err.message || 'Demo session initialization failed.');
@@ -96,11 +96,6 @@ export const LoginPage: React.FC = () => {
         <div className="login-hero-content">
           <div onClick={() => navigate('/')} style={{ cursor: 'pointer', marginBottom: '24px' }}>
             <FiorifyLogo variant="full" size="lg" inverted={true} />
-          </div>
-
-          <div className="login-pill-badge">
-            <Sparkles size={14} />
-            <span>Next-Gen SAP Modernization</span>
           </div>
 
           <h1 className="login-hero-title">
@@ -129,7 +124,7 @@ export const LoginPage: React.FC = () => {
                   Instant Transaction Inspection
                 </div>
                 <div style={{ fontSize: '13px', color: 'rgba(255, 255, 255, 0.65)', marginTop: '2px' }}>
-                  Inspect DDIC tables, associated programs, dynpro screens, and package dependencies.
+                  Inspect DDIC tables, associated programs  and package dependencies.
                 </div>
               </div>
             </div>
@@ -169,7 +164,7 @@ export const LoginPage: React.FC = () => {
                   Official Fiori Library Alignment
                 </div>
                 <div style={{ fontSize: '13px', color: 'rgba(255, 255, 255, 0.65)', marginTop: '2px' }}>
-                  Target direct replacements with certified SAP Fiori App IDs.
+                  Target direct replacements with certified SAP Fiori App.
                 </div>
               </div>
             </div>
@@ -189,16 +184,11 @@ export const LoginPage: React.FC = () => {
                   Generation Studio &bull; RAP &amp; Fiori Elements
                 </div>
                 <div style={{ fontSize: '13px', color: 'rgba(255, 255, 255, 0.65)', marginTop: '2px' }}>
-                  Synthesize S/4HANA 2023 RAP CDS views, BDEF strict 2, and mock OData V4 previews.
+                  Synthesize S/4HANA 2023 RAP CDS views, and mock OData V4 previews.
                 </div>
               </div>
             </div>
           </div>
-        </div>
-
-        {/* Bottom Note */}
-        <div className="login-hero-footer">
-          Fiorify Modernization Suite &bull; Secure Enterprise Environment
         </div>
       </div>
 

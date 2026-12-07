@@ -215,7 +215,7 @@ function listView(m, page) {
   const byName = (n) => ent.fields.find((f) => f.name === n);
   const columns = page.columns.map(byName).filter(Boolean);
   const filters = (page.filterFields || []).map(byName).filter(Boolean);
-  const canCreate = Object.values(ent.grants).some((g) => g.includes('CREATE'));
+  const canCreate = Object.keys(ent.grants).length === 0 || Object.values(ent.grants).some((g) => g.includes('CREATE'));
   const filterControls = filters.map((f) => {
     const id = `filter${f.name}`;
     let ctl;
@@ -465,8 +465,8 @@ function objectView(m, page) {
   const header = page.header || {};
   const titleField = header.title || ent.fields.find((f) => !f.isKey)?.name;
   const statusField = header.status;
-  const canUpdate = Object.values(ent.grants).some((g) => g.includes('UPDATE'));
-  const canDelete = Object.values(ent.grants).some((g) => g.includes('DELETE'));
+  const canUpdate = Object.keys(ent.grants).length === 0 || Object.values(ent.grants).some((g) => g.includes('UPDATE'));
+  const canDelete = Object.keys(ent.grants).length === 0 || Object.values(ent.grants).some((g) => g.includes('DELETE'));
   const actions = m.actions.filter((a) => a.entity === ent.name && a.designed);
   const amountField = ent.fields.find((f) => /amount|total|value|price/i.test(f.name) && /Edm\.(Decimal|Double)/.test(f.edmType));
   const currencyField = ent.fields.find((f) => /^(currency|currencycode|waers)$/i.test(f.name));
@@ -487,8 +487,8 @@ ${formSection(m, ent, s.fields)}
     const child = m.entities[s.table.entity];
     if (!child) return '';
     const cf = s.table.columns.map((n) => child.fields.find((f) => f.name === n)).filter(Boolean);
-    const childCreate = Object.values(child.grants).some((g) => g.includes('CREATE'));
-    const childDelete = Object.values(child.grants).some((g) => g.includes('DELETE'));
+    const childCreate = Object.keys(child.grants).length === 0 || Object.values(child.grants).some((g) => g.includes('CREATE'));
+    const childDelete = Object.keys(child.grants).length === 0 || Object.values(child.grants).some((g) => g.includes('DELETE'));
     const childPage = m.childPages.find((p) => p.entity === child.name);
     return `      <uxap:ObjectPageSection id="section${s.id}" title="${xml(s.title)}" titleUppercase="false">
         <uxap:subSections>
@@ -1080,9 +1080,10 @@ sap.ui.define([
         oUi.setProperty("/modeKnown", true);
         oUi.setProperty("/connection", oStatus.connection || { state: "UNKNOWN", services: [] });
         oUi.setProperty("/generation", oStatus.generation || null);
+        var bOpenAuth = Object.keys(appConfig.grants).every(function (k) { return !Object.keys(appConfig.grants[k] || {}).length; });
         var aUsers = (oStatus.demoUsers || []).map(function (u) {
           var aNames = u.roles.map(function (r) { return appConfig.roleNames[r] || r; });
-          return { id: u.id, roles: u.roles, authorization: u.authorization, label: u.id + " — " + (aNames.length ? aNames.join(", ") : "read only") };
+          return { id: u.id, roles: u.roles, authorization: u.authorization, label: u.id + " — " + (aNames.length ? aNames.join(", ") : (bOpenAuth ? "full access" : "read only")) };
         });
         oUi.setProperty("/demoUsers", aUsers);
         if (aUsers.length) {
@@ -1123,10 +1124,13 @@ sap.ui.define([
       var oCan = { action: {} };
       Object.keys(appConfig.grants).forEach(function (sEntity) {
         oCan[sEntity] = {};
+        var aEntityRoles = Object.keys(appConfig.grants[sEntity] || {});
         ["CREATE", "UPDATE", "DELETE"].forEach(function (g) {
-          oCan[sEntity][g] = aRoles === null
-            ? Object.keys(appConfig.grants[sEntity]).some(function (r) { return appConfig.grants[sEntity][r].indexOf(g) >= 0; })
-            : aRoles.some(function (r) { return (appConfig.grants[sEntity][r] || []).indexOf(g) >= 0; });
+          oCan[sEntity][g] = aEntityRoles.length === 0
+            ? true
+            : aRoles === null
+              ? aEntityRoles.some(function (r) { return appConfig.grants[sEntity][r].indexOf(g) >= 0; })
+              : aRoles.some(function (r) { return (appConfig.grants[sEntity][r] || []).indexOf(g) >= 0; });
         });
       });
       appConfig.actions.forEach(function (a) {
@@ -1259,7 +1263,7 @@ function manifestJson(m) {
   }
   for (const p of m.rootPages) {
     const ent = m.entities[p.entity];
-    if (Object.values(ent.grants).some((g) => g.includes('CREATE'))) routes.push({ name: `${ent.name}Create`, pattern: `${ent.name}/new`, target: p.pageId });
+    if (Object.keys(ent.grants).length === 0 || Object.values(ent.grants).some((g) => g.includes('CREATE'))) routes.push({ name: `${ent.name}Create`, pattern: `${ent.name}/new`, target: p.pageId });
     routes.push({ name: p.pageId, pattern: `${ent.name}({key})`, target: p.pageId });
     targets[p.pageId] = { id: p.pageId, name: p.pageId, viewLevel: 2 };
   }

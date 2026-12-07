@@ -1,7 +1,6 @@
 import React from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import {
-  LayoutDashboard,
   SearchCode,
   BookOpen,
   History,
@@ -26,11 +25,6 @@ export interface NavItemConfig {
 }
 
 export const FIORIFY_NAV_ITEMS: NavItemConfig[] = [
-  {
-    to: '/overview',
-    label: 'Overview',
-    icon: LayoutDashboard
-  },
   {
     to: '/transaction-discovery',
     label: 'Transaction Discovery',

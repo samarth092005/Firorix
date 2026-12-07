@@ -1,7 +1,7 @@
 ---
 applications:
   - name: Fiorify-platform
-    memory: 1024M
+    memory: 640M
     disk_quota: 2048M
     buildpacks:
       - nodejs_buildpack
@@ -10,7 +10,8 @@ applications:
     health-check-http-endpoint: /api/v1/health/liveness
     env:
       NODE_ENV: production
-      FIORIFY_PERSISTENCE: hana
+      NODE_OPTIONS: "--max-old-space-size=480"
+      FIORIFY_PERSISTENCE: sqlite
       FIORIFY_ENFORCE_AUTH: "true"
       FIORIFY_TRUST_PROXY: "true"
       SAP_DESTINATION_NAME: S21_FIORI
@@ -22,4 +23,3 @@ applications:
       - Fiorify-destination
       - Fiorify-connectivity
       - Fiorify-xsuaa
-      - Fiorify-hana

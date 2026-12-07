@@ -152,6 +152,73 @@ export class StaticValidationEngine {
       }
     }
 
+    // Check DCL for invalid empty tuple `( ) = aspect pfcg_auth(...)`
+    for (const dclArt of artifacts.filter((a) => a.artifactType === 'DCL_ACCESS_CONTROL' || String(a.filePath || '').includes('.dcls.'))) {
+      if (/\(\s*\)\s*=\s*aspect\s+pfcg_auth/i.test(String(dclArt.content || ''))) {
+        findings.push({
+          ruleId: 'RULE_GEN05_DCL_EMPTY_TUPLE',
+          severity: 'ERROR',
+          category: 'ABAP_DCL',
+          artifactId: dclArt.artifactId,
+          location: dclArt.filePath,
+          message: `Access Control "${dclArt.objectName}" has invalid empty left-hand tuple "( ) = aspect pfcg_auth".`,
+          explanation: 'SAP CDS DCL requires either a valid field tuple or direct "aspect pfcg_auth(...)" without "( ) =".',
+          suggestedCorrection: 'Bind a valid entity field or remove "( ) =" before aspect pfcg_auth.',
+          evidenceBasis: 'SAP ABAP CDS Access Control Syntax'
+        });
+      }
+    }
+
+    // Check DDIC tables for duplicate column declarations
+    for (const tblArt of artifacts.filter((a) => String(a.filePath || '').includes('src/tables/'))) {
+      const cols = [...String(tblArt.content || '').matchAll(/^\s*(?:key\s+)?([a-z0-9_]+)\s*:/gim)].map((m) => m[1].toLowerCase());
+      const seen = new Set();
+      for (const col of cols) {
+        if (seen.has(col)) {
+          findings.push({
+            ruleId: 'RULE_GEN05_DDIC_DUPLICATE_COLUMN',
+            severity: 'ERROR',
+            category: 'ABAP_DDIC',
+            artifactId: tblArt.artifactId,
+            location: tblArt.filePath,
+            message: `DDIC table "${tblArt.objectName}" declares duplicate column "${col}".`,
+            explanation: 'SAP DDIC table activation fails when a column (such as client or created_at) is declared more than once.',
+            suggestedCorrection: `Remove duplicate "${col}" declaration in ${tblArt.filePath}.`,
+            evidenceBasis: 'SAP S/4HANA DDIC Table Activation Rules'
+          });
+          break;
+        }
+        seen.add(col);
+      }
+    }
+
+    // Check BDEF for duplicate field mappings
+    const bdefs = artifacts.filter((a) => a.artifactType === 'RAP_BEHAVIOR_DEFINITION');
+    for (const bdefArt of bdefs) {
+      const mappingBlocks = [...String(bdefArt.content || '').matchAll(/mapping\s+for\s+[a-z0-9_]+\s*\{([\s\S]*?)\}/gi)];
+      for (const mb of mappingBlocks) {
+        const mappedFields = [...mb[1].matchAll(/^\s*([a-zA-Z0-9_]+)\s*=/gm)].map((m) => m[1].toLowerCase());
+        const seen = new Set();
+        for (const mf of mappedFields) {
+          if (seen.has(mf)) {
+            findings.push({
+              ruleId: 'RULE_GEN05_BDEF_DUPLICATE_MAPPING',
+              severity: 'ERROR',
+              category: 'ABAP_BDEF',
+              artifactId: bdefArt.artifactId,
+              location: bdefArt.filePath,
+              message: `Behavior Definition "${bdefArt.objectName}" maps field "${mf}" more than once.`,
+              explanation: 'RAP Behavior Definition activation fails on duplicate field mappings.',
+              suggestedCorrection: `Deduplicate "${mf}" in mapping block.`,
+              evidenceBasis: 'SAP ABAP RAP BDEF Syntax'
+            });
+            break;
+          }
+          seen.add(mf);
+        }
+      }
+    }
+
     // -------------------------------------------------------------
     // STAGE 2: GEN-06 SAP Fiori Elements Static Checks
     // -------------------------------------------------------------

@@ -41,19 +41,6 @@ export const TopNavigation: React.FC<TopNavigationProps> = ({
   const [showUserMenu, setShowUserMenu] = useState(false);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [notifFilter, setNotifFilter] = useState<'ALL' | 'UNREAD'>('ALL');
-  const { resetDemoData } = useApp();
-  const [isResetConfirmOpen, setIsResetConfirmOpen] = useState(false);
-  const [isResetting, setIsResetting] = useState(false);
-
-  const handleConfirmReset = async () => {
-    setIsResetting(true);
-    try {
-      await resetDemoData();
-    } finally {
-      setIsResetting(false);
-      setIsResetConfirmOpen(false);
-    }
-  };
 
   // Subscribe to live notifications & initialize store
   useEffect(() => {
@@ -669,35 +656,6 @@ export const TopNavigation: React.FC<TopNavigationProps> = ({
                   type="button"
                   onClick={() => {
                     setShowUserMenu(false);
-                    setIsResetConfirmOpen(true);
-                  }}
-                  style={{
-                    width: '100%',
-                    padding: '8px 14px',
-                    textAlign: 'left',
-                    background: 'none',
-                    border: 'none',
-                    fontSize: '12px',
-                    color: '#B91C1C',
-                    cursor: 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '8px'
-                  }}
-                  onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#FEF2F2')}
-                  onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
-                  title="Reset demo projects, assessments, and local cache to pristine baseline"
-                >
-                  <RotateCcw size={14} color="#DC2626" />
-                  Reset Demo Data
-                </button>
-
-                <div style={{ height: '1px', backgroundColor: 'var(--fiori-border, #E2E8F0)', margin: '4px 0' }} />
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowUserMenu(false);
                     authService.logout();
                     navigate('/login');
                   }}
@@ -725,16 +683,6 @@ export const TopNavigation: React.FC<TopNavigationProps> = ({
           )}
         </div>
       </div>
-
-      <ConfirmDialog
-        isOpen={isResetConfirmOpen}
-        onClose={() => setIsResetConfirmOpen(false)}
-        onConfirm={handleConfirmReset}
-        title="Reset Fiorify Demo Environment"
-        message="This will clear all generated Studio projects, drafts, assessment handoffs, and browser caches, restoring Fiorify to a clean Clean Core baseline. Are you sure you want to proceed?"
-        confirmLabel={isResetting ? "Resetting Environment..." : "Reset Everything"}
-        isDestructive={true}
-      />
     </header>
   );
 };

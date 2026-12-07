@@ -187,7 +187,7 @@ export async function handleApplicationRoutes(req, res, url, context = {}) {
         return send(res, 200, await specs.compareVersions(projectId, url.searchParams.get('from'), url.searchParams.get('to'), user)), true;
       }
       if (req.method === 'GET' && sub === 'functional-spec') {
-        const project = await services.projectStore.getProjectById(projectId, user);
+        const project = await services.projectStore.getProject(projectId, user);
         if (!project) return send(res, 404, { success: false, errorMessage: 'Project not found.' }), true;
         const markdown = renderFunctionalSpecMarkdown(project);
         return send(res, 200, { success: true, filename: 'FUNCTIONAL_SPEC.md', markdown }), true;

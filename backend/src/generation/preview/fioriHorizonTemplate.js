@@ -1181,7 +1181,7 @@ export function buildInteractiveFioriPreviewHtml(project, serviceBasePath = '') 
               </div>
               <div class="fiori-form-field">
                 <span class="fiori-form-label">Execution Environment</span>
-                <span class="fiori-form-value">Production Container (cfapps.eu30)</span>
+                <span class="fiori-form-value">Fiori Preview Sandbox (OData V4)</span>
               </div>
             </div>
           </div>
@@ -1764,7 +1764,7 @@ export function buildInteractiveFioriPreviewHtml(project, serviceBasePath = '') 
       const status = document.getElementById('statusFilter').value;
       const filterTerms = [];
       if (q) {
-        const searchFields = FIELDS.filter(f => !/^(Decimal|Integer|Int32|Int64|Boolean|Edm\.Decimal|Edm\.Int32|Edm\.Boolean)/i.test(String(f.type || ''))).map(f => f.name);
+        const searchFields = FIELDS.filter(f => !/^(Decimal|Integer|Int32|Int64|Boolean|Date|Time|DateTime|DateTimeOffset|Guid|Edm\.Decimal|Edm\.Int32|Edm\.Int64|Edm\.Boolean|Edm\.Date|Edm\.TimeOfDay|Edm\.DateTimeOffset|Edm\.Guid|abap\.dats|abap\.tims|abap\.utclong|abap\.int|abap\.dec|abap\.curr|abap\.quan|abap\.boolean|sysuuid_x16)/i.test(String(f.type || ''))).map(f => f.name);
         const targets = searchFields.length > 0 ? searchFields : [KEY_FIELD_NAME];
         filterTerms.push('(' + targets.map(fn => \`contains(\${fn}, '\${q}')\`).join(' or ') + ')');
       }

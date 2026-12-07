@@ -53,9 +53,7 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
   const [originFilter, setOriginFilter] = useState<string>('ALL');
   const [sortBy, setSortBy] = useState<'updatedAt' | 'projectName'>('updatedAt');
   const [showTestFixtures, setShowTestFixtures] = useState(false);
-  const [isResetDialogOpen, setIsResetDialogOpen] = useState(false);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
-  const { resetDemoData } = useApp();
 
   const isTestFixtureProject = (p: GenerationProject) =>
     /^(PRJ-PREVIEW-TEST-|PRJ-EXPORT-TEST|PRJ-COPILOT-TEST-|GEN-API-|GEN-CONCURRENT-TEST-|GEN-PERSIST-TEST-|GEN-ME21N-HANDOFF-S1)/i.test(p.projectId) ||
@@ -613,19 +611,6 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
           })}
         </div>
       )}
-
-      <ConfirmDialog
-        isOpen={isResetDialogOpen}
-        onClose={() => setIsResetDialogOpen(false)}
-        onConfirm={async () => {
-          setIsResetDialogOpen(false);
-          await resetDemoData();
-        }}
-        title="Reset Fiorify Demo Projects"
-        message="This will clear all generated Studio projects, drafts, assessment handoffs, and browser caches, restoring Fiorify to a clean Clean Core baseline. Are you sure you want to proceed?"
-        confirmLabel="Reset Everything"
-        isDestructive={true}
-      />
     </div>
   );
 };
