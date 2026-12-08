@@ -18,6 +18,7 @@ export function getActiveDialect(poolOrAdapter) {
   ).toLowerCase();
   if (env === 'hana') return 'hana';
   if (env === 'postgres') return 'postgres';
+  if (env === 'sqlite') return 'sqlite';
   return process.env.NODE_ENV === 'production' ? 'hana' : 'postgres';
 }
 
