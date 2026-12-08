@@ -88,6 +88,15 @@ export class DatabaseAdapterFactory {
       ''
     ).toLowerCase();
 
+    if (explicitDialect === 'sqlite') {
+      return {
+        ready: true,
+        environment: 'production',
+        dialect: 'sqlite',
+        bindingConfigured: true
+      };
+    }
+
     if (explicitDialect === 'postgres' && allowPostgresProd) {
       if (!process.env.DATABASE_URL && process.env.VCAP_SERVICES) {
         try {
