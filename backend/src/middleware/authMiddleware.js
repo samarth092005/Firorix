@@ -174,7 +174,7 @@ export function createAuthMiddleware(options = {}) {
         }
       }
 
-      if (!enforceAuth && process.env.FIORIFY_ALLOW_DEMO_ADMIN === 'true') {
+      if (process.env.FIORIFY_ALLOW_DEMO_ADMIN === 'true') {
         return {
           id: 'USR-ADMIN-01',
           name: 'Demo Enterprise Administrator',
@@ -207,6 +207,19 @@ export function createAuthMiddleware(options = {}) {
     }
 
     // 3. Unauthenticated request
+    if (process.env.FIORIFY_ALLOW_DEMO_ADMIN === 'true') {
+      return {
+        id: 'USR-ADMIN-01',
+        name: 'Demo Enterprise Administrator',
+        email: 'admin@fiorify.corp',
+        role: USER_ROLES.ADMIN,
+        tenantId: req.headers['x-tenant-id'] || defaultTenantId,
+        department: 'SAP Architecture Board (Demo)',
+        scopes: ROLE_PERMISSIONS[USER_ROLES.ADMIN] || [],
+        isAdmin: true
+      };
+    }
+
     if (enforceAuth) {
       return { isUnauthenticated: true, authError: 'MISSING_TOKEN' };
     }
