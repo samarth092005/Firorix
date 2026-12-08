@@ -26,6 +26,7 @@ import {
   GAP_SEVERITIES,
   GAP_CATEGORIES
 } from './fitGapAssessmentEngine.js';
+import { getSapTechnicalMetadata, getSimplificationItem } from '../services/standardTransactionKnowledge.js';
 
 export const BUSINESS_OUTCOMES = Object.freeze({
   ADD_AND_CONFIGURE: 'ADD_AND_CONFIGURE',
@@ -101,6 +102,19 @@ export class RecommendationEngine {
 
     const governanceOverridesApplied = [];
     const risks = [];
+
+    const evalTcode = String(context?.tcode || discoveryResult?.tcode || assessment?.tcode || '').trim().toUpperCase();
+    const sapTechMeta = getSapTechnicalMetadata(evalTcode);
+    const simplificationItem = getSimplificationItem(evalTcode);
+    if (sapTechMeta?.simplificationNote || simplificationItem) {
+      risks.push({
+        id: 'RISK-SIMPLIFICATION-SCOPE',
+        category: 'COMPATIBILITY',
+        severity: 'CRITICAL',
+        description: sapTechMeta?.simplificationNote || simplificationItem?.summary || `${evalTcode} is subject to an S/4HANA Simplification Item.`,
+        mitigation: simplificationItem?.recommendation || 'Evaluate strategic S/4HANA target successor (e.g., EWM, BP, MIGO) instead of long-term legacy bridge.'
+      });
+    }
 
     // Analyze gaps and statuses
     const criticalGaps = identifiedGaps.filter((g) => g.severity === GAP_SEVERITIES.CRITICAL);

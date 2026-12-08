@@ -101,7 +101,10 @@ export class ApplicationSpecService {
     const confirmed = requirements.filter(isConfirmed);
     const analysis = project.assessmentContext?.standardTransactionAnalysis || null;
     const tcode = project.sourceTransactionCode || analysis?.transactionCode || null;
-    const transactionPath = /^[ZY]/i.test(tcode || '') || !analysis ? 'CUSTOM' : 'STANDARD';
+    const isStandardNoApp = project.generationMode === 'STANDARD_NO_APP';
+    const transactionPath = isStandardNoApp
+      ? 'STANDARD'
+      : (project.generationMode === 'CUSTOM_EVIDENCE' || /^[ZY]/i.test(tcode || '') || !analysis ? 'CUSTOM' : 'STANDARD');
     const allFindings = this.intelligence.collectFindings(project);
     const accepted = allFindings.filter(reviewed);
     const missing = [];
@@ -176,9 +179,18 @@ export class ApplicationSpecService {
         parent: es.parent ? { entity: pascal(es.parent.entity), cardinality: es.parent.cardinality || 'ONE_TO_MANY', composition: es.parent.composition !== false } : null
       });
     }
+    const fallbackEntityForFindings = project.dataModelSpec?.entities?.[0]?.name || pascal(String(project.sourceTransactionCode || project.projectName || 'MainEntity').replace(/[^A-Za-z0-9]+/g, ' '));
     for (const f of accepted.filter((x) => x.type === FINDING_TYPES.FIELD_DEFINITION)) {
-      const v = f.effectiveValue;
-      if (!v.entity) { miss('FIELDS_TABLES', `Field "${v.name}" (finding ${f.findingId}) has no entity; assign it in a requirement.`, 'WARNING', [findRef(f)]); continue; }
+      const v = { ...(f.effectiveValue || {}) };
+      if (!v.entity) {
+        if (transactionPath === 'CUSTOM' && fallbackEntityForFindings) {
+          v.entity = fallbackEntityForFindings;
+          miss('FIELDS_TABLES', `Field "${v.name}" (finding ${f.findingId}) defaulted to ${v.entity}.`, 'WARNING', [findRef(f)]);
+        } else {
+          miss('FIELDS_TABLES', `Field "${v.name}" (finding ${f.findingId}) has no entity; assign it in a requirement.`, 'WARNING', [findRef(f)]);
+          continue;
+        }
+      }
       let resolvedFieldMeta = { ...v };
       if (!resolvedFieldMeta.type || !SEMANTIC_TYPES.includes(resolvedFieldMeta.type)) {
         const mapped = mapAbapType({
@@ -188,7 +200,15 @@ export class ApplicationSpecService {
         });
         resolvedFieldMeta = { ...resolvedFieldMeta, ...mapped };
       }
-      if (!resolvedFieldMeta.type) { miss('FIELDS_TABLES', `Field "${v.entity}.${v.name}" has no confirmed type.`, 'BLOCKING', [findRef(f)]); continue; }
+      if (!resolvedFieldMeta.type) {
+        if (transactionPath === 'CUSTOM') {
+          resolvedFieldMeta.type = 'String';
+          miss('FIELDS_TABLES', `Field "${v.entity}.${v.name}" defaulted to String; confirm in CDS Model if different.`, 'WARNING', [findRef(f)]);
+        } else {
+          miss('FIELDS_TABLES', `Field "${v.entity}.${v.name}" has no confirmed type.`, 'BLOCKING', [findRef(f)]);
+          continue;
+        }
+      }
       const ent = ensureEntity(v.entity, { provenance: 'EVIDENCE_ACCEPTED', sourceRefs: [] });
       const field = normalizeField({ ...resolvedFieldMeta, mandatory: resolvedFieldMeta.required === true }, 'EVIDENCE_ACCEPTED', [findRef(f)], f.confidence);
       if (!ent.fields.has(field.name)) ent.fields.set(field.name, field);
@@ -229,10 +249,20 @@ export class ApplicationSpecService {
       if (!resolved) miss('FIELDS_TABLES', `Conflicting evidence for ${c.key} (${c.attribute || c.type}); confirm the field in a requirement.`, 'BLOCKING');
     }
 
-    // Keys: business keys if confirmed, else technical UUID (design default).
+    // Keys: business keys if confirmed, else infer natural key for CUSTOM, else technical UUID (design default).
     for (const ent of entities.values()) {
       if (!ent.kind) { ent.kind = 'TRANSACTIONAL'; miss('FIELDS_TABLES', `Entity kind of "${ent.name}" not confirmed; TRANSACTIONAL assumed.`, 'WARNING'); }
-      const keyFields = [...ent.fields.values()].filter((f) => f.isKey).map((f) => f.name);
+      let keyFields = [...ent.fields.values()].filter((f) => f.isKey).map((f) => f.name);
+      if (keyFields.length === 0 && transactionPath === 'CUSTOM') {
+        const inferredKey = [...ent.fields.values()].find((f) =>
+          /^(VBELN|BELNR|EBELN|MATNR|LIFNR|KUNNR|AUFNR|PERNR|OBJNR)$/i.test(f.name) ||
+          /(?:UUID|DOCNO|DOC_NO|ORDNO|ORDER_NO|ID|NUMBER|NUM)$/i.test(f.name)
+        );
+        if (inferredKey) {
+          inferredKey.isKey = true;
+          keyFields = [inferredKey.name];
+        }
+      }
       if (keyFields.length === 0) {
         ent.fields = new Map([['ID', normalizeField({ name: 'ID', label: 'Technical ID', type: 'UUID', isKey: true, readOnly: true }, 'DESIGN_DEFAULT', [], 1)], ...ent.fields]);
         ent.keys = ['ID'];
@@ -257,8 +287,13 @@ export class ApplicationSpecService {
     }
     const statusFindings = accepted.filter((f) => f.type === FINDING_TYPES.STATUS_VALUE);
     if (statusModels.length === 0 && statusFindings.length > 0) {
-      const targetEnt = [...entities.values()].find((e) => e.fields.has('Status') || [...e.fields.values()].some((fl) => /status/i.test(fl.name)));
-      const targetField = targetEnt ? (targetEnt.fields.get('Status') || [...targetEnt.fields.values()].find((fl) => /status/i.test(fl.name))) : null;
+      let targetEnt = [...entities.values()].find((e) => e.fields.has('Status') || [...e.fields.values()].some((fl) => /status/i.test(fl.name)));
+      let targetField = targetEnt ? (targetEnt.fields.get('Status') || [...targetEnt.fields.values()].find((fl) => /status/i.test(fl.name))) : null;
+      if (!targetField && transactionPath === 'CUSTOM' && entities.size > 0) {
+        targetEnt = [...entities.values()][0];
+        targetField = normalizeField({ name: 'OverallStatus', label: 'Overall Status', type: 'String', length: 20 }, 'ACCEPTED_EVIDENCE', [], 0.8);
+        targetEnt.fields.set('OverallStatus', targetField);
+      }
       if (targetEnt && targetField) {
         const seenCodes = new Set();
         const values = [];
@@ -335,7 +370,7 @@ export class ApplicationSpecService {
       miss('VALIDATIONS_CALCULATIONS', `Accepted rule statement "${f.effectiveValue.statement}" has no confirmed structured rule.`, 'WARNING', [findRef(f)]);
     }
     for (const r of confirmed.filter((x) => ['VALIDATION', 'CALCULATION', 'BUSINESS_RULE', 'DETERMINATION'].includes(x.category) && !x.ruleSpec && !x.actionSpec)) {
-      const severity = transactionPath === 'CUSTOM' ? 'WARNING' : 'BLOCKING';
+      const severity = (transactionPath === 'CUSTOM' || isStandardNoApp) ? 'WARNING' : 'BLOCKING';
       miss('VALIDATIONS_CALCULATIONS', `Confirmed requirement ${r.requirementId} "${r.title}" has no structured rule (ruleSpec) and will be documented without runtime enforcement.`, severity, [reqRef(r)]);
     }
 
@@ -358,7 +393,7 @@ export class ApplicationSpecService {
       });
     }
     for (const r of confirmed.filter((x) => ['ACTION', 'WORKFLOW'].includes(x.category) && !x.actionSpec)) {
-      const severity = transactionPath === 'CUSTOM' ? 'WARNING' : 'BLOCKING';
+      const severity = (transactionPath === 'CUSTOM' || isStandardNoApp) ? 'WARNING' : 'BLOCKING';
       miss('ACTIONS', `Confirmed action requirement ${r.requirementId} "${r.title}" has no defined outcome (actionSpec).`, severity, [reqRef(r)]);
     }
     for (const f of accepted.filter((x) => x.type === FINDING_TYPES.ACTION_CANDIDATE)) {
@@ -373,8 +408,9 @@ export class ApplicationSpecService {
     }));
     if (authorizations.length === 0) {
       miss('INTEGRATIONS_AUTHORIZATION', 'No authorization requirements confirmed.', 'WARNING');
-      if (transactionPath === 'CUSTOM') {
-        const defaultRole = [...roles.keys()][0] || 'AppOperator';
+      if (transactionPath === 'CUSTOM' || isStandardNoApp) {
+        const sapDefaultRole = project.securitySpec?.roles?.[0] ? pascal(project.securitySpec.roles[0]) : null;
+        const defaultRole = [...roles.keys()][0] || sapDefaultRole || 'AppOperator';
         if (!roles.has(defaultRole)) {
           roles.set(defaultRole, {
             roleId: defaultRole,

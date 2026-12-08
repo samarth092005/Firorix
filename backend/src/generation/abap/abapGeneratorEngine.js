@@ -20,6 +20,7 @@ import { defaultGenerationProjectStore } from '../projects/generationProjectStor
 import { defaultArchitectureDecisionEngine } from '../architecture/architectureDecisionEngine.js';
 import { LIFECYCLE_STATUSES } from '../contracts/generationProjectContract.js';
 import { domainModelToDataModelSpec } from '../datamodel/dataModelService.js';
+import { sanitizeCustomDataModel } from '../validation/inputGuardrails.js';
 
 export class AbapGeneratorEngine {
   constructor(projectStore = defaultGenerationProjectStore, archEngine = defaultArchitectureDecisionEngine) {
@@ -64,6 +65,11 @@ export class AbapGeneratorEngine {
       if (synced) {
         project.dataModelSpec = synced;
       }
+    }
+
+    // Apply central input parameter guardrails for Custom Z* projects only
+    if (project.generationMode === 'CUSTOM_EVIDENCE' || /^[ZY]/i.test(String(project.sourceTransactionCode || ''))) {
+      project.dataModelSpec = sanitizeCustomDataModel(project.dataModelSpec);
     }
 
     // Verify architecture spec exists or evaluate on-the-fly
@@ -124,6 +130,7 @@ export class AbapGeneratorEngine {
 
     // 9. abapGit Repository & Package Descriptors
     const targetPackage = (project.targetPackage || 'ZCUSTOM_CORE').toUpperCase();
+    const escXml = (v) => String(v || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     generatedArtifacts.push(
       createAbapArtifact({
         projectId: project.projectId,
@@ -131,7 +138,7 @@ export class AbapGeneratorEngine {
         objectName: 'ABAPGIT_CONFIG',
         filePath: '.abapgit.xml',
         language: 'XML',
-        content: `<?xml version="1.0" encoding="utf-8"?>\n<asx:abap xmlns:asx="http://www.sap.com/abapxml" version="1.0">\n  <asx:values>\n    <DATA>\n      <MASTER_LANGUAGE>E</MASTER_LANGUAGE>\n      <STARTING_FOLDER>/src/</STARTING_FOLDER>\n      <FOLDER_LOGIC>PREFIX</FOLDER_LOGIC>\n    </DATA>\n  </asx:values>\n</asx:abap>\n`
+        content: `<?xml version="1.0" encoding="utf-8"?>\n<abapGit version="v1.0.0">\n  <asx:abap xmlns:asx="http://www.sap.com/abapxml" version="1.0">\n    <asx:values>\n      <DATA>\n        <MASTER_LANGUAGE>E</MASTER_LANGUAGE>\n        <STARTING_FOLDER>/src/</STARTING_FOLDER>\n        <FOLDER_LOGIC>PREFIX</FOLDER_LOGIC>\n      </DATA>\n    </asx:values>\n  </asx:abap>\n</abapGit>\n`
       }),
       createAbapArtifact({
         projectId: project.projectId,
@@ -139,13 +146,16 @@ export class AbapGeneratorEngine {
         objectName: `${targetPackage}_DEVC`,
         filePath: `src/package.devc.xml`,
         language: 'XML',
-        content: `<?xml version="1.0" encoding="utf-8"?>\n<abapGit version="v1.0.0" serializer="LCL_OBJECT_DEVC" serializer_version="v1.0.0">\n  <asx:abap xmlns:asx="http://www.sap.com/abapxml" version="1.0">\n    <asx:values>\n      <DEVC>\n        <CTEXT>${project.projectName || 'Fiorify Generated Clean Core Package'}</CTEXT>\n      </DEVC>\n    </asx:values>\n  </asx:values>\n</abapGit>\n`
+        content: `<?xml version="1.0" encoding="utf-8"?>\n<abapGit version="v1.0.0" serializer="LCL_OBJECT_DEVC" serializer_version="v1.0.0">\n  <asx:abap xmlns:asx="http://www.sap.com/abapxml" version="1.0">\n    <asx:values>\n      <DEVC>\n        <CTEXT>${escXml(project.projectName || 'Fiorify Generated Clean Core Package')}</CTEXT>\n      </DEVC>\n    </asx:values>\n  </asx:abap>\n</abapGit>\n`
       })
     );
 
     const rootEntity = project.dataModelSpec?.entities?.find((e) => e.entityType === 'ROOT' || e.isRoot) || project.dataModelSpec?.entities?.[0];
     const rootKey = (rootEntity?.fields || []).find((f) => f.isKey);
-    const cleanRoot = (rootEntity?.name || 'CUSTOM').replace(/[^a-zA-Z0-9_]/g, '').toUpperCase();
+    const cleanRoot = (rootEntity?.name || 'CUSTOM')
+      .replace(/^(Z_I_|Z_C_|ZI_|ZC_|Z_)/i, '')
+      .replace(/[^a-zA-Z0-9_]/g, '')
+      .toUpperCase() || 'CUSTOM';
     generatedArtifacts.push(
       createAbapArtifact({
         projectId: project.projectId,
@@ -198,7 +208,23 @@ export class AbapGeneratorEngine {
       phase: options.artifactId ? `GEN_05_SELECTIVE_${options.artifactId}` : 'GEN_05_ABAP'
     });
 
-    // Advance project lifecycle status to GENERATED (or READY_FOR_GENERATION if UI still pending)
+    // Advance project lifecycle status cleanly to GENERATED (stepping through intermediate states if needed)
+    if (project.lifecycleStatus === LIFECYCLE_STATUSES.DATA_MODEL_VALIDATED) {
+      await this.projectStore.updateProject(projectId, {
+        lifecycleStatus: LIFECYCLE_STATUSES.READY_FOR_ARCHITECTURE,
+        isEngineOperation: true
+      }, userContext);
+    }
+    if ([
+      LIFECYCLE_STATUSES.DATA_MODEL_VALIDATED,
+      LIFECYCLE_STATUSES.READY_FOR_ARCHITECTURE,
+      LIFECYCLE_STATUSES.DESIGN_IN_PROGRESS
+    ].includes(project.lifecycleStatus)) {
+      await this.projectStore.updateProject(projectId, {
+        lifecycleStatus: LIFECYCLE_STATUSES.READY_FOR_GENERATION,
+        isEngineOperation: true
+      }, userContext);
+    }
     const newStatus = LIFECYCLE_STATUSES.GENERATED;
 
     const updated = await this.projectStore.updateProject(projectId, {

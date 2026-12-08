@@ -12,6 +12,7 @@ export type ProjectLifecycleStatus =
   | 'DATA_MODEL_VALIDATED'
   | 'READY_FOR_ARCHITECTURE'
   | 'DESIGN_IN_PROGRESS'
+  | 'APPROVED_FOR_GENERATION'
   | 'READY_FOR_GENERATION'
   | 'GENERATION_IN_PROGRESS'
   | 'GENERATED'
@@ -561,6 +562,7 @@ export interface GenerationProject {
   projectName: string;
   description: string;
   origin: ProjectOrigin;
+  generationMode?: 'STANDARD_NO_APP' | 'CUSTOM_EVIDENCE';
   sourceAssessmentId?: string | null;
   sourceTransactionCode?: string | null;
   sourceSystemId?: string | null;

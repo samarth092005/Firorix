@@ -114,7 +114,7 @@ export async function ensureDependencies(dir) {
   const lockPath = path.join(dir, 'package-lock.json');
   if (!fs.existsSync(lockPath)) return { status: 'FAILED', error: 'The generated project has no package-lock.json; regenerate the application so its lockfile is resolved.' };
   const lock = fs.readFileSync(lockPath, 'utf8');
-  const cacheKey = sha256(lock).slice(0, 32);
+  const cacheKey = sha256(`${lock}\n${process.versions.modules}\n${process.platform}\n${process.arch}`).slice(0, 32);
   const target = path.join(runtimeCacheDir(), 'deps', cacheKey);
   const nodeModules = path.join(target, 'node_modules');
   const link = () => {

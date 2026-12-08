@@ -25,13 +25,19 @@ export const LaunchpadView: React.FC<LaunchpadViewProps> = ({
   onOpenGuide
 }) => {
   const reqItems = project.requirementsSpec?.items || [];
-  const reqDone = reqItems.length > 0 && reqItems.every((r) => r.status === 'CONFIRMED' || r.status === 'DEFERRED');
-  const modelDone = (project.dataModelSpec?.entities?.length || 0) > 0;
+  const reqSpecAny = project.requirementsSpec as any;
+  const reqDone =
+    Boolean(reqSpecAny?.approvedAt || reqSpecAny?.approval?.approved || reqSpecAny?.status === 'APPROVED') ||
+    (reqItems.length > 0 && reqItems.every((r) => ['CONFIRMED', 'APPROVED', 'DEFERRED', 'REJECTED'].includes(r.status)));
+  const modelDone =
+    (project.dataModelSpec?.entities?.length || 0) > 0 ||
+    ((project as any).domainModelSpec?.entities?.length || 0) > 0;
   const stage1Done = reqDone && modelDone;
 
   const lifecycle = project.lifecycleStatus || '';
   const stage2Done =
     Boolean(project.approvedBy) ||
+    lifecycle === 'APPROVED_FOR_GENERATION' ||
     lifecycle === 'READY_FOR_GENERATION' ||
     lifecycle === 'GENERATED' ||
     lifecycle === 'VALIDATION_COMPLETED' ||
@@ -42,7 +48,11 @@ export const LaunchpadView: React.FC<LaunchpadViewProps> = ({
     ? rawRegistry.length > 0
     : Boolean(rawRegistry && Object.keys(rawRegistry).length > 0);
   const stage3Done = hasArtifacts || lifecycle === 'GENERATED' || lifecycle === 'VALIDATION_COMPLETED' || lifecycle === 'EXPORTED';
-  const stage4Done = lifecycle === 'EXPORTED';
+  const previewDone =
+    lifecycle === 'VALIDATION_COMPLETED' ||
+    lifecycle === 'EXPORTED' ||
+    Boolean((project as any).capBackendValidationReport?.runtimeVerification?.verified);
+  const stage4Done = lifecycle === 'EXPORTED' || Boolean(project.reviewRecord);
 
   const nextView: StudioInternalView = !stage1Done
     ? 'requirements'
@@ -86,7 +96,7 @@ export const LaunchpadView: React.FC<LaunchpadViewProps> = ({
       title: 'Live Preview',
       desc: 'Interactive Fiori Sandbox & Diff Copilot',
       icon: PlayCircle,
-      done: lifecycle === 'VALIDATION_COMPLETED' || lifecycle === 'EXPORTED'
+      done: previewDone
     },
     {
       num: '06',

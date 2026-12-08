@@ -56,7 +56,6 @@ export function generateBehaviorDefinition(project, architecture) {
   const rootProjectionName = formatCdsViewName('ZC_', prefix);
   const rootImplClass = formatCdsViewName('ZBP_I_', prefix).toUpperCase();
 
-  const draftEnabled = architecture.draftDecision?.enabled === true;
   const isReadOnly = architecture.selectedProfile === RAP_PROFILES.READ_ONLY_QUERY;
 
   if (isReadOnly) {
@@ -65,6 +64,7 @@ export function generateBehaviorDefinition(project, architecture) {
   }
 
   const isUnmanaged = architecture.selectedProfile === RAP_PROFILES.UNMANAGED_RAP;
+  const draftEnabled = architecture.draftDecision?.enabled === true && !isUnmanaged;
 
   // 1. Root Entity Behavior Definition
   const implType = isUnmanaged ? 'unmanaged' : 'managed';
@@ -100,8 +100,10 @@ export function generateBehaviorDefinition(project, architecture) {
   // Read-only / Mandatory fields
   const keyField = (rootEntity.fields || []).find((f) => f.isKey);
   if (keyField) {
-    if (keyField.type === 'sysuuid_x16') {
+    if (keyField.type === 'sysuuid_x16' && !isUnmanaged) {
       bdef += `  field ( readonly, numbering : managed ) ${keyField.name};\n`;
+    } else if (isUnmanaged) {
+      bdef += `  field ( readonly ) ${keyField.name};\n`;
     } else {
       bdef += `  field ( mandatory : create, readonly : update ) ${keyField.name};\n`;
     }
@@ -206,8 +208,10 @@ export function generateBehaviorDefinition(project, architecture) {
 
     const childKey = (child.fields || []).find((f) => f.isKey);
     if (childKey) {
-      if (childKey.type === 'sysuuid_x16') {
+      if (childKey.type === 'sysuuid_x16' && !isUnmanaged) {
         bdef += `  field ( readonly, numbering : managed ) ${childKey.name};\n`;
+      } else if (isUnmanaged) {
+        bdef += `  field ( readonly ) ${childKey.name};\n`;
       } else {
         bdef += `  field ( mandatory : create, readonly : update ) ${childKey.name};\n`;
       }

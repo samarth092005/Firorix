@@ -101,6 +101,7 @@ const RequirementsDesignerLegacy: React.FC<RequirementsDesignerProps> = ({
     if (!/^[ZY]/i.test((project.sourceTransactionCode || '').trim())) return true;
     return Boolean((project.requirementsSpec as any)?.approval?.approved);
   });
+  const [showDetailedFindings, setShowDetailedFindings] = useState<boolean>(false);
   const [findingsSummary, setFindingsSummary] = useState<FindingsSummarySnapshot>({
     findings: 0,
     awaitingReview: 0,
@@ -745,77 +746,7 @@ const RequirementsDesignerLegacy: React.FC<RequirementsDesignerProps> = ({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', gap: '16px' }}>
-      {isCustomZTcode && (
-        <nav
-          aria-label="Requirements workflow steps"
-          data-testid="custom-requirements-stepper"
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-            flexWrap: 'wrap',
-            padding: '10px 16px',
-            backgroundColor: '#FFFFFF',
-            border: '1px solid #E2E8F0',
-            borderRadius: '10px',
-            fontSize: '12.5px',
-            fontWeight: 600
-          }}
-        >
-          {[
-            {
-              num: 1,
-              label: 'Upload & Findings',
-              active: !logsApproved,
-              done: logsApproved,
-              onClick: () => {
-                setLogsApproved(false);
-                setActiveReqCard(null);
-              }
-            },
-            {
-              num: 2,
-              label: 'Review & Approve',
-              active: logsApproved && !journey.canUnlockDataModel,
-              done: logsApproved && journey.canUnlockDataModel,
-              onClick: logsApproved ? () => setActiveReqCard(null) : undefined
-            },
-            {
-              num: 3,
-              label: 'Configure & Unlock',
-              active: logsApproved && journey.canUnlockDataModel,
-              done: false,
-              onClick: journey.canUnlockDataModel ? () => onNavigateView('data-model') : undefined
-            }
-          ].map((step, idx, arr) => (
-            <React.Fragment key={step.num}>
-              <button
-                type="button"
-                disabled={!step.onClick}
-                onClick={step.onClick}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  padding: '4px 10px',
-                  borderRadius: '999px',
-                  border: step.active ? '1px solid #0066FF' : '1px solid transparent',
-                  backgroundColor: step.active ? '#EFF6FF' : step.done ? '#F0FDF4' : '#F8FAFC',
-                  color: step.active ? '#0066FF' : step.done ? '#166534' : '#64748B',
-                  cursor: step.onClick ? 'pointer' : 'default',
-                  fontSize: '12px',
-                  fontWeight: 600
-                }}
-              >
-                <span>{step.done ? '✓' : step.num}</span>
-                <span>{step.label}</span>
-              </button>
-              {idx < arr.length - 1 && <ChevronRight size={14} color="#94A3B8" />}
-            </React.Fragment>
-          ))}
-        </nav>
-      )}
-      {/* Clean Workspace Entry Header (No 4-Tab Bar) */}
+      {/* Clean Workspace Entry Header (No Nested Tab Bar) */}
       {activeReqCard === null && (
         <div
           data-testid="requirements-journey-header"
@@ -886,7 +817,7 @@ const RequirementsDesignerLegacy: React.FC<RequirementsDesignerProps> = ({
             </h2>
             <p style={{ margin: '3px 0 0', fontSize: '13px', color: '#64748B' }}>
               {!logsApproved
-                ? 'Upload screenshots or evidence, review the extraction log & findings, then click Logs Approved to configure requirements and UI.'
+                ? 'Upload SAP GUI screenshots to extract fields and actions, then configure Functional Requirements and UI Design.'
                 : `${reqCounts.confirmedOrApproved} of ${reqCounts.total} requirements confirmed or approved · Open each box below to configure and approve.`}
             </p>
           </div>
@@ -999,12 +930,12 @@ const RequirementsDesignerLegacy: React.FC<RequirementsDesignerProps> = ({
         <section aria-labelledby="custom-material-heading" data-testid="stage-evidence-panel" style={{ marginBottom: '16px', padding: '20px 22px', backgroundColor: '#FFFFFF', border: '1px solid #E2E8F0', borderRadius: '12px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px', flexWrap: 'wrap', marginBottom: '12px' }}>
             <div>
-              <div style={{ fontSize: '11px', fontWeight: 700, letterSpacing: '0.06em', color: '#0066FF', textTransform: 'uppercase' }}>Evidence &amp; Findings Review</div>
+              <div style={{ fontSize: '11px', fontWeight: 700, letterSpacing: '0.06em', color: '#0066FF', textTransform: 'uppercase' }}>Step 1 · Screenshot Scan &amp; Extraction</div>
               <h3 id="custom-material-heading" style={{ margin: '4px 0 4px', fontSize: '16px', fontWeight: 700, color: '#0F172A' }}>
-                Upload screenshots &amp; evidence for {project.sourceTransactionCode || 'your transaction'}
+                Upload SAP GUI screenshots for {project.sourceTransactionCode || 'your transaction'}
               </h3>
               <p style={{ margin: 0, fontSize: '13px', color: '#64748B', maxWidth: '740px' }}>
-                Upload your SAP GUI or Fiori screenshots below, watch the extraction log complete, review findings, and click <strong>Logs Approved</strong> to open the configuration boxes.
+                Drop your SAP GUI screenshots below to automatically extract fields, table columns, actions, and statuses — then continue to Functional Requirements &amp; UI Design.
               </p>
             </div>
             {evidenceProcessing && (
@@ -1013,11 +944,6 @@ const RequirementsDesignerLegacy: React.FC<RequirementsDesignerProps> = ({
               </span>
             )}
           </div>
-
-          <EvidenceConsentBanner
-            projectId={project.projectId}
-            onConsentChanged={() => setFindingsRefreshKey((k) => k + 1)}
-          />
 
           <EvidenceWorkspacePanel
             projectId={project.projectId}
@@ -1037,28 +963,30 @@ const RequirementsDesignerLegacy: React.FC<RequirementsDesignerProps> = ({
             }}
           />
 
-          <FindingsReviewPanel
-            projectId={project.projectId}
-            requirements={requirements}
-            refreshKey={findingsRefreshKey}
-            onChanged={() => {
-              setFindingsRefreshKey((k) => k + 1);
-              void loadRequirements();
-            }}
-            onSummaryChanged={setFindingsSummary}
-            onNavigateToRequirement={(reqId) => {
-              setLogsApproved(true);
-              setSelectedReqId(reqId);
-              setActiveReqCard('functional');
-            }}
-            onConvertRuleFinding={guessRuleFromStatement}
-          />
-
-          <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '14px', paddingTop: '12px', borderTop: '1px solid #E2E8F0' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap', marginTop: '14px', paddingTop: '12px', borderTop: '1px solid #E2E8F0' }}>
+            <button
+              type="button"
+              onClick={() => setLogsApproved(true)}
+              style={{
+                padding: '8px 14px',
+                borderRadius: '8px',
+                border: '1px solid #CBD5E1',
+                backgroundColor: '#FFFFFF',
+                color: '#475569',
+                fontSize: '12.5px',
+                fontWeight: 600,
+                cursor: 'pointer'
+              }}
+            >
+              Skip Screenshots &amp; Configure Manually →
+            </button>
             <button
               type="button"
               data-testid="logs-approved-footer-btn"
-              onClick={() => setLogsApproved(true)}
+              onClick={() => {
+                setLogsApproved(true);
+                void loadRequirements();
+              }}
               style={{
                 display: 'inline-flex',
                 alignItems: 'center',
@@ -1074,126 +1002,11 @@ const RequirementsDesignerLegacy: React.FC<RequirementsDesignerProps> = ({
               }}
             >
               <CheckCircle2 size={15} />
-              <span>Logs Approved — Open Configuration Boxes</span>
+              <span>Continue to Functional Requirements &amp; UI Design →</span>
             </button>
           </div>
         </section>
       )}
-
-      {/* Case 3 Custom Z- / Y- Intent & AI Blueprint Strip (ONLY shown after Logs Approved for Z- / Y- T-Codes) */}
-      {isCustomZTcode && activeReqCard === null && logsApproved && (showAdvancedBuilder || Boolean(convertingFinding)) && (
-        <div
-          style={{
-            order: 3,
-            backgroundColor: '#F5F9FF',
-            border: '1px solid #BFDBFE',
-            borderRadius: '10px',
-            padding: '16px 18px',
-            marginBottom: '16px',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '10px'
-          }}
-        >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
-            <span style={{ fontSize: '13px', fontWeight: 700, color: '#0A6ED1' }}>
-              ✨ Custom {project.sourceTransactionCode} Blueprint Tailor (Case 3)
-            </span>
-            <span style={{ fontSize: '11px', color: '#475569' }}>
-              Tailors CDS fields, floorplan &amp; mock data to your exact Z* process
-            </span>
-          </div>
-
-          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-            {[
-              { id: 'LIST_REPORT_OBJECT_PAGE', label: 'List & Object Page' },
-              { id: 'WORKLIST', label: 'Approval Worklist' },
-              { id: 'ANALYTICAL_LIST_PAGE', label: 'KPI / Analytical Report' },
-              { id: 'OVERVIEW_PAGE', label: 'Overview Cockpit' },
-              { id: 'FREESTYLE_WIZARD', label: 'Guided Wizard' }
-            ].map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                onClick={() => setCustomPatternChoice(p.id)}
-                style={{
-                  padding: '5px 10px',
-                  borderRadius: '999px',
-                  fontSize: '11.5px',
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                  border: customPatternChoice === p.id ? '1.5px solid #0066FF' : '1px solid #CBD5E1',
-                  backgroundColor: customPatternChoice === p.id ? '#EFF6FF' : '#FFFFFF',
-                  color: customPatternChoice === p.id ? '#0066FF' : '#475569'
-                }}
-              >
-                {p.label}
-              </button>
-            ))}
-          </div>
-
-          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
-            <input
-              type="text"
-              value={customIntentText}
-              onChange={(e) => setCustomIntentText(e.target.value)}
-              placeholder={`Describe ${project.sourceTransactionCode} purpose or key fields (e.g., Defect Code, Material, Plant, Severity, Close/Approve)...`}
-              style={{
-                flex: '1 1 280px',
-                padding: '8px 10px',
-                borderRadius: '6px',
-                border: '1px solid #CBD5E1',
-                fontSize: '12.5px',
-                backgroundColor: '#FFFFFF'
-              }}
-            />
-            <label
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-                padding: '7px 12px',
-                borderRadius: '6px',
-                border: '1px solid #94A3B8',
-                backgroundColor: '#FFFFFF',
-                color: '#334155',
-                fontSize: '12px',
-                fontWeight: 600,
-                cursor: 'pointer'
-              }}
-            >
-              📷 {customScreenshotName ? customScreenshotName.slice(0, 18) : 'SAP GUI Screenshot'}
-              <input
-                type="file"
-                accept="image/png,image/jpeg,image/webp"
-                onChange={handleCustomScreenshotUpload}
-                style={{ display: 'none' }}
-              />
-            </label>
-            <button
-              type="button"
-              disabled={isSynthesizingAi}
-              onClick={handleRunCustomAiSynthesis}
-              style={{
-                padding: '8px 14px',
-                borderRadius: '6px',
-                border: 'none',
-                backgroundColor: '#0066FF',
-                color: '#FFFFFF',
-                fontSize: '12.5px',
-                fontWeight: 600,
-                cursor: isSynthesizingAi ? 'not-allowed' : 'pointer',
-                opacity: isSynthesizingAi ? 0.7 : 1
-              }}
-            >
-              {isSynthesizingAi ? 'Synthesizing...' : 'Synthesize Custom App'}
-            </button>
-          </div>
-        </div>
-      )}
-
-     
-      
 
       {/* 2-Card Overview Grid (shown after Logs Approved when no modal is open) */}
       {activeReqCard === null && logsApproved && (
@@ -1418,27 +1231,8 @@ const RequirementsDesignerLegacy: React.FC<RequirementsDesignerProps> = ({
       )}
 
       {isCustomZTcode && activeReqCard === null && logsApproved && (
-        <div style={{ order: 2, display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 14px', backgroundColor: '#F8FAFC', borderRadius: '8px', border: '1px solid #E2E8F0' }}>
-          <span style={{ fontSize: '12.5px', fontWeight: 600, color: '#334155' }}>
-            Advanced: Executable Business Rule Builder &amp; AI Blueprint Tailor
-          </span>
-          <button
-            type="button"
-            data-testid="toggle-advanced-builder"
-            onClick={() => setShowAdvancedBuilder((v) => !v)}
-            style={{
-              padding: '5px 12px',
-              borderRadius: '6px',
-              border: '1px solid #CBD5E1',
-              backgroundColor: '#FFFFFF',
-              color: '#0F172A',
-              fontSize: '12px',
-              fontWeight: 600,
-              cursor: 'pointer'
-            }}
-          >
-            {showAdvancedBuilder || Boolean(convertingFinding) ? 'Hide Advanced Tools' : 'Show Advanced Tools'}
-          </button>
+        <div style={{ marginTop: '12px', fontSize: '12.5px', color: '#475569' }}>
+          <span style={{ fontWeight: 600 }}>Next:</span> Confirm all Functional &amp; Business Requirements to unlock CDS Data Model configuration, then design UI &amp; screen layouts.
         </div>
       )}
 
@@ -1499,7 +1293,7 @@ const RequirementsDesignerLegacy: React.FC<RequirementsDesignerProps> = ({
                 <span>Confirm All ({reqCounts.actionableUnconfirmed})</span>
               </button>
             )}
-            {!requirements.some((r) => r.sourceType === 'FIT_GAP_FINDING' || String(r.requirementId).includes('-GAP-')) && (
+            {Boolean(project.sourceAssessmentId) && !requirements.some((r) => r.sourceType === 'FIT_GAP_FINDING' || String(r.requirementId).includes('-GAP-')) && (
               <button
                 type="button"
                 onClick={handleImportAssessment}
@@ -1956,6 +1750,40 @@ const RequirementsDesignerLegacy: React.FC<RequirementsDesignerProps> = ({
                       }}
                     >
                       <Check size={14} /> Confirm
+                    </button>
+                  )}
+
+                  {selectedRequirement.status === 'REJECTED' && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          setIsSaving(true);
+                          await defaultFrontendGenerationProjectService.updateRequirement(
+                            project.projectId,
+                            selectedRequirement.requirementId,
+                            { status: 'CONFIRMED' }
+                          );
+                          await loadRequirements();
+                          setActionSuccess('Requirement restored & confirmed!');
+                        } catch (err: any) {
+                          setError(err?.message || 'Failed to restore requirement.');
+                        } finally {
+                          setIsSaving(false);
+                        }
+                      }}
+                      style={{
+                        padding: '6px 12px',
+                        background: '#EFF6FF',
+                        border: '1px solid #93C5FD',
+                        color: '#1D4ED8',
+                        borderRadius: '6px',
+                        fontSize: '12px',
+                        fontWeight: 600,
+                        cursor: 'pointer'
+                      }}
+                    >
+                      Restore
                     </button>
                   )}
 

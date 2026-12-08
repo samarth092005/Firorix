@@ -61,13 +61,22 @@ export function generatePersistenceTables(project, architecture) {
   const rootEntity = entities.find((e) => e.entityType === 'ROOT' || e.isRoot) || entities[0];
   const rootKeys = (rootEntity?.fields || []).filter((f) => f.isKey);
 
+  const usedTableNames = new Set();
   for (const entity of entities) {
     const isRoot = entity.entityType === 'ROOT' || entity.isRoot;
     const archEntity = isRoot
       ? architecture.rootEntity
       : architecture.childEntities?.find((c) => c.entityId === entity.entityId);
 
-    const tableName = archEntity?.tableName || entity.tableName || `Z${entity.name.toUpperCase().slice(0, 15)}`;
+    const rawTableName = (archEntity?.tableName || entity.tableName || `Z${entity.name.toUpperCase()}`)
+      .toUpperCase()
+      .replace(/[^A-Z0-9_]/g, '')
+      .replace(/^ZZ+/, 'Z');
+    let tableName = (rawTableName.startsWith('Z') ? rawTableName : `Z${rawTableName}`).slice(0, 16);
+    if (usedTableNames.has(tableName)) {
+      tableName = `${tableName.slice(0, 14)}_${usedTableNames.size}`.slice(0, 16);
+    }
+    usedTableNames.add(tableName);
     const lowerTable = tableName.toLowerCase();
     const rawFields = entity.fields || [];
 
@@ -78,6 +87,24 @@ export function generatePersistenceTables(project, architecture) {
       for (const pk of rootKeys) {
         if (!existingCols.has(toDdicFieldName(pk.name))) {
           fields.unshift({ ...pk, isKey: true, isMandatory: true });
+        }
+      }
+    }
+
+    // Ensure every @Semantics currency/unit reference actually exists as a column in the table
+    const colSet = new Set(fields.map((f) => toDdicFieldName(f.name)));
+    for (const f of [...fields]) {
+      if (f.type === 'abap.curr' || f.semanticRole === 'AMOUNT') {
+        const cukyCol = toDdicFieldName(f.cukyField || f.currencyRef || 'currency_code');
+        if (!colSet.has(cukyCol)) {
+          colSet.add(cukyCol);
+          fields.push({ name: f.cukyField || f.currencyRef || 'CurrencyCode', type: 'abap.cuky', length: 5 });
+        }
+      } else if (f.type === 'abap.quan' || f.semanticRole === 'QUANTITY') {
+        const unitCol = toDdicFieldName(f.unitField || f.unitRef || 'unit_code');
+        if (!colSet.has(unitCol)) {
+          colSet.add(unitCol);
+          fields.push({ name: f.unitField || f.unitRef || 'UnitCode', type: 'abap.unit', length: 3 });
         }
       }
     }
@@ -138,7 +165,8 @@ export function generatePersistenceTables(project, architecture) {
 
     // 2. Generate Draft Persistence Table DDL if Draft is enabled
     if (draftEnabled && archEntity?.draftTableName) {
-      const draftTableName = archEntity.draftTableName;
+      const rawDraft = String(archEntity.draftTableName).toUpperCase().replace(/[^A-Z0-9_]/g, '').replace(/^ZZ+/, 'Z');
+      const draftTableName = rawDraft.length <= 16 ? rawDraft : `${tableName.slice(0, 14)}_D`;
       const lowerDraft = draftTableName.toLowerCase();
       let draftDdl = `@EndUserText.label : '${entity.businessName || entity.name} Draft Table'\n`;
       draftDdl += `@AbapCatalog.enhancement.category : #NOT_EXTENSIBLE\n`;

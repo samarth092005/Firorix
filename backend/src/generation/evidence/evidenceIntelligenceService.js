@@ -715,10 +715,15 @@ export class EvidenceIntelligenceService {
       ACTION_CANDIDATE: `Action ${v.label}${v.screen ? ` on ${v.screen}` : ''}`,
       TABLE_COLUMNS: `Table ${v.title || (Array.isArray(v.columns) ? v.columns.slice(0, 3).join(', ') : 'Columns')}`
     }[f.type] || String(v.statement || f.text || f.type).slice(0, 120));
-    const fieldDesc = f.type === FINDING_TYPES.FIELD_DEFINITION
-      ? [v.label || v.name, v.type && v.type !== 'Unknown' ? `${v.type}${v.length ? `(${v.length})` : ''}` : '', v.required === true || v.mandatory === true ? 'required' : ''].filter(Boolean).join(' · ')
-      : '';
-    const description = overrides.description || (fieldDesc || String(v.statement || v.responsibility || v.meaning || v.text || f.text || JSON.stringify(v))).slice(0, 1000);
+    const typeSuffix = v.type && v.type !== 'Unknown' ? ` (${v.type}${v.length ? `(${v.length})` : ''})` : '';
+    const reqSuffix = v.required === true || v.mandatory === true ? ', required' : '';
+    const fieldDesc = f.type === FINDING_TYPES.FIELD_DEFINITION || f.type === FINDING_TYPES.SCREEN_FIELD
+      ? `Display and capture field "${v.label || v.name}"${typeSuffix}${reqSuffix} from uploaded screenshot.`
+      : f.type === FINDING_TYPES.STATUS_VALUE
+        ? `Support status value "${v.code}" (${v.meaning || v.label || 'lifecycle state'}) in status management.`
+        : '';
+    const rawDesc = overrides.description || (fieldDesc || String(v.statement || v.responsibility || v.meaning || v.text || f.text || `${title} extracted from uploaded screenshot.`)).slice(0, 1000);
+    const description = rawDesc.trim().length < 12 ? `${rawDesc.trim()} — extracted from uploaded screenshot.` : rawDesc;
     const isCustomProject = /^[ZY]/i.test(String(project.sourceTransactionCode || '').trim());
     const rootEntity =
       project.dataModelSpec?.entities?.[0]?.name ||
@@ -825,8 +830,109 @@ export class EvidenceIntelligenceService {
           history: [...(reg.items[iIdx].history || []), { action: 'FINDING_PROMOTED', actorId, actorName, at: now, details: { findingId, requirementId: createdReq.requirementId } }],
           updatedAt: now
         };
+        let nextDataModelSpec = fresh.dataModelSpec;
+        let nextRequirementsSpec = fresh.requirementsSpec;
+        if (isCustomProject && payload.fieldSpec?.name && nextDataModelSpec?.entities?.[0]) {
+          const root = nextDataModelSpec.entities[0];
+          const fName = String(payload.fieldSpec.name).replace(/[^A-Za-z0-9_]/g, '');
+          const exists = (root.fields || []).some((ef) => String(ef.name || '').toLowerCase() === fName.toLowerCase());
+          if (fName && !exists) {
+            const abapType = payload.fieldSpec.type === 'Date'
+              ? 'abap.dats'
+              : payload.fieldSpec.type === 'Decimal'
+                ? 'abap.curr'
+                : payload.fieldSpec.type === 'Integer'
+                  ? 'abap.int4'
+                  : 'abap.char';
+            const updatedRoot = {
+              ...root,
+              fields: [
+                ...(root.fields || []),
+                {
+                  fieldId: `FLD-SCR-${fName}`,
+                  name: fName,
+                  label: payload.fieldSpec.label || fName,
+                  dataType: abapType,
+                  type: abapType,
+                  length: abapType === 'abap.char' ? 40 : undefined,
+                  isKey: false,
+                  isMandatory: payload.fieldSpec.mandatory === true
+                }
+              ]
+            };
+            nextDataModelSpec = {
+              ...nextDataModelSpec,
+              entities: [updatedRoot, ...nextDataModelSpec.entities.slice(1)]
+            };
+          }
+        }
+        if (isCustomProject && f.type === FINDING_TYPES.SCREEN && v.name) {
+          const uiPrefs = { ...(nextRequirementsSpec?.uiPreferences || {}) };
+          if (!uiPrefs.pageTitle) {
+            nextRequirementsSpec = {
+              ...(nextRequirementsSpec || {}),
+              uiPreferences: { ...uiPrefs, pageTitle: String(v.name).trim().slice(0, 80) }
+            };
+          }
+        }
+        if (isCustomProject && payload.fieldSpec?.name) {
+          const uiPrefs = { ...(nextRequirementsSpec?.uiPreferences || {}) };
+          const cols = Array.isArray(uiPrefs.visibleColumns) ? [...uiPrefs.visibleColumns] : [];
+          const colName = String(payload.fieldSpec.name).replace(/[^A-Za-z0-9_]/g, '');
+          if (colName && cols.length < 8 && !cols.includes(colName)) {
+            cols.push(colName);
+            nextRequirementsSpec = {
+              ...(nextRequirementsSpec || {}),
+              uiPreferences: { ...uiPrefs, visibleColumns: cols }
+            };
+          }
+        }
+        if (isCustomProject && isActionFinding && synthesizedActionSpec?.label) {
+          const uiPrefs = { ...(nextRequirementsSpec?.uiPreferences || {}) };
+          const existingActions = Array.isArray(uiPrefs.customActions) ? [...uiPrefs.customActions] : [];
+          if (!existingActions.some((a) => String(a?.label || a).toLowerCase() === synthesizedActionSpec.label.toLowerCase())) {
+            existingActions.push({ label: synthesizedActionSpec.label });
+            const autoFloorplan = !uiPrefs.floorplan && /approve|reject|release/i.test(synthesizedActionSpec.label)
+              ? 'WORKLIST'
+              : uiPrefs.floorplan;
+            nextRequirementsSpec = {
+              ...(nextRequirementsSpec || {}),
+              uiPreferences: { ...uiPrefs, ...(autoFloorplan ? { floorplan: autoFloorplan } : {}), customActions: existingActions }
+            };
+          }
+        }
+        if (isCustomProject && (f.type === FINDING_TYPES.TABLE_COLUMNS || f.type === 'TABLE') && Array.isArray(v.columns) && v.columns.length > 0 && nextDataModelSpec?.entities?.length) {
+          const root = nextDataModelSpec.entities[0];
+          const rootStem = String(root.name || 'Custom').replace(/^(Z_I_|ZI_|Z_)/i, '').replace(/[^A-Za-z0-9]/g, '').slice(0, 12) || 'Custom';
+          const existingChild = nextDataModelSpec.entities.find((e) => !e.isRoot && e.entityType !== 'ROOT');
+          if (!existingChild) {
+            const childId = `ENT-SCR-${rootStem.toUpperCase()}-ITEM`;
+            const childFields = [
+              { fieldId: `FLD-${rootStem}-ITEMUUID`, name: 'ItemUUID', label: 'Item UUID', dataType: 'sysuuid_x16', type: 'sysuuid_x16', isKey: true },
+              { fieldId: `FLD-${rootStem}-PARENTUUID`, name: root.fields?.[0]?.name || 'ParentUUID', label: 'Parent Reference', dataType: 'sysuuid_x16', type: 'sysuuid_x16', isKey: false },
+              ...v.columns.slice(0, 8).map((col, idx) => {
+                const cName = String(col || `Column${idx + 1}`).replace(/[^A-Za-z0-9]/g, '').slice(0, 24) || `Column${idx + 1}`;
+                const cType = /amount|price|total|net|gross/i.test(col) ? 'abap.curr' : /qty|quantity|count/i.test(col) ? 'abap.int4' : /date/i.test(col) ? 'abap.dats' : 'abap.char';
+                return { fieldId: `FLD-SCR-COL-${cName}`, name: cName, label: String(col), dataType: cType, type: cType, length: cType === 'abap.char' ? 40 : undefined, isKey: false };
+              })
+            ];
+            nextDataModelSpec = {
+              ...nextDataModelSpec,
+              entities: [
+                ...nextDataModelSpec.entities,
+                { entityId: childId, name: `Z_I_${rootStem}Item`, businessName: `${v.title || 'Line'} Items`, entityType: 'CHILD', isRoot: false, fields: childFields }
+              ],
+              relationships: [
+                ...(nextDataModelSpec.relationships || []),
+                { relationshipId: `REL-SCR-${rootStem}`, name: '_Items', sourceEntityId: root.entityId, targetEntityId: childId, relationshipType: 'COMPOSITION', cardinality: '0..*' }
+              ]
+            };
+          }
+        }
         await this.evidence.projectStore.updateProject(projectId, {
-          evidenceRegister: { ...reg, items, revision: (reg.revision || 1) + 1, updatedAt: now }
+          evidenceRegister: { ...reg, items, revision: (reg.revision || 1) + 1, updatedAt: now },
+          ...(nextDataModelSpec !== fresh.dataModelSpec ? { dataModelSpec: nextDataModelSpec } : {}),
+          ...(nextRequirementsSpec !== fresh.requirementsSpec ? { requirementsSpec: nextRequirementsSpec } : {})
         }, user);
       }
     });

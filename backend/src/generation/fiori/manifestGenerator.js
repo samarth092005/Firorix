@@ -164,7 +164,7 @@ export function generateFioriManifest(project, architecture, uiConfig = {}) {
       },
       routing: {
         config: {
-          routerClass: 'sap.f.routing.Router',
+          routerClass: 'sap.m.routing.Router',
           async: true
         },
         routes: [

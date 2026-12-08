@@ -105,7 +105,11 @@ export const SpecificationLifecycleView: React.FC<SpecificationLifecycleViewProp
       setApprovalComments('');
       await fetchReadinessAndVersions();
       if (res.lifecycleStatus) {
-        onProjectUpdated({ ...project, lifecycleStatus: res.lifecycleStatus });
+        onProjectUpdated({
+          ...project,
+          lifecycleStatus: res.lifecycleStatus,
+          ...(decision === 'APPROVED' ? { approvedBy: res.approver || 'Chief Architect' } : { approvedBy: undefined })
+        });
       }
     } catch (err: any) {
       setActionError(err.message);
@@ -287,6 +291,7 @@ export const SpecificationLifecycleView: React.FC<SpecificationLifecycleViewProp
         const allPassed = (readiness?.passedChecksCount || 0) >= 13 || readiness?.readinessPercentage === 100;
         const isAlreadyApproved =
           Boolean(project.approvedBy) ||
+          project.lifecycleStatus === 'APPROVED_FOR_GENERATION' ||
           project.lifecycleStatus === 'READY_FOR_GENERATION' ||
           project.lifecycleStatus === 'GENERATED' ||
           project.lifecycleStatus === 'EXPORTED';

@@ -5,6 +5,8 @@
  * authoritative dataModelSpec, entity definitions, and architecture specification.
  */
 
+import { formatCdsViewName } from '../abap/cdsViewEntityGenerator.js';
+
 function mapToEdmType(type) {
   switch (type) {
     case 'abap.char':
@@ -74,11 +76,14 @@ export function buildODataMetadataXml(project, architecture) {
   const relationships = project.dataModelSpec?.relationships || [];
   const rootEntity = entities.find((e) => e.entityType === 'ROOT' || e.isRoot) || entities[0];
   const prefix = (rootEntity?.name || 'CUSTOM').replace(/[^a-zA-Z0-9_]/g, '');
-  const serviceName = `ZUI_${prefix}`.toUpperCase();
+  const serviceName = formatCdsViewName('ZUI_', prefix).toUpperCase();
   const namespace = `${serviceName}`;
 
   let xml = `<?xml version="1.0" encoding="utf-8"?>\n`;
   xml += `<edmx:Edmx Version="4.0" xmlns:edmx="http://docs.oasis-open.org/odata/ns/edmx">\n`;
+  xml += `  <edmx:Reference Uri="https://oasis-tcs.github.io/odata-vocabularies/vocabularies/Org.OData.Capabilities.V1.xml">\n`;
+  xml += `    <edmx:Include Namespace="Org.OData.Capabilities.V1" Alias="Capabilities"/>\n`;
+  xml += `  </edmx:Reference>\n`;
   xml += `  <edmx:DataServices>\n`;
   xml += `    <Schema Namespace="${namespace}" xmlns="http://docs.oasis-open.org/odata/ns/edm">\n`;
 
@@ -154,6 +159,26 @@ export function buildODataMetadataXml(project, architecture) {
     xml += `        </EntitySet>\n`;
   }
   xml += `      </EntityContainer>\n`;
+
+  const isReadOnly = architecture?.selectedProfile === 'READ_ONLY_QUERY';
+  const confirmedActions = (project.requirementsSpec?.items || []).filter((r) => r.status === 'CONFIRMED' && r.category === 'ACTION');
+  if (rootEntity && confirmedActions.length > 0) {
+    for (const act of confirmedActions) {
+      const actName = `execute${String(act.title || 'Action').replace(/^(action)\s*:\s*/i, '').replace(/[^a-zA-Z0-9]/g, '')}`.slice(0, 30);
+      xml += `      <Action Name="${actName}" IsBound="true">\n`;
+      xml += `        <Parameter Name="in" Type="${namespace}.${rootEntity.name}"/>\n`;
+      xml += `        <ReturnType Type="${namespace}.${rootEntity.name}"/>\n`;
+      xml += `      </Action>\n`;
+    }
+  }
+
+  for (const ent of entities) {
+    xml += `      <Annotations Target="${namespace}.EntityContainer/${ent.name}">\n`;
+    xml += `        <Annotation Term="Capabilities.InsertRestrictions"><Record><PropertyValue Property="Insertable" Bool="${!isReadOnly}"/></Record></Annotation>\n`;
+    xml += `        <Annotation Term="Capabilities.UpdateRestrictions"><Record><PropertyValue Property="Updatable" Bool="${!isReadOnly}"/></Record></Annotation>\n`;
+    xml += `        <Annotation Term="Capabilities.DeleteRestrictions"><Record><PropertyValue Property="Deletable" Bool="${!isReadOnly}"/></Record></Annotation>\n`;
+    xml += `      </Annotations>\n`;
+  }
 
   xml += `    </Schema>\n`;
   xml += `  </edmx:DataServices>\n`;

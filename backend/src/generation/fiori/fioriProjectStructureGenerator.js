@@ -221,6 +221,7 @@ export function generateFioriProjectScaffolding(project, architecture, uiConfig 
   let i18n = `# Fiorify Generated i18n Bundle for ${project.projectName}\n`;
   i18n += `appTitle=${appTitle}\n`;
   i18n += `appDescription=${project.description || 'SAP S/4HANA 2023 Modernization Application'}\n`;
+  i18n += `T_NEW_OBJECT|${rootEntity.name}=New ${rootEntity.businessName || rootEntity.name}\n`;
   i18n += `\n# Entity Labels\n`;
   for (const ent of project.dataModelSpec?.entities || []) {
     i18n += `entity.${ent.name}=${ent.businessName || ent.name}\n`;
@@ -464,6 +465,55 @@ function readMockRows(entityName) {
   return MOCK_STORE[entityName];
 }
 
+function writeMockRows(entityName, rows) {
+  MOCK_STORE[entityName] = rows;
+  try {
+    const file = path.join(MOCKDATA_DIR, entityName + '.json');
+    fs.writeFileSync(file, JSON.stringify(rows, null, 2), 'utf8');
+  } catch {}
+}
+
+function makeUuid() {
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16);
+  });
+}
+
+function applyODataQuery(rows, queryStr) {
+  if (!queryStr) return rows;
+  const params = new URLSearchParams(queryStr);
+  let out = [...rows];
+  const search = (params.get('$search') || '').replace(/^"|"$/g, '').trim().toLowerCase();
+  if (search) {
+    out = out.filter((r) => Object.values(r).some((v) => String(v ?? '').toLowerCase().includes(search)));
+  }
+  const filter = (params.get('$filter') || '').trim();
+  if (filter) {
+    const eqMatches = [...filter.matchAll(/(\\w+)\\s+eq\\s+'([^']*)'/gi)];
+    for (const [, field, val] of eqMatches) {
+      out = out.filter((r) => String(r[field] ?? '').toLowerCase() === val.toLowerCase());
+    }
+    const containsMatches = [...filter.matchAll(/contains\\((\\w+),\\s*'([^']*)'\\)/gi)];
+    for (const [, field, val] of containsMatches) {
+      out = out.filter((r) => String(r[field] ?? '').toLowerCase().includes(val.toLowerCase()));
+    }
+  }
+  const orderby = (params.get('$orderby') || '').trim();
+  if (orderby) {
+    const [field, dir] = orderby.split(/\\s+/);
+    const desc = String(dir || '').toLowerCase() === 'desc';
+    out.sort((a, b) => {
+      const av = String(a[field] ?? '');
+      const bv = String(b[field] ?? '');
+      return desc ? bv.localeCompare(av) : av.localeCompare(bv);
+    });
+  }
+  const skip = Number(params.get('$skip') || 0);
+  const top = params.has('$top') ? Number(params.get('$top')) : out.length;
+  return out.slice(skip, skip + top);
+}
+
 function matchKey(row, keyExpr) {
   if (!keyExpr) return false;
   const clean = keyExpr.replace(/^['"]|['"]$/g, '');
@@ -475,7 +525,7 @@ function matchKey(row, keyExpr) {
 
 function handleSubRequest(method, rawUrl, rawBody) {
   const m = String(method || 'GET').toUpperCase();
-  const cleanUrl = rawUrl.split('?')[0];
+  const [cleanUrl, queryStr = ''] = rawUrl.split('?');
   const rel = cleanUrl.startsWith(SERVICE_URI) ? cleanUrl.slice(SERVICE_URI.length) : cleanUrl.replace(/^\\/+/, '');
   if (rel === '$metadata') {
     const xml = fs.existsSync(METADATA_PATH) ? fs.readFileSync(METADATA_PATH, 'utf8') : '';
@@ -490,29 +540,66 @@ function handleSubRequest(method, rawUrl, rawBody) {
     const rows = readMockRows(entityName);
     let parsed = {};
     if (rawBody) { try { parsed = JSON.parse(rawBody); } catch { parsed = {}; } }
-    const keyMatch = rel.match(/\\(([^)]+)\\)/);
+    const keyMatch = rel.match(/\\(([^)]+)\\)(.*)$/);
+    const tail = keyMatch ? (keyMatch[2] || '').replace(/^\\//, '') : '';
     if (m === 'POST' && !keyMatch) {
-      const id = parsed.ID || parsed.id || ('MOCK-' + (Date.now() % 100000));
-      const created = { ID: id, ...parsed };
+      const sample = rows[0] || {};
+      const uuidKey = Object.keys(sample).find((k) => /uuid$/i.test(k));
+      const id = makeUuid();
+      const created = { ...(uuidKey ? { [uuidKey]: id } : { ID: id }), ...parsed };
       rows.unshift(created);
+      writeMockRows(entityName, rows);
       return { status: 201, headers: { 'Content-Type': 'application/json; charset=utf-8' }, body: JSON.stringify({ '@odata.context': '$metadata#' + entityName + '/$entity', ...created }) };
     }
     if (keyMatch) {
       const idx = rows.findIndex((r) => matchKey(r, keyMatch[1]));
       const targetIdx = idx >= 0 ? idx : 0;
+      if (tail) {
+        // Bound action (e.g. draftEdit, draftActivate, executeApprove)
+        if (m === 'POST') {
+          const targetRow = rows[targetIdx] || {};
+          const nextStatus = /approve|release|confirm|accept/i.test(tail)
+            ? 'APPROVED'
+            : /reject|cancel|decline/i.test(tail)
+              ? 'REJECTED'
+              : /submit/i.test(tail)
+                ? 'SUBMITTED'
+                : null;
+          if (nextStatus) {
+            for (const k of Object.keys(targetRow)) {
+              if (/status|state/i.test(k)) targetRow[k] = nextStatus;
+            }
+            if (!Object.keys(targetRow).some((k) => /status|state/i.test(k))) {
+              targetRow.OverallStatus = nextStatus;
+            }
+          } else if (/activate/i.test(tail) && targetRow.IsActiveEntity !== undefined) {
+            targetRow.IsActiveEntity = true;
+          }
+          writeMockRows(entityName, rows);
+          return { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8' }, body: JSON.stringify({ '@odata.context': '../$metadata#' + entityName + '/$entity', ...targetRow }) };
+        }
+        // Child navigation (e.g. Entity(...)/_LineItems)
+        const cleanTail = tail.replace(/^_/, '').replace(/s$/i, '').toLowerCase();
+        const childMatch = ENTITIES.find((c) => c !== entityName && (cleanTail.includes(c.toLowerCase()) || c.toLowerCase().includes(cleanTail)));
+        if (childMatch) {
+          const childRows = applyODataQuery(readMockRows(childMatch), queryStr);
+          return { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8' }, body: JSON.stringify({ '@odata.context': '../$metadata#' + childMatch, '@odata.count': childRows.length, value: childRows }) };
+        }
+      }
       if (m === 'DELETE') {
-        if (rows.length > 0 && idx >= 0) rows.splice(idx, 1);
+        if (rows.length > 0 && idx >= 0) { rows.splice(idx, 1); writeMockRows(entityName, rows); }
         return { status: 204, headers: { 'Content-Type': 'application/json' }, body: '' };
       }
       if (m === 'PATCH' || m === 'PUT') {
-        if (rows[targetIdx]) Object.assign(rows[targetIdx], parsed);
+        if (rows[targetIdx]) { Object.assign(rows[targetIdx], parsed); writeMockRows(entityName, rows); }
         const updated = rows[targetIdx] || parsed;
         return { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8' }, body: JSON.stringify({ '@odata.context': '../$metadata#' + entityName + '/$entity', ...updated }) };
       }
       const payload = { '@odata.context': '../$metadata#' + entityName + '/$entity', ...(rows[targetIdx] || {}) };
       return { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8' }, body: JSON.stringify(payload) };
     }
-    const payload = { '@odata.context': '$metadata#' + entityName, '@odata.count': rows.length, value: rows };
+    const filtered = applyODataQuery(rows, queryStr);
+    const payload = { '@odata.context': '$metadata#' + entityName, '@odata.count': filtered.length, value: filtered };
     return { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8' }, body: JSON.stringify(payload) };
   }
   return { status: 404, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ error: { code: 'NOT_FOUND', message: 'Unknown OData resource: ' + rel } }) };
@@ -534,6 +621,12 @@ const server = http.createServer((req, res) => {
   if (urlPath.startsWith('/sap/bc/lrep/')) {
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
     res.end(JSON.stringify({ changes: [], contexts: [], variantSection: {} }));
+    return;
+  }
+
+  if (urlPath.startsWith('/sap/bc/ui2/flp')) {
+    res.writeHead(204);
+    res.end();
     return;
   }
 
@@ -622,19 +715,188 @@ function findFreePort(preferredPort = 0) {
 }
 
 (async () => {
-  const MOCK_PORT = await findFreePort(Number(process.env.MOCK_PORT || 0));
-  const ACTUAL_UI_PORT = await findFreePort(UI_PORT);
+  const HOST = process.env.VCAP_APPLICATION ? '0.0.0.0' : '127.0.0.1';
+  const ACTUAL_UI_PORT = process.env.VCAP_APPLICATION ? UI_PORT : await findFreePort(UI_PORT);
+  const DEST_NAME = (process.env.SAP_DESTINATION_NAME || '').trim();
+  const IS_PLACEHOLDER_DEST = !DEST_NAME || DEST_NAME === '<YOUR_SAP_DESTINATION>';
+  const BACKEND_URL_ENV = (process.env.SAP_BACKEND_URL || '').trim();
+  const SAP_CLIENT = (process.env.SAP_CLIENT || '${project.sourceClient || '200'}').trim();
 
-  const mock = spawn(process.execPath, [path.join(__dirname, 'mockserver.js')], {
-    stdio: 'inherit',
-    env: { ...process.env, MOCK_PORT: String(MOCK_PORT) }
-  });
+  let vcapServices = {};
+  try {
+    vcapServices = process.env.VCAP_SERVICES ? JSON.parse(process.env.VCAP_SERVICES) : {};
+  } catch {}
+  const destService = (vcapServices.destination && vcapServices.destination[0] && vcapServices.destination[0].credentials) || null;
+  const connService = (vcapServices.connectivity && vcapServices.connectivity[0] && vcapServices.connectivity[0].credentials) || null;
+
+  const LIVE_SAP_MODE = Boolean((!IS_PLACEHOLDER_DEST && destService) || BACKEND_URL_ENV);
+
+  let MOCK_PORT = 0;
+  let mock = null;
+  if (!LIVE_SAP_MODE) {
+    MOCK_PORT = await findFreePort(Number(process.env.MOCK_PORT || 0));
+    mock = spawn(process.execPath, [path.join(__dirname, 'mockserver.js')], {
+      stdio: 'inherit',
+      env: { ...process.env, MOCK_PORT: String(MOCK_PORT) }
+    });
+  }
+
+  const tokenCache = {};
+  function httpJsonRequest(targetUrl, options = {}, bodyStr = null) {
+    return new Promise((resolve, reject) => {
+      const parsed = new URL(targetUrl);
+      const transport = parsed.protocol === 'https:' ? https : http;
+      const req = transport.request(
+        {
+          hostname: parsed.hostname,
+          port: parsed.port || (parsed.protocol === 'https:' ? 443 : 80),
+          path: parsed.pathname + parsed.search,
+          method: options.method || 'GET',
+          headers: options.headers || {}
+        },
+        (res) => {
+          const chunks = [];
+          res.on('data', (c) => chunks.push(c));
+          res.on('end', () => {
+            const raw = Buffer.concat(chunks).toString('utf8');
+            if (res.statusCode >= 400) {
+              return reject(new Error('HTTP ' + res.statusCode + ': ' + raw.slice(0, 300)));
+            }
+            try { resolve(JSON.parse(raw)); } catch { resolve(raw); }
+          });
+        }
+      );
+      req.on('error', reject);
+      if (bodyStr) req.write(bodyStr);
+      req.end();
+    });
+  }
+
+  async function getOAuthToken(cacheKey, tokenBaseUrl, clientId, clientSecret) {
+    const cached = tokenCache[cacheKey];
+    if (cached && cached.expiresAt > Date.now() + 30000) return cached.token;
+    const base = tokenBaseUrl.replace(/\\/+$/, '');
+    const tokenUrl = base.endsWith('/oauth/token') ? base : base + '/oauth/token';
+    const auth = Buffer.from(clientId + ':' + clientSecret).toString('base64');
+    const data = await httpJsonRequest(
+      tokenUrl + '?grant_type=client_credentials',
+      {
+        method: 'POST',
+        headers: {
+          Authorization: 'Basic ' + auth,
+          'Content-Type': 'application/x-www-form-urlencoded'
+        }
+      },
+      'grant_type=client_credentials'
+    );
+    tokenCache[cacheKey] = {
+      token: data.access_token,
+      expiresAt: Date.now() + Number(data.expires_in || 3600) * 1000
+    };
+    return data.access_token;
+  }
+
+  async function resolveSapTarget() {
+    if (BACKEND_URL_ENV) {
+      return {
+        url: BACKEND_URL_ENV.replace(/\\/+$/, ''),
+        sapClient: SAP_CLIENT,
+        proxyType: 'Internet',
+        authHeader: process.env.SAP_AUTH_HEADER || ''
+      };
+    }
+    const destToken = await getOAuthToken('dest', destService.url, destService.clientid, destService.clientsecret);
+    const destRes = await httpJsonRequest(
+      destService.uri.replace(/\\/+$/, '') + '/destination-configuration/v1/destinations/' + encodeURIComponent(DEST_NAME),
+      { headers: { Authorization: 'Bearer ' + destToken } }
+    );
+    const cfg = destRes.destinationConfiguration || {};
+    let authHeader = '';
+    if (destRes.authTokens && destRes.authTokens[0] && destRes.authTokens[0].http_header) {
+      authHeader = destRes.authTokens[0].http_header.value;
+    } else if (cfg.User && cfg.Password) {
+      authHeader = 'Basic ' + Buffer.from(cfg.User + ':' + cfg.Password).toString('base64');
+    }
+    let connToken = '';
+    if (cfg.ProxyType === 'OnPremise' && connService) {
+      const connUrl = connService.token_service_url || connService.url;
+      connToken = await getOAuthToken('conn', connUrl, connService.clientid, connService.clientsecret);
+    }
+    return {
+      url: String(cfg.URL || '').replace(/\\/+$/, ''),
+      sapClient: cfg['sap-client'] || SAP_CLIENT,
+      proxyType: cfg.ProxyType || 'Internet',
+      locationId: cfg.CloudConnectorLocationId || '',
+      authHeader,
+      connToken
+    };
+  }
+
+  function proxyToLiveSap(req, res) {
+    const chunks = [];
+    req.on('data', (c) => chunks.push(c));
+    req.on('end', async () => {
+      try {
+        const target = await resolveSapTarget();
+        const targetUrl = new URL(target.url + req.url);
+        if (target.sapClient && !targetUrl.searchParams.has('sap-client')) {
+          targetUrl.searchParams.set('sap-client', target.sapClient);
+        }
+        const headers = { ...req.headers };
+        delete headers.host;
+        if (target.authHeader) headers.authorization = target.authHeader;
+        if (target.sapClient) headers['sap-client'] = target.sapClient;
+
+        let reqOptions;
+        let transport;
+        if (target.proxyType === 'OnPremise' && connService) {
+          headers['Proxy-Authorization'] = 'Bearer ' + target.connToken;
+          if (target.locationId) headers['SAP-Connectivity-SCC-Location_ID'] = target.locationId;
+          transport = http;
+          reqOptions = {
+            hostname: connService.onpremise_proxy_host,
+            port: Number(connService.onpremise_proxy_http_port || 20003),
+            path: targetUrl.toString(),
+            method: req.method,
+            headers
+          };
+        } else {
+          transport = targetUrl.protocol === 'https:' ? https : http;
+          reqOptions = {
+            hostname: targetUrl.hostname,
+            port: targetUrl.port || (targetUrl.protocol === 'https:' ? 443 : 80),
+            path: targetUrl.pathname + targetUrl.search,
+            method: req.method,
+            headers
+          };
+        }
+
+        const proxyReq = transport.request(reqOptions, (proxyRes) => {
+          res.writeHead(proxyRes.statusCode || 200, proxyRes.headers);
+          proxyRes.pipe(res);
+        });
+        proxyReq.on('error', (err) => {
+          res.writeHead(502, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: 'SAP Gateway proxy error: ' + err.message }));
+        });
+        if (chunks.length) proxyReq.write(Buffer.concat(chunks));
+        proxyReq.end();
+      } catch (err) {
+        res.writeHead(502, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Failed to resolve SAP destination: ' + err.message }));
+      }
+    });
+  }
 
   const server = http.createServer((req, res) => {
     const urlPath = (req.url || '/').split('?')[0];
 
-    // 1. Proxy OData & LREP calls to zero-dependency mockserver.js
+    // 1. Proxy OData & LREP calls to Live SAP S/4HANA (CF) or local mockserver.js
     if (urlPath.startsWith('/sap/')) {
+      if (LIVE_SAP_MODE) {
+        proxyToLiveSap(req, res);
+        return;
+      }
       const proxyReq = http.request(
         { hostname: '127.0.0.1', port: MOCK_PORT, path: req.url, method: req.method, headers: req.headers },
         (proxyRes) => {
@@ -692,9 +954,12 @@ function findFreePort(preferredPort = 0) {
     res.end('Not Found: ' + urlPath);
   });
 
-  server.listen(ACTUAL_UI_PORT, '127.0.0.1', () => {
+  server.listen(ACTUAL_UI_PORT, HOST, () => {
     const url = 'http://127.0.0.1:' + ACTUAL_UI_PORT + '/index.html';
-    console.log('[Fiorify Local App] Ready in <2s at ' + url + ' (mock OData on :' + MOCK_PORT + ')');
+    const modeLabel = LIVE_SAP_MODE
+      ? 'Live SAP S/4HANA Mode (Destination: ' + (DEST_NAME || BACKEND_URL_ENV) + ')'
+      : 'Local Mock Mode (OData on :' + MOCK_PORT + ')';
+    console.log('[Fiorify App] ' + modeLabel + ' — Ready at ' + url);
     if (!process.env.NO_OPEN && !process.env.VCAP_APPLICATION) {
       try {
         const { exec } = require('child_process');
@@ -708,7 +973,7 @@ function findFreePort(preferredPort = 0) {
     }
   });
 
-  const cleanup = () => { try { mock.kill(); } catch {} try { server.close(); } catch {} process.exit(0); };
+  const cleanup = () => { try { if (mock) mock.kill(); } catch {} try { server.close(); } catch {} process.exit(0); };
   process.on('SIGINT', cleanup);
   process.on('SIGTERM', cleanup);
 })();
@@ -761,6 +1026,123 @@ applications:
     random-route: true
     env:
       NODE_ENV: production
+      # Replace <YOUR_SAP_DESTINATION> with your SAP BTP Destination name for live S/4HANA data.
+      # Leave as <YOUR_SAP_DESTINATION> to run in built-in Local/Demo Mock Mode.
+      SAP_DESTINATION_NAME: <YOUR_SAP_DESTINATION>
+      SAP_CLIENT: "${project.sourceClient || '200'}"
+    # Bind your BTP Destination & Connectivity service instances before switching to Live Mode:
+    # services:
+    #   - <YOUR_DESTINATION_SERVICE_INSTANCE>
+    #   - <YOUR_CONNECTIVITY_SERVICE_INSTANCE>
+`;
+
+  const ui5DeployYaml = `# yaml-language-server: $schema=https://sap.github.io/ui5-tooling/schema/ui5.yaml.json
+specVersion: "3.1"
+metadata:
+  name: ${appId}
+type: application
+builder:
+  resources:
+    excludes:
+      - /test/**
+      - /localService/**
+  customTasks:
+    - name: deploy-to-abap
+      afterTask: generateCachebusterInfo
+      configuration:
+        target:
+          url: <YOUR_SAP_S4HANA_HTTPS_URL>
+          client: "${project.sourceClient || '200'}"
+        app:
+          name: Z${prefix.toUpperCase().slice(0, 14)}
+          description: ${appTitle}
+          package: <YOUR_ABAP_PACKAGE>
+          transport: <YOUR_TRANSPORT_REQUEST>
+`;
+
+  const sapLiveDeploymentGuideMd = `# SAP S/4HANA Live Connection & Deployment Guide — ${appTitle}
+
+This ZIP package is built for **Dual-Mode Execution**:
+1. **Local Mock Mode** (Zero-install, instant preview on your laptop)
+2. **SAP BTP Cloud Foundry Live Mode** (\`cf push\` + BTP Destination -> Live SAP S/4HANA)
+3. **Direct SAP S/4HANA ABAP Repository Deployment** (BSP / Fiori Launchpad)
+
+---
+
+## Step 1: Test Locally First (< 5 Seconds)
+- **Windows:** Double-click \`START_APP.bat\` (inside \`fiori/\`)
+- **Mac / Linux:** Run \`cd fiori && node start.js\`
+- **Direct Direct SAP Test (Optional, No CF needed):**
+  \`\`\`bash
+  SAP_BACKEND_URL=https://<your-s4hana-host>:<port> SAP_CLIENT=${project.sourceClient || '200'} node start.js
+  \`\`\`
+
+---
+
+## Step 2: Deploy to SAP BTP Cloud Foundry (\`cf push\`)
+\`fiori/manifest.yml\` is pre-configured with \`nodejs_buildpack\` and \`node start.js\`.
+
+### 2A. Quick Demo Push (Mock Mode on CF)
+\`\`\`bash
+cf login -a <YOUR_CF_API_ENDPOINT>
+cd fiori
+cf push
+\`\`\`
+If \`SAP_DESTINATION_NAME\` is left as \`<YOUR_SAP_DESTINATION>\`, the app boots in Mock Mode on Cloud Foundry so stakeholders can test the UI immediately.
+
+### 2B. Connect Cloud Foundry App to Live SAP S/4HANA
+1. **Create BTP Destination** in SAP BTP Cockpit (\`Connectivity -> Destinations\`):
+   - **Name:** \`${project.targetDestination || '<YOUR_SAP_DESTINATION>'}\` (your chosen destination name)
+   - **Type:** \`HTTP\`
+   - **URL:** \`https://<your-s4hana-virtual-or-public-host>:<port>\`
+   - **Proxy Type:** \`OnPremise\` (via SAP Cloud Connector) or \`Internet\`
+   - **Authentication:** \`BasicAuthentication\` or \`PrincipalPropagation\`
+   - **Additional Properties:** \`sap-client = ${project.sourceClient || '200'}\`, \`HTML5.DynamicDestination = true\`
+2. **Ensure BTP Service Instances Exist** in your CF Space:
+   \`\`\`bash
+   cf create-service destination lite <YOUR_DESTINATION_SERVICE_INSTANCE>
+   cf create-service connectivity lite <YOUR_CONNECTIVITY_SERVICE_INSTANCE>
+   \`\`\`
+3. **Update \`fiori/manifest.yml\`** with your customer values:
+   - Set \`SAP_DESTINATION_NAME\` to your BTP Destination name
+   - Uncomment \`services:\` and add your Destination & Connectivity instance names
+4. **Push to Cloud Foundry:**
+   \`\`\`bash
+   cd fiori
+   cf push
+   \`\`\`
+   Or bind & set env without editing \`manifest.yml\`:
+   \`\`\`bash
+   cf bind-service fiorify-${prefix}-ui <YOUR_DESTINATION_SERVICE_INSTANCE>
+   cf bind-service fiorify-${prefix}-ui <YOUR_CONNECTIVITY_SERVICE_INSTANCE>
+   cf set-env fiorify-${prefix}-ui SAP_DESTINATION_NAME <YOUR_SAP_DESTINATION>
+   cf restage fiorify-${prefix}-ui
+   \`\`\`
+
+---
+
+## Step 3: Direct SAP S/4HANA On-Premise ABAP Deployment (Optional)
+If deploying directly into SAP S/4HANA Gateway (instead of BTP Cloud Foundry):
+1. Open \`fiori/ui5-deploy.yaml\` and replace:
+   - \`<YOUR_SAP_S4HANA_HTTPS_URL>\`
+   - \`<YOUR_ABAP_PACKAGE>\`
+   - \`<YOUR_TRANSPORT_REQUEST>\`
+2. Run:
+   \`\`\`bash
+   cd fiori
+   npm install
+   npx ui5 build --all
+   npx fiori deploy --config ui5-deploy.yaml
+   \`\`\`
+   *(Alternative: upload \`dist/\` via SAP report \`/UI5/UI5_REPOSITORY_LOAD\` in SE38).*
+
+---
+
+## Step 4: Verify SAP Backend OData V4 Service
+Ensure the RAP OData V4 Service Binding is published & active in SAP S/4HANA (${project.sourceSystemId || 'S21'} Client ${project.sourceClient || '200'}):
+- **Service Binding:** \`ZUI_${prefix.toUpperCase()}\`
+- **Service Path:** \`/sap/opu/odata4/sap/zui_${prefix}/srvd/sap/zui_${prefix}/0001/\`
+- **Quick Health Check:** \`GET <S4_HOST>/sap/opu/odata4/sap/zui_${prefix}/srvd/sap/zui_${prefix}/0001/$metadata?sap-client=${project.sourceClient || '200'}\`
 `;
 
   const runbookMd = `# Fiorify Deployment & Hosting Runbook — ${appTitle}
@@ -810,6 +1192,26 @@ npm run build
     filePath: 'manifest.yml',
     content: cfManifestYml,
     language: 'YAML',
+    sourceEntityIds: [rootEntity.entityId]
+  }));
+
+  artifacts.push(createFioriArtifact({
+    projectId: project.projectId,
+    artifactType: FIORI_ARTIFACT_TYPES.FIORI_DOCUMENTATION,
+    objectName: 'ui5-deploy.yaml',
+    filePath: 'ui5-deploy.yaml',
+    content: ui5DeployYaml,
+    language: 'YAML',
+    sourceEntityIds: [rootEntity.entityId]
+  }));
+
+  artifacts.push(createFioriArtifact({
+    projectId: project.projectId,
+    artifactType: FIORI_ARTIFACT_TYPES.FIORI_DOCUMENTATION,
+    objectName: 'SAP_LIVE_DEPLOYMENT_GUIDE.md',
+    filePath: 'SAP_LIVE_DEPLOYMENT_GUIDE.md',
+    content: sapLiveDeploymentGuideMd,
+    language: 'MARKDOWN',
     sourceEntityIds: [rootEntity.entityId]
   }));
 

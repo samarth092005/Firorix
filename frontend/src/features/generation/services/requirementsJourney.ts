@@ -217,8 +217,10 @@ export function getRequirementConflictFlags(
   for (const r of active) {
     const text = `${r.title || ''} ${r.description || ''}`.toLowerCase();
     const hasEvidenceLink = Array.isArray(r.sourceFindingIds) && r.sourceFindingIds.length > 0;
+    if (hasEvidenceLink) continue;
 
     if (
+      acceptedFindings.length > 0 &&
       /\b(purchasing order|purchase order|approvepurchaseorder|line item specification|quantities & units)\b/i.test(text) &&
       !/\b(purchase order|purchasing order|approvepurchaseorder)\b/i.test(corpus)
     ) {

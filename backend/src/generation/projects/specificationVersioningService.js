@@ -11,13 +11,20 @@
 import crypto from 'node:crypto';
 import DatabasePool from '../../infrastructure/db/pool.js';
 import { defaultGenerationReadinessEngine, SPEC_READINESS_STATUSES } from './generationReadinessEngine.js';
+import { defaultGenerationProjectStore } from './generationProjectStore.js';
 import { defaultCryptographicSignatureService } from '../../infrastructure/security/cryptographicSignatureService.js';
 
 export class SpecificationVersioningService {
-  constructor(pool = DatabasePool, readinessEngine = defaultGenerationReadinessEngine, signatureService = defaultCryptographicSignatureService) {
+  constructor(
+    pool = DatabasePool,
+    readinessEngine = defaultGenerationReadinessEngine,
+    signatureService = defaultCryptographicSignatureService,
+    projectStore = defaultGenerationProjectStore
+  ) {
     this.pool = pool;
     this.readinessEngine = readinessEngine;
     this.signatureService = signatureService;
+    this.projectStore = projectStore;
   }
 
   async _getClient() {
@@ -300,6 +307,23 @@ export class SpecificationVersioningService {
       );
 
       await client.query('COMMIT;');
+
+      if (this.projectStore && typeof this.projectStore.updateProject === 'function') {
+        try {
+          await this.projectStore.updateProject(
+            project.projectId,
+            {
+              lifecycleStatus: newLifecycleStatus,
+              approvedBy: decision === 'APPROVED' ? (user.name || user.username || 'Chief Architect') : null,
+              approvedAt: decision === 'APPROVED' ? approvedAt : null,
+              isEngineOperation: true
+            },
+            user
+          );
+        } catch {
+          // Keep SQL commit intact if file store record is absent in isolated tests.
+        }
+      }
 
       return {
         success: true,

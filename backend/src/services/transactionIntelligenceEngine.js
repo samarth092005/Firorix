@@ -121,8 +121,8 @@ const BASIS_CAPABILITY_PROFILES = Object.freeze({
  * Never invents tables, function modules, or authorizations not present in source.
  */
 export function analyzeCustomAbapSource(abapSource = '') {
-  const source = typeof abapSource === 'string' ? abapSource : '';
-  if (!source.trim()) {
+  const rawSource = typeof abapSource === 'string' ? abapSource : '';
+  if (!rawSource.trim()) {
     return {
       provided: false,
       tables: [],
@@ -133,6 +133,23 @@ export function analyzeCustomAbapSource(abapSource = '') {
       lineCount: 0
     };
   }
+
+  // Strip ABAP * full-line comments and inline " comments outside single-quoted literals
+  const source = rawSource
+    .split(/\r?\n/)
+    .map((line) => {
+      if (line.trim().startsWith('*')) return '';
+      let inQuote = false;
+      let out = '';
+      for (let i = 0; i < line.length; i++) {
+        const ch = line[i];
+        if (ch === "'") inQuote = !inQuote;
+        else if (ch === '"' && !inQuote) break;
+        out += ch;
+      }
+      return out;
+    })
+    .join('\n');
 
   const tables = new Set();
   const functionModules = new Set();

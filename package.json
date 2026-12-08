@@ -11,7 +11,7 @@
   "scripts": {
     "start": "node backend/src/server.js",
     "build:frontend": "npm --prefix frontend run build",
-    "build": "npm --prefix frontend run build",
+    "build": "node -e \"const fs=require('fs'),cp=require('child_process'); if(fs.existsSync('frontend/node_modules')) cp.execSync('npm --prefix frontend run build',{stdio:'inherit'}); else if(!fs.existsSync('frontend/dist/index.html')) cp.execSync('npm --prefix frontend ci && npm --prefix frontend run build',{stdio:'inherit'}); else console.log('[FioriX] Using prebuilt frontend/dist');\"",
     "check:backend": "npm --prefix backend run check",
     "check:frontend": "npm --prefix frontend run check",
     "typecheck": "npm --prefix frontend run typecheck",
@@ -34,6 +34,7 @@
     "@sap/hana-client": "^2.21.32",
     "pg": "^8.23.1",
     "sql.js": "^1.17.0",
+    "tesseract.js": "^7.0.0",
     "xlsx": "^0.18.5"
   }
 }

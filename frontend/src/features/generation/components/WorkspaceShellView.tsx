@@ -202,9 +202,13 @@ export const WorkspaceShellView: React.FC<WorkspaceShellViewProps> = ({
     );
   }
 
-  // Standard SAP transactions keep the original Studio flow exactly as before.
-  // Custom Z*/Y* transactions use the evidence → specification → generated application flow.
-  const specDriven = isCustomTransaction(project);
+  // Standard SAP transactions and unified Custom Z*/Y* ABAP RAP + Fiori Elements projects use the same clean Studio flow.
+  // Only explicit CAP projects use the CAP spec-driven panels.
+  const specDriven = Boolean(
+    project &&
+      ((project as { targetArchitecture?: string }).targetArchitecture === 'CAP' ||
+        (project as { targetArchitecture?: string }).targetArchitecture === 'SAP_CAP')
+  );
   const appGenerated = (project as { fioriConfig?: { technology?: string } } | null)?.fioriConfig?.technology === 'SAPUI5_FREESTYLE';
   const buildFirst = (
     <div style={{ padding: '22px', backgroundColor: '#FFFFFF', border: '1px solid #E2E8F0', borderRadius: '12px' }} data-testid="build-first-notice">

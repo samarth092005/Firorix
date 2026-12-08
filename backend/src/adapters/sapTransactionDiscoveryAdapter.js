@@ -385,9 +385,12 @@ export class SapTransactionDiscoveryAdapter {
 
     const incRes = extractMatches(/(?:^|\n)\s*INCLUDE\s+([A-Z0-9_\/]+)\s*\./gi, 30, maskedLiteralsSrc);
     const tblRes = extractMatches(/(?:^|\n)\s*TABLES[:\s]+([A-Z0-9_\/]+)/gi, 25, maskedLiteralsSrc);
+    const typeTblRes = extractMatches(/\b(?:TYPE\s+(?:STANDARD|SORTED|HASHED)?\s*TABLE\s+OF|LIKE\s+TABLE\s+OF)\s+([A-Z0-9_\/]+)/gi, 25, maskedLiteralsSrc);
+    const alvStructRes = extractMatches(/\bI_STRUCTURE_NAME\s*=\s*'([A-Z0-9_\/]+)'/gi, 15, cleanSrc);
     const paramRes = extractMatches(/(?:^|\n)\s*(?:PARAMETERS|SELECT-OPTIONS)[:\s]+([A-Z0-9_\/]+)/gi, 30, maskedLiteralsSrc);
     const selRes = extractMatches(/\bSELECT\b[\s\S]{1,220}?\bFROM\s+([A-Z0-9_\/]+)\b/gi, 30, maskedLiteralsSrc);
     const joinRes = extractMatches(/\b(?:INNER|LEFT(?:\s+OUTER)?|RIGHT(?:\s+OUTER)?)\s+JOIN\s+([A-Z0-9_\/]+)\b/gi, 30, maskedLiteralsSrc);
+    const allTables = Array.from(new Set([...tblRes.values, ...typeTblRes.values, ...alvStructRes.values]));
 
     const dmlOperations = [];
     for (const kw of ['INSERT', 'UPDATE', 'MODIFY', 'DELETE']) {
@@ -435,7 +438,7 @@ export class SapTransactionDiscoveryAdapter {
     return {
       sourceObject,
       includes: incRes.values,
-      tables: tblRes.values,
+      tables: allTables,
       parameters: paramRes.values,
       selectSources: selRes.values,
       joinSources: joinRes.values,

@@ -39,6 +39,7 @@ export const ArchitectureAndGatesView: React.FC<ArchitectureAndGatesViewProps> =
   const lifecycle = project.lifecycleStatus || '';
   const gatesApproved =
     Boolean(project.approvedBy) ||
+    lifecycle === 'APPROVED_FOR_GENERATION' ||
     lifecycle === 'READY_FOR_GENERATION' ||
     lifecycle === 'GENERATED' ||
     lifecycle === 'VALIDATION_COMPLETED' ||

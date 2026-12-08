@@ -318,9 +318,10 @@ export class StaticValidationEngine {
               : allEntityFields;
             const entityLabel = matchedEntity ? matchedEntity.name : rootEntity.name;
 
+            const implicitRapFields = new Set(['ID', 'CreatedBy', 'CreatedAt', 'LastChangedBy', 'LastChangedAt', 'LocalLastChangedAt']);
             const pathMatches = [...blockBody.matchAll(/Path="([^"#@]+)"/g)].map((m) => m[1]);
             for (const p of pathMatches) {
-              if (!allowedFields.has(p) && p !== 'ID') {
+              if (!allowedFields.has(p) && !implicitRapFields.has(p)) {
                 findings.push({
                   ruleId: 'RULE_GEN06_ANNOTATION_FIELD_NOT_FOUND',
                   severity: 'ERROR',

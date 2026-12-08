@@ -240,7 +240,10 @@ export function validateRequirementConfirmation(requirement, options = {}) {
     issues.push('Requirement title is missing or empty.');
   }
 
-  if (!requirement.description || requirement.description.trim().length < 10) {
+  const isEvidenceBacked = requirement.sourceType === 'CUSTOMER_EVIDENCE' ||
+    (Array.isArray(requirement.sourceFindingIds) && requirement.sourceFindingIds.length > 0);
+  const minDescLen = isEvidenceBacked ? 3 : 10;
+  if (!requirement.description || requirement.description.trim().length < minDescLen) {
     issues.push('Requirement description is insufficient (minimum 10 characters required for architectural review).');
   }
 

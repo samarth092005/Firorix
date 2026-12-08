@@ -13,6 +13,11 @@ export const PROJECT_ORIGINS = Object.freeze({
   TEMPLATE: 'TEMPLATE'
 });
 
+export const GENERATION_MODES = Object.freeze({
+  STANDARD_NO_APP: 'STANDARD_NO_APP',
+  CUSTOM_EVIDENCE: 'CUSTOM_EVIDENCE'
+});
+
 export const LIFECYCLE_STATUSES = Object.freeze({
   DRAFT: 'DRAFT',
   REQUIREMENTS_IN_PROGRESS: 'REQUIREMENTS_IN_PROGRESS',
@@ -59,6 +64,12 @@ export function createGenerationProjectRecord(input = {}, userContext = null) {
   const actorId = actorContext?.id || input.creatorId || 'USR-LOCAL-001';
 
   const origin = input.origin || (input.sourceAssessmentId ? PROJECT_ORIGINS.DISCOVERY_BUILD : PROJECT_ORIGINS.STANDALONE);
+  const rawTcode = input.sourceTransactionCode ? input.sourceTransactionCode.toUpperCase() : null;
+  const generationMode =
+    input.generationMode ||
+    (origin === PROJECT_ORIGINS.DISCOVERY_BUILD && rawTcode && !/^[ZY]/i.test(rawTcode)
+      ? GENERATION_MODES.STANDARD_NO_APP
+      : GENERATION_MODES.CUSTOM_EVIDENCE);
 
   const initialStatus = LIFECYCLE_STATUSES.DRAFT;
 
@@ -88,6 +99,7 @@ export function createGenerationProjectRecord(input = {}, userContext = null) {
     projectName: input.projectName,
     description: input.description || '',
     origin,
+    generationMode,
     sourceAssessmentId: input.sourceAssessmentId || null,
     handoffId: input.handoffId || input.assessmentContext?.handoffId || null,
     sourceTransactionCode: input.sourceTransactionCode ? input.sourceTransactionCode.toUpperCase() : null,
@@ -139,6 +151,7 @@ export function createGenerationProjectRecord(input = {}, userContext = null) {
       status: 'EMPTY'
     },
     artifactRegistry: input.artifactRegistry || {},
+    securitySpec: input.securitySpec || null,
     validationReport: input.validationReport || null,
     reviewRecord: input.reviewRecord || null,
     activityHistory: Array.isArray(input.activityHistory) ? input.activityHistory : [initialActivity]

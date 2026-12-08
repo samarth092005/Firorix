@@ -22,6 +22,45 @@ export function getSimplificationItem(tcode) {
   return S4HANA_SIMPLIFICATION_LIST[key] || null;
 }
 
+export const SAP_TECHNICAL_REGISTRY = Object.freeze({
+  ME51N: { tables: ['EBAN', 'EBKN'], authObjects: ['M_BANF_BSA', 'M_BANF_EKG', 'M_BANF_WRK'], bapi: 'BAPI_PR_CREATE', c1Api: 'I_PurchaseRequisitionTP', simplificationNote: null },
+  ME21N: { tables: ['EKKO', 'EKPO', 'EKET'], authObjects: ['M_BEST_BSA', 'M_BEST_EKO', 'M_BEST_WRK'], bapi: 'BAPI_PO_CREATE1', c1Api: 'I_PurchaseOrderTP', simplificationNote: null },
+  MIRO: { tables: ['RBKP', 'RSEG', 'BKPF'], authObjects: ['M_RECH_WRK', 'M_RECH_BUK'], bapi: 'BAPI_INCOMINGINVOICE_CREATE', c1Api: 'API_SUPPLIERINVOICE_PROCESS_SRV', simplificationNote: null },
+  VL01N: { tables: ['LIKP', 'LIPS'], authObjects: ['V_LIKP_VST'], bapi: 'BAPI_OUTB_DELIVERY_CREATE_SLS', c1Api: 'API_OUTBOUND_DELIVERY_SRV', simplificationNote: null },
+  LT01: { tables: ['LTAK', 'LTAP', 'LAGP'], authObjects: ['L_LGNUM_LGT'], bapi: 'L_TO_CREATE_SINGLE', c1Api: 'API_WAREHOUSE_ORDER_TASK_2 (EWM)', simplificationNote: 'SAP Note 2269324: LE-WM compatibility scope usage rights ended 2025 (final transition 31 May 2026). Plan migration to SAP EWM or Stock Room Management.' },
+  LI04: { tables: ['LINK', 'LINP', 'LINV'], authObjects: ['L_LGNUM_LGT'], bapi: 'L_INV_COUNT_EXT', c1Api: 'API_PHYSICAL_INVENTORY_DOC_SRV (EWM)', simplificationNote: 'SAP Note 2269324: LE-WM compatibility scope ended 2025 (final transition 31 May 2026). Plan migration to SAP EWM or Stock Room Management.' },
+  VA01: { tables: ['VBAK', 'VBAP', 'VBEP'], authObjects: ['V_VBAK_AAT', 'V_VBAK_VKO'], bapi: 'BAPI_SALESORDER_CREATEFROMDAT2', c1Api: 'I_SalesOrderTP', simplificationNote: null },
+  MIGO: { tables: ['MATDOC', 'MKPF', 'MSEG'], authObjects: ['M_MSEG_WWA', 'M_MSEG_BWA'], bapi: 'BAPI_GOODSMVT_CREATE', c1Api: 'I_MaterialDocumentTP', simplificationNote: null },
+  MB1A: { tables: ['MATDOC'], authObjects: ['M_MSEG_WWA'], bapi: 'BAPI_GOODSMVT_CREATE', c1Api: 'I_MaterialDocumentTP', simplificationNote: 'SAP Note 2210569: MB* inventory transactions are obsolete in S/4HANA; replaced by MIGO / Fiori Material Document apps.' },
+  XK01: { tables: ['BUT000', 'LFA1', 'LFB1'], authObjects: ['B_BUPA_RLT', 'F_LFA1_BUK'], bapi: 'CL_MD_BP_MAINTAIN', c1Api: 'API_BUSINESS_PARTNER', simplificationNote: 'SAP Note 2265093: Classic vendor/customer transactions (XK01/XD01/MK01) are replaced by Business Partner (BP).' },
+  FB50: { tables: ['ACDOCA', 'BKPF', 'BSEG'], authObjects: ['F_BKPF_BUK', 'F_BKPF_KOA'], bapi: 'BAPI_ACC_DOCUMENT_POST', c1Api: 'I_JournalEntryTP', simplificationNote: null },
+  'F-53': { tables: ['ACDOCA', 'BKPF', 'BSEG'], authObjects: ['F_BKPF_BUK', 'F_BKPF_BLA'], bapi: 'BAPI_ACC_DOCUMENT_POST', c1Api: 'I_JournalEntryTP', simplificationNote: null },
+  CO01: { tables: ['AUFK', 'AFKO', 'AFPO'], authObjects: ['C_AFKO_AWK', 'C_AFKO_ATY'], bapi: 'BAPI_PRODORD_CREATE', c1Api: 'API_PRODUCTION_ORDER_2_SRV', simplificationNote: null },
+  IW31: { tables: ['AUFK', 'AFIH', 'AFVC'], authObjects: ['I_SWERK', 'I_AUART'], bapi: 'BAPI_ALM_ORDER_MAINTAIN', c1Api: 'API_MAINTENANCEORDER', simplificationNote: null }
+});
+
+export function getSapTechnicalMetadata(tcode) {
+  if (!tcode) return null;
+  const key = String(tcode).trim().toUpperCase();
+  if (SAP_TECHNICAL_REGISTRY[key]) return SAP_TECHNICAL_REGISTRY[key];
+
+  // Smart SAP module/prefix inference for any random standard T-code
+  if (/^VF\d/.test(key)) return { tables: ['VBRK', 'VBRP'], authObjects: ['V_VBRK_VKO', 'V_VBRK_FKA'], bapi: 'BAPI_BILLINGDOC_CREATEMULTIPLE', c1Api: 'I_BillingDocumentTP', simplificationNote: null };
+  if (/^VK\d/.test(key)) return { tables: ['KONH', 'KONP', 'A004'], authObjects: ['V_KONH_VKS'], bapi: 'BAPI_PRICES_CONDITIONS', c1Api: 'I_SlsPrcgCndnRecordTP', simplificationNote: null };
+  if (/^CS\d/.test(key)) return { tables: ['MAST', 'STKO', 'STPO'], authObjects: ['C_STUE_BER', 'C_STUE_WRK'], bapi: 'CSAP_MAT_BOM_MAINTAIN', c1Api: 'API_BILL_OF_MATERIAL_SRV', simplificationNote: null };
+  if (/^QM\d|^QA\d|^QE\d/.test(key)) return { tables: ['QALS', 'QMEL', 'QAVE'], authObjects: ['Q_INSPLOT', 'Q_QMEL'], bapi: 'BAPI_QUALNOT_CREATE', c1Api: 'API_INSPECTIONLOT_SRV', simplificationNote: null };
+  if (/^(F110|FBL|FD|FK|FB|F-)/.test(key)) return { tables: ['ACDOCA', 'BKPF', 'BSEG', 'KNA1', 'LFA1'], authObjects: ['F_BKPF_BUK', 'F_KNA1_BUK', 'F_LFA1_BUK'], bapi: 'BAPI_ACC_DOCUMENT_POST', c1Api: 'I_JournalEntryTP', simplificationNote: null };
+  if (/^IW2/.test(key)) return { tables: ['QMEL', 'QMFE', 'QMIH'], authObjects: ['I_TCODE', 'I_SWERK'], bapi: 'BAPI_ALM_NOTIF_CREATE', c1Api: 'API_MAINTNOTIFICATION', simplificationNote: null };
+  if (/^IW3/.test(key)) return { tables: ['AUFK', 'AFIH', 'AFVC'], authObjects: ['I_SWERK', 'I_AUART'], bapi: 'BAPI_ALM_ORDER_MAINTAIN', c1Api: 'API_MAINTENANCEORDER', simplificationNote: null };
+  if (/^ME5/.test(key)) return { tables: ['EBAN', 'EBKN'], authObjects: ['M_BANF_BSA', 'M_BANF_WRK'], bapi: 'BAPI_PR_CREATE', c1Api: 'I_PurchaseRequisitionTP', simplificationNote: null };
+  if (/^ME/.test(key)) return { tables: ['EKKO', 'EKPO', 'EKET'], authObjects: ['M_BEST_EKO', 'M_BEST_WRK'], bapi: 'BAPI_PO_CREATE1', c1Api: 'I_PurchaseOrderTP', simplificationNote: null };
+  if (/^VA/.test(key)) return { tables: ['VBAK', 'VBAP', 'VBEP'], authObjects: ['V_VBAK_VKO', 'V_VBAK_AAT'], bapi: 'BAPI_SALESORDER_CREATEFROMDAT2', c1Api: 'I_SalesOrderTP', simplificationNote: null };
+  if (/^VL/.test(key)) return { tables: ['LIKP', 'LIPS'], authObjects: ['V_LIKP_VST'], bapi: 'BAPI_OUTB_DELIVERY_CREATE_SLS', c1Api: 'API_OUTBOUND_DELIVERY_SRV', simplificationNote: null };
+  if (/^L[TI]\d/.test(key)) return { tables: ['LTAK', 'LTAP', 'LAGP'], authObjects: ['L_LGNUM_LGT'], bapi: 'L_TO_CREATE_SINGLE', c1Api: 'API_WAREHOUSE_ORDER_TASK_2 (EWM)', simplificationNote: 'SAP Note 2269324: LE-WM compatibility scope usage rights ended 2025 (final transition 31 May 2026).' };
+  if (/^K[OSB]/.test(key)) return { tables: ['CSKS', 'COEP', 'AUFK'], authObjects: ['K_CCA', 'K_ORDER'], bapi: 'BAPI_COSTCENTER_CREATEMULTIPLE', c1Api: 'I_CostCenterTP', simplificationNote: null };
+  return null;
+}
+
 const SAP_LEXICON = Object.freeze({
   // Modules
   FI: { label: 'Finance', module: 'Finance' },

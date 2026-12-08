@@ -186,9 +186,35 @@ function uiApps() {
     .filter(Boolean);
 }
 
+function selectSqliteDriver() {
+  const db = cds.env.requires.db;
+  if (!db || db.kind !== 'sqlite' || db.driver || (db.credentials && db.credentials.driver)) return null;
+  try {
+    const BetterSqlite3 = require('better-sqlite3');
+    const probe = new BetterSqlite3(':memory:');
+    probe.close();
+    return 'better-sqlite3';
+  } catch {
+    try {
+      require('node:sqlite');
+      db.driver = 'node';
+      return 'node';
+    } catch {
+      try {
+        require.resolve('sql.js');
+        db.driver = 'sql.js';
+        return 'sql.js';
+      } catch {
+        return null;
+      }
+    }
+  }
+}
+
 async function start(options = {}) {
+  const sqliteDriver = selectSqliteDriver();
   const dbUrl = cds.env.requires.db && cds.env.requires.db.credentials && cds.env.requires.db.credentials.url;
-  const dbFile = dbUrl && dbUrl !== ':memory:' ? path.resolve(dbUrl) : null;
+  const dbFile = sqliteDriver === 'sql.js' ? null : (dbUrl && dbUrl !== ':memory:' ? path.resolve(dbUrl) : null);
   const sidecars = dbFile ? [dbFile, `${dbFile}-wal`, `${dbFile}-shm`, `${dbFile}-journal`] : [];
   if (options.resetDemoData) for (const f of sidecars) fs.rmSync(f, { force: true });
   const fresh = !dbFile || !fs.existsSync(dbFile);

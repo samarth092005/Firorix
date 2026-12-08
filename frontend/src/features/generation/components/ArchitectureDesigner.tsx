@@ -510,14 +510,14 @@ export const ArchitectureDesigner: React.FC<ArchitectureDesignerProps> = ({
                 <Info size={14} color="#0066FF" /> Why this pattern:
               </div>
               <div style={{ fontSize: '12px', color: '#475569', lineHeight: 1.5 }}>
-                {isCapProject && !isDirty
+                {(isDirty || isCapProject)
                   ? (profileOverride === 'READ_ONLY_QUERY'
-                      ? 'Read-only analytical/list projection using @readonly CDS views with server-side OData V4 filtering, sorting, and aggregation.'
+                      ? 'Read-only analytical/list projection with server-side OData filtering, sorting, and no draft persistence overhead.'
                       : profileOverride === 'MANAGED_RAP_NON_DRAFT'
-                        ? 'Direct CRUD CAP OData V4 service backed by SQLite/HANA HDI tables with deterministic before/on handlers.'
+                        ? 'Direct CRUD Managed RAP service backed by persistence tables with immediate save and no draft table overhead.'
                         : profileOverride === 'UNMANAGED_RAP'
-                          ? 'CAP OData V4 mashup service delegating persistence and actions to remote S/4HANA OData / BAPI endpoints.'
-                          : 'Transactional CAP OData V4 service with @odata.draft.enabled for Fiori Elements Object Page draft editing, validations, and bound actions.')
+                          ? 'Unmanaged RAP delegating transactional buffer, locking, and save execution to existing SAP BAPIs or legacy APIs.'
+                          : 'Transactional Managed RAP with Draft persistence (@odata.draft.enabled) for Fiori Elements Object Page editing, validations, and actions.')
                   : (architecture?.rationale || 'Evaluating rationale...')}
               </div>
             </div>

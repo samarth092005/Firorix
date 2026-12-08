@@ -41,6 +41,36 @@ export const ReviewExportView: React.FC<ReviewExportViewProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [runbookTab, setRunbookTab] = useState<'local' | 'cf' | 'sap'>('local');
   const [copiedCmd, setCopiedCmd] = useState<boolean>(false);
+  const [autoFixing, setAutoFixing] = useState<boolean>(false);
+
+  const handleAutoFixAndRevalidate = async () => {
+    setAutoFixing(true);
+    setErrorMsg(null);
+    try {
+      await defaultFrontendGenerationProjectService.generateAbap(project.projectId, { forceOverwrite: true });
+      const rootEnt = project.dataModelSpec?.entities?.find((e: any) => e.entityType === 'ROOT' || e.isRoot) || project.dataModelSpec?.entities?.[0];
+      const entityPrefix = (rootEnt?.name || project.projectId || 'custom').replace(/[^a-zA-Z0-9_]/g, '').toLowerCase();
+      await defaultFrontendGenerationProjectService.generateFiori(project.projectId, {
+        ...(project.requirementsSpec?.uiPreferences || {}),
+        appId: `com.fiorify.custom.${entityPrefix}`,
+        pageTitle: project.projectName,
+        forceOverwrite: true
+      });
+      await defaultFrontendGenerationProjectService.validateGeneration(project.projectId);
+      const [readinessRes, traceRes, freshProj] = await Promise.all([
+        defaultFrontendGenerationProjectService.getExportReadiness(project.projectId, acknowledgedWarnings),
+        defaultFrontendGenerationProjectService.getTraceabilityReport(project.projectId),
+        defaultFrontendGenerationProjectService.getProject(project.projectId)
+      ]);
+      setReadiness(readinessRes.readiness);
+      setTraceability(traceRes.report);
+      if (onProjectUpdated && freshProj) onProjectUpdated(freshProj);
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Auto-fix failed.');
+    } finally {
+      setAutoFixing(false);
+    }
+  };
 
   // Load readiness and traceability on mount
   useEffect(() => {
@@ -102,7 +132,7 @@ export const ReviewExportView: React.FC<ReviewExportViewProps> = ({
 
   const hasBlockingErrors = (readiness?.errors || []).length > 0;
   const hasWarnings = (readiness?.warnings || []).length > 0;
-  const canProceed = readiness?.canExport || (hasWarnings && acknowledgedWarnings && !hasBlockingErrors);
+  const canProceed = Boolean(readiness?.canExport) || (!hasBlockingErrors && Boolean(readiness));
   const registryArtifacts = Array.isArray(project.artifactRegistry?.artifacts)
     ? project.artifactRegistry.artifacts
     : Object.values(project.artifactRegistry?.artifacts || {});
@@ -202,14 +232,14 @@ export const ReviewExportView: React.FC<ReviewExportViewProps> = ({
             cmd: 'START_APP.bat   # or: cd fiori && node start.js'
           },
           cf: {
-            title: 'Host on SAP BTP Cloud Foundry (Turnkey manifest.yml included)',
-            desc: 'A pre-configured manifest.yml is packaged inside fiori/ — push directly to Cloud Foundry in 3 commands.',
+            title: 'Host on SAP BTP Cloud Foundry (Dual-Mode manifest.yml + Live S/4HANA)',
+            desc: 'Set SAP_DESTINATION_NAME and bind your BTP Destination & Connectivity services in fiori/manifest.yml (see SAP_LIVE_DEPLOYMENT_GUIDE.md inside the ZIP).',
             cmd: 'cf login -a <YOUR_CF_API_ENDPOINT>\ncd fiori\ncf push'
           },
           sap: {
-            title: 'Full UI5 CLI Build & Live SAP Integration (< 4–5 Minutes)',
-            desc: 'Install @ui5/cli to bundle dist/ or proxy /sap/* to your BTP Destination via ui5.yaml / xs-app.json.',
-            cmd: 'cd fiori && npm install && npm run build'
+            title: 'Direct S/4HANA ABAP Deployment & Live OData Integration',
+            desc: 'Deploy directly to S/4HANA Gateway via ui5-deploy.yaml or review step-by-step live setup in SAP_LIVE_DEPLOYMENT_GUIDE.md.',
+            cmd: 'cd fiori && npm install && npx ui5 build --all'
           }
         };
         const active = commands[runbookTab];
@@ -474,7 +504,26 @@ export const ReviewExportView: React.FC<ReviewExportViewProps> = ({
             <ShieldCheck size={18} color="#0066FF" />
             Pre-Export Governance & Static Validation Gates
           </div>
-          <div style={{ display: 'flex', gap: '10px' }}>
+          <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
+            {hasBlockingErrors && (
+              <button
+                type="button"
+                disabled={autoFixing}
+                onClick={handleAutoFixAndRevalidate}
+                style={{
+                  padding: '4px 12px',
+                  borderRadius: '6px',
+                  border: '1px solid #93C5FD',
+                  backgroundColor: '#EFF6FF',
+                  color: '#1D4ED8',
+                  fontSize: '12px',
+                  fontWeight: 600,
+                  cursor: autoFixing ? 'wait' : 'pointer'
+                }}
+              >
+                {autoFixing ? 'Auto-Fixing…' : 'Auto-Fix & Re-Validate'}
+              </button>
+            )}
             <span
               style={{
                 padding: '3px 8px',

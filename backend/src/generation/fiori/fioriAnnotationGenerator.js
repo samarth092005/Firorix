@@ -6,6 +6,7 @@
  */
 
 import { createFioriArtifact, FIORI_ARTIFACT_TYPES } from './fioriArtifactContract.js';
+import { sanitizeActionName } from '../validation/inputGuardrails.js';
 import { formatCdsViewName, formatChildCdsViewName } from '../abap/cdsViewEntityGenerator.js';
 
 export function generateFioriAnnotationsXml(project, architecture, uiConfig = {}) {
@@ -43,7 +44,7 @@ export function generateFioriAnnotationsXml(project, architecture, uiConfig = {}
   xml += `  </edmx:Reference>\n`;
   xml += `  <edmx:DataServices>\n`;
   xml += `    <Schema xmlns="http://docs.oasis-open.org/odata/ns/edm" Namespace="${serviceName}.annotations">\n`;
-  xml += `      <Annotations Target="${serviceName}.${rootProjName}">\n`;
+  xml += `      <Annotations Target="${serviceName}.${rootEntity.name}">\n`;
 
   // UI.HeaderInfo
   xml += `        <Annotation Term="UI.HeaderInfo">\n`;
@@ -59,12 +60,19 @@ export function generateFioriAnnotationsXml(project, architecture, uiConfig = {}
   xml += `          </Record>\n`;
   xml += `        </Annotation>\n\n`;
 
-  // UI.SelectionFields (omitted for pure Worklist queues)
+  // UI.SelectionFields (omitted for pure Worklist queues; exclude technical UUID keys)
   if (!isWorklist) {
     xml += `        <Annotation Term="UI.SelectionFields">\n`;
     xml += `          <Collection>\n`;
-    const filterFields = fields.filter((f) => f.semanticRole === 'DOCUMENT_NUMBER' || f.isKey || f.semanticRole === 'STATUS').slice(0, 4);
-    for (const ff of (filterFields.length > 0 ? filterFields : fields.slice(0, 2))) {
+    const filterFields = fields
+      .filter((f) => !/uuid$/i.test(f.name || '') && (
+        f.semanticRole === 'DOCUMENT_NUMBER' ||
+        f.semanticRole === 'STATUS' ||
+        /company|fiscal|plant|org|status|type|date|year|number|code/i.test(f.name || '')
+      ))
+      .slice(0, 4);
+    const fallbackFilters = fields.filter((f) => !/uuid$/i.test(f.name || '')).slice(0, 3);
+    for (const ff of (filterFields.length > 0 ? filterFields : fallbackFilters)) {
       xml += `            <PropertyPath>${ff.name}</PropertyPath>\n`;
     }
     xml += `          </Collection>\n`;
@@ -122,9 +130,10 @@ export function generateFioriAnnotationsXml(project, architecture, uiConfig = {}
   // UI.LineItem (includes confirmed RAP actions + Copilot actions)
   xml += `        <Annotation Term="UI.LineItem">\n`;
   xml += `          <Collection>\n`;
+  const isCustomZ = project.generationMode === 'CUSTOM_EVIDENCE' || /^[ZY]/i.test(String(project.sourceTransactionCode || ''));
   for (const act of [...confirmedActions, ...extraActions.map((a) => ({ title: a.label || a }))]) {
     const cleanTitle = String(act.title || 'Action').replace(/^(action|validation|determination)\s*:\s*/i, '').replace(/[^a-zA-Z0-9]/g, '');
-    const actionName = `execute${cleanTitle}`.slice(0, 30);
+    const actionName = isCustomZ ? sanitizeActionName(act.title) : `execute${cleanTitle}`.slice(0, 30);
     xml += `            <Record Type="UI.DataFieldForAction">\n`;
     xml += `              <PropertyValue Property="Label" String="${act.title}"/>\n`;
     xml += `              <PropertyValue Property="Action" String="${serviceName}.${actionName}"/>\n`;
@@ -135,13 +144,14 @@ export function generateFioriAnnotationsXml(project, architecture, uiConfig = {}
   }
   const visibleCols = Array.isArray(uiPrefs.visibleColumns) && uiPrefs.visibleColumns.length > 0
     ? fields.filter((f) => uiPrefs.visibleColumns.includes(f.name))
-    : fields;
-  const lineItemFields = visibleCols.length > 0 ? visibleCols : fields;
+    : fields.filter((f) => !/uuid$/i.test(f.name || ''));
+  const rawLineItemFields = visibleCols.length > 0 ? visibleCols : fields;
+  const lineItemFields = isCustomZ ? rawLineItemFields.slice(0, 8) : rawLineItemFields;
   for (const f of lineItemFields) {
     xml += `            <Record Type="UI.DataField">\n`;
     xml += `              <PropertyValue Property="Value" Path="${f.name}"/>\n`;
     xml += `              <PropertyValue Property="Label" String="${resolveLabel(f)}"/>\n`;
-    if (uiPrefs.statusBadge && (f.semanticRole === 'STATUS' || /status|state/i.test(f.name))) {
+    if (f.semanticRole === 'STATUS' || /status|state/i.test(f.name)) {
       xml += `              <PropertyValue Property="Criticality" Int="3"/>\n`;
     }
     xml += `            </Record>\n`;
@@ -149,25 +159,70 @@ export function generateFioriAnnotationsXml(project, architecture, uiConfig = {}
   xml += `          </Collection>\n`;
   xml += `        </Annotation>\n\n`;
 
-  // UI.HeaderFacets
+  // Enterprise Object Page KPI DataPoints
+  const amountKpiField = fields.find((f) => f.type === 'abap.curr' || f.semanticRole === 'AMOUNT' || /amount|total|value|price/i.test(f.name || ''));
+  const statusKpiField = fields.find((f) => f.semanticRole === 'STATUS' || /status|state/i.test(f.name || ''));
+
+  if (amountKpiField) {
+    xml += `        <Annotation Term="UI.DataPoint" Qualifier="HeaderAmountKPI">\n`;
+    xml += `          <Record Type="UI.DataPointType">\n`;
+    xml += `            <PropertyValue Property="Title" String="${resolveLabel(amountKpiField)}"/>\n`;
+    xml += `            <PropertyValue Property="Value" Path="${amountKpiField.name}"/>\n`;
+    xml += `          </Record>\n`;
+    xml += `        </Annotation>\n\n`;
+  }
+  if (statusKpiField) {
+    xml += `        <Annotation Term="UI.DataPoint" Qualifier="HeaderStatusKPI">\n`;
+    xml += `          <Record Type="UI.DataPointType">\n`;
+    xml += `            <PropertyValue Property="Title" String="${resolveLabel(statusKpiField)}"/>\n`;
+    xml += `            <PropertyValue Property="Value" Path="${statusKpiField.name}"/>\n`;
+    xml += `            <PropertyValue Property="Criticality" Int="3"/>\n`;
+    xml += `          </Record>\n`;
+    xml += `        </Annotation>\n\n`;
+  }
+
+  // UI.HeaderFacets (KPI Header Cards + Summary)
   xml += `        <Annotation Term="UI.HeaderFacets">\n`;
   xml += `          <Collection>\n`;
+  if (amountKpiField) {
+    xml += `            <Record Type="UI.ReferenceFacet">\n`;
+    xml += `              <PropertyValue Property="ID" String="HeaderAmountKPIFacet"/>\n`;
+    xml += `              <PropertyValue Property="Target" AnnotationPath="@UI.DataPoint#HeaderAmountKPI"/>\n`;
+    xml += `            </Record>\n`;
+  }
+  if (statusKpiField) {
+    xml += `            <Record Type="UI.ReferenceFacet">\n`;
+    xml += `              <PropertyValue Property="ID" String="HeaderStatusKPIFacet"/>\n`;
+    xml += `              <PropertyValue Property="Target" AnnotationPath="@UI.DataPoint#HeaderStatusKPI"/>\n`;
+    xml += `            </Record>\n`;
+  }
   xml += `            <Record Type="UI.ReferenceFacet">\n`;
   xml += `              <PropertyValue Property="ID" String="HeaderSummaryFacet"/>\n`;
   xml += `              <PropertyValue Property="Label" String="Overview"/>\n`;
-  xml += `              <PropertyValue Property="Target" AnnotationPath="@UI.FieldGroup#GeneralInformation"/>\n`;
+  xml += `              <PropertyValue Property="Target" AnnotationPath="@UI.FieldGroup#HeaderOrg"/>\n`;
   xml += `            </Record>\n`;
   xml += `          </Collection>\n`;
   xml += `        </Annotation>\n\n`;
 
-  // UI.Facets (General Info + Child Entity Table Facets)
+  // Multi-Section Object Page UI.Facets
+  const finDateFields = fields.filter((f) => f.type === 'abap.curr' || f.type === 'abap.cuky' || f.type === 'abap.quan' || f.type === 'abap.unit' || f.type === 'abap.dats' || /amount|curr|date|price|qty|quantity/i.test(f.name || ''));
+  const finSet = new Set(finDateFields.map((f) => f.name));
+  const headerOrgFields = fields.filter((f) => !finSet.has(f.name));
+
   xml += `        <Annotation Term="UI.Facets">\n`;
   xml += `          <Collection>\n`;
   xml += `            <Record Type="UI.ReferenceFacet">\n`;
-  xml += `              <PropertyValue Property="ID" String="GeneralInfoFacet"/>\n`;
-  xml += `              <PropertyValue Property="Label" String="General Information"/>\n`;
-  xml += `              <PropertyValue Property="Target" AnnotationPath="@UI.FieldGroup#GeneralInformation"/>\n`;
+  xml += `              <PropertyValue Property="ID" String="HeaderOrgFacet"/>\n`;
+  xml += `              <PropertyValue Property="Label" String="Header &amp; Organization"/>\n`;
+  xml += `              <PropertyValue Property="Target" AnnotationPath="@UI.FieldGroup#HeaderOrg"/>\n`;
   xml += `            </Record>\n`;
+  if (finDateFields.length > 0) {
+    xml += `            <Record Type="UI.ReferenceFacet">\n`;
+    xml += `              <PropertyValue Property="ID" String="FinancialsDatesFacet"/>\n`;
+    xml += `              <PropertyValue Property="Label" String="Financials &amp; Dates"/>\n`;
+    xml += `              <PropertyValue Property="Target" AnnotationPath="@UI.FieldGroup#FinancialsDates"/>\n`;
+    xml += `            </Record>\n`;
+  }
   for (const child of childEntities) {
     const compRel = relationships.find((r) => r.sourceEntityId === rootEntity.entityId && r.targetEntityId === child.entityId);
     const navProp = compRel ? (compRel.name.startsWith('_') ? compRel.name : `_${compRel.name}`) : `_${child.name}`;
@@ -177,24 +232,42 @@ export function generateFioriAnnotationsXml(project, architecture, uiConfig = {}
     xml += `              <PropertyValue Property="Target" AnnotationPath="${navProp}/@UI.LineItem"/>\n`;
     xml += `            </Record>\n`;
   }
+  xml += `            <Record Type="UI.ReferenceFacet">\n`;
+  xml += `              <PropertyValue Property="ID" String="AdminAuditFacet"/>\n`;
+  xml += `              <PropertyValue Property="Label" String="Audit Trail"/>\n`;
+  xml += `              <PropertyValue Property="Target" AnnotationPath="@UI.FieldGroup#AdminAudit"/>\n`;
+  xml += `            </Record>\n`;
   xml += `          </Collection>\n`;
   xml += `        </Annotation>\n\n`;
 
-  // UI.FieldGroup#GeneralInformation
-  xml += `        <Annotation Term="UI.FieldGroup" Qualifier="GeneralInformation">\n`;
-  xml += `          <Record Type="UI.FieldGroupType">\n`;
-  xml += `            <PropertyValue Property="Data">\n`;
-  xml += `              <Collection>\n`;
-  for (const f of fields) {
-    xml += `                <Record Type="UI.DataField">\n`;
-    xml += `                  <PropertyValue Property="Value" Path="${f.name}"/>\n`;
-    xml += `                  <PropertyValue Property="Label" String="${f.label || f.name}"/>\n`;
-    xml += `                </Record>\n`;
+  const emitFieldGroup = (qualifier, grpFields) => {
+    let fg = `        <Annotation Term="UI.FieldGroup" Qualifier="${qualifier}">\n`;
+    fg += `          <Record Type="UI.FieldGroupType">\n`;
+    fg += `            <PropertyValue Property="Data">\n`;
+    fg += `              <Collection>\n`;
+    for (const f of grpFields) {
+      fg += `                <Record Type="UI.DataField">\n`;
+      fg += `                  <PropertyValue Property="Value" Path="${f.name}"/>\n`;
+      fg += `                  <PropertyValue Property="Label" String="${resolveLabel(f)}"/>\n`;
+      fg += `                </Record>\n`;
+    }
+    fg += `              </Collection>\n`;
+    fg += `            </PropertyValue>\n`;
+    fg += `          </Record>\n`;
+    fg += `        </Annotation>\n`;
+    return fg;
+  };
+
+  xml += emitFieldGroup('HeaderOrg', headerOrgFields.length > 0 ? headerOrgFields : fields);
+  if (finDateFields.length > 0) {
+    xml += emitFieldGroup('FinancialsDates', finDateFields);
   }
-  xml += `              </Collection>\n`;
-  xml += `            </PropertyValue>\n`;
-  xml += `          </Record>\n`;
-  xml += `        </Annotation>\n`;
+  xml += emitFieldGroup('AdminAudit', [
+    { name: 'CreatedBy', label: 'Created By' },
+    { name: 'CreatedAt', label: 'Created At' },
+    { name: 'LastChangedBy', label: 'Last Changed By' },
+    { name: 'LastChangedAt', label: 'Last Changed At' }
+  ]);
 
   xml += `      </Annotations>\n`;
 
@@ -204,7 +277,7 @@ export function generateFioriAnnotationsXml(project, architecture, uiConfig = {}
     const childFields = child.fields || [];
     const childTitle = childFields.find((f) => f.isKey)?.name || childFields[0]?.name || 'ID';
 
-    xml += `      <Annotations Target="${serviceName}.${childProjName}">\n`;
+    xml += `      <Annotations Target="${serviceName}.${child.name}">\n`;
     xml += `        <Annotation Term="UI.HeaderInfo">\n`;
     xml += `          <Record Type="UI.HeaderInfoType">\n`;
     xml += `            <PropertyValue Property="TypeName" String="${child.businessName || child.name}"/>\n`;

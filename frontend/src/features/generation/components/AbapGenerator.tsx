@@ -351,26 +351,7 @@ export const AbapGenerator: React.FC<AbapGeneratorProps> = ({
                 </div>
 
                 <div style={{ display: 'flex', gap: '8px' }}>
-                  <button
-                    type="button"
-                    onClick={handleCopy}
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '4px',
-                      padding: '6px 12px',
-                      backgroundColor: '#FFFFFF',
-                      border: '1px solid #CBD5E1',
-                      borderRadius: '4px',
-                      fontSize: '12px',
-                      fontWeight: 600,
-                      color: '#475569',
-                      cursor: 'pointer'
-                    }}
-                  >
-                    {copied ? <Check size={14} color="#059669" /> : <Copy size={14} />}
-                    {copied ? 'Copied!' : 'Copy Source'}
-                  </button>
+
 
                   <button
                     type="button"

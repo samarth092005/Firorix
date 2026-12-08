@@ -261,14 +261,7 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
             <option value="projectName">Project Name</option>
           </select>
 
-          <label style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '12px', color: '#475569', cursor: 'pointer', whiteSpace: 'nowrap' }}>
-            <input
-              type="checkbox"
-              checked={showTestFixtures}
-              onChange={(e) => setShowTestFixtures(e.target.checked)}
-            />
-            Show Test Fixtures
-          </label>
+
 
           <button
             type="button"

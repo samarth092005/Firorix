@@ -407,7 +407,7 @@ export class SpecDrivenCapGenerator {
         test: 'node --test test/service.test.js',
         'test:ui': 'npm run test:ui --workspaces --if-present'
       },
-      dependencies: { '@sap/cds': '^9.9.4', '@cap-js/sqlite': '^2.4.3', express: '^4.21.2' },
+      dependencies: { '@sap/cds': '^9.9.4', '@cap-js/sqlite': '^2.4.3', express: '^4.21.2', 'sql.js': '^1.17.0' },
       cds: { requires },
       fiorix: {
         generator: rules.generatedBy,

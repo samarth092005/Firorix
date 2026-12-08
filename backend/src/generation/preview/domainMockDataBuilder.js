@@ -138,7 +138,7 @@ function resolveDomainFieldValue(field, rowIndex, tcode = '', parentKeyValue = n
   }
   if (t === 'abap.utclong' || field.abapType === 'TIMESTAMPL' || lower.endsWith('at')) {
     const dt = new Date(Date.UTC(2026, 11, 4, 10, (i * 7) % 60, 0) - i * 3600000);
-    return dt.toISOString();
+    return dt.toISOString().replace(/\.\d{3}Z$/, 'Z');
   }
 
   // 3. Domain-Specific Matches

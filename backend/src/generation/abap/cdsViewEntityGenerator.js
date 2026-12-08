@@ -80,6 +80,7 @@ export function generateCdsEntities(project, architecture) {
     const serviceQuality = isRoot ? '#X' : '#A';
 
     let cds = `@AccessControl.authorizationCheck: #CHECK\n`;
+    cds += `@VDM.viewType: #BASIC\n`;
     cds += `@EndUserText.label: '${ent.businessName || ent.name} Interface View'\n`;
     cds += `@Metadata.ignorePropagatedAnnotations: true\n`;
     cds += `@ObjectModel.usageType: {\n`;
@@ -97,6 +98,8 @@ export function generateCdsEntities(project, architecture) {
     cds += `  as select from ${tableName}\n`;
 
     // Add associations and compositions headers
+    const entityFieldNames = new Set((ent.fields || []).map((f) => f.name));
+    const exposedAssocs = [];
     for (const rel of outgoingRels) {
       const targetNames = entityNames.get(rel.targetEntityId);
       const targetCds = targetNames ? targetNames.interfaceName : (rel.targetEntity || 'I_Currency');
@@ -104,21 +107,26 @@ export function generateCdsEntities(project, architecture) {
 
       if (rel.relationshipType === 'COMPOSITION') {
         cds += `  composition [0..*] of ${targetCds} as ${relName}\n`;
+        exposedAssocs.push(relName);
       } else {
         const card = rel.cardinality || '[0..1]';
-        const sourceF = rel.mapping?.[0]?.sourceField || 'CurrencyCode';
-        const targetF = rel.mapping?.[0]?.targetField || 'Currency';
+        const sourceF = rel.mapping?.[0]?.sourceField;
+        const targetF = rel.mapping?.[0]?.targetField || sourceF;
+        if (!sourceF || !entityFieldNames.has(sourceF)) continue;
         cds += `  association ${card} to ${targetCds} as ${relName}\n`;
         cds += `    on $projection.${sourceF} = ${relName}.${targetF}\n`;
+        exposedAssocs.push(relName);
       }
     }
 
-    // If child, add association to parent
+    // If child, add association to parent using actual root key
     if (!isRoot && parentRel) {
       const parentNames = entityNames.get(parentRel.sourceEntityId);
       const parentCds = parentNames?.interfaceName || rootInterfaceName;
-      const parentField = parentRel.mapping?.[0]?.sourceField || `${rootEntity.name}ID`;
-      const childField = parentRel.mapping?.[0]?.targetField || `${rootEntity.name}ID`;
+      const rootKeyField = (rootEntity.fields || []).find((f) => f.isKey)?.name || `${rootEntity.name}UUID`;
+      const parentField = parentRel.mapping?.[0]?.sourceField || rootKeyField;
+      const childParentKey = (ent.fields || []).find((f) => f.semanticRole === 'PARENT_KEY' || f.name === parentField)?.name || parentField;
+      const childField = parentRel.mapping?.[0]?.targetField || childParentKey;
       cds += `  association to parent ${parentCds} as _${rootEntity.name}\n`;
       cds += `    on $projection.${childField} = _${rootEntity.name}.${parentField}\n`;
     }
@@ -132,12 +140,12 @@ export function generateCdsEntities(project, architecture) {
       const alias = f.name;
       const colName = toDdicFieldName(f.name);
 
-      // Check semantic currency / unit annotations
-      if (f.semanticRole === 'AMOUNT' && (f.cukyField || f.currencyRef)) {
-        const ref = f.cukyField || f.currencyRef;
+      // Check semantic currency / unit annotations (by semanticRole OR DDIC type)
+      if (f.semanticRole === 'AMOUNT' || f.type === 'abap.curr') {
+        const ref = f.cukyField || f.currencyRef || 'CurrencyCode';
         cds += `  @Semantics.amount.currencyCode: '${ref}'\n`;
-      } else if (f.semanticRole === 'QUANTITY' && (f.unitField || f.unitRef)) {
-        const ref = f.unitField || f.unitRef;
+      } else if (f.semanticRole === 'QUANTITY' || f.type === 'abap.quan') {
+        const ref = f.unitField || f.unitRef || 'UnitCode';
         cds += `  @Semantics.quantity.unitOfMeasure: '${ref}'\n`;
       }
 
@@ -159,8 +167,7 @@ export function generateCdsEntities(project, architecture) {
 
     // Association exposures
     cds += `  /* Associations & Compositions */\n`;
-    for (const rel of outgoingRels) {
-      const relName = rel.name.startsWith('_') ? rel.name : `_${rel.name}`;
+    for (const relName of exposedAssocs) {
       cds += `  ${relName},\n`;
     }
     if (!isRoot && parentRel) {
@@ -198,6 +205,7 @@ export function generateCdsEntities(project, architecture) {
     const parentRel = incomingCompositions[0] || null;
 
     let projCds = `@AccessControl.authorizationCheck: #CHECK\n`;
+    projCds += `@VDM.viewType: #CONSUMPTION\n`;
     projCds += `@EndUserText.label: '${ent.businessName || ent.name} Projection View'\n`;
     projCds += `@Metadata.allowExtensions: true\n`;
     projCds += `@Search.searchable: true\n`;
@@ -224,11 +232,11 @@ export function generateCdsEntities(project, architecture) {
         projCds += `  @Search.defaultSearchElement: true\n`;
         projCds += `  @Search.fuzzinessThreshold: 0.8\n`;
       }
-      if (f.semanticRole === 'AMOUNT' && (f.cukyField || f.currencyRef)) {
-        const ref = f.cukyField || f.currencyRef;
+      if (f.semanticRole === 'AMOUNT' || f.type === 'abap.curr') {
+        const ref = f.cukyField || f.currencyRef || 'CurrencyCode';
         projCds += `  @Semantics.amount.currencyCode: '${ref}'\n`;
-      } else if (f.semanticRole === 'QUANTITY' && (f.unitField || f.unitRef)) {
-        const ref = f.unitField || f.unitRef;
+      } else if (f.semanticRole === 'QUANTITY' || f.type === 'abap.quan') {
+        const ref = f.unitField || f.unitRef || 'UnitCode';
         projCds += `  @Semantics.quantity.unitOfMeasure: '${ref}'\n`;
       }
 

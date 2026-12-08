@@ -31,7 +31,7 @@ import {
   StudioInternalView
 } from '../types';
 import { defaultFrontendGenerationProjectService, authFetch } from '../services/generationProjectService';
-import { ABAP_TYPES, SEMANTIC_ROLES } from './dataModelConstants';
+import { ABAP_TYPES, ABAP_TYPE_LABELS, SEMANTIC_ROLES } from './dataModelConstants';
 
 interface DataModelDesignerProps {
   project: GenerationProject;
@@ -249,8 +249,13 @@ export const DataModelDesigner: React.FC<DataModelDesignerProps> = ({
     setIsLoading(true);
     setError(null);
     try {
+      const rawEntName = newEntity.name.trim().replace(/[^A-Za-z0-9_]/g, '');
+      const isCustomProj = project.generationMode === 'CUSTOM_EVIDENCE' || /^[ZY]/i.test(String(project.sourceTransactionCode || ''));
+      const safeEntName = isCustomProj && rawEntName && !/^(Z|Y|I_|C_)/i.test(rawEntName)
+        ? `Z_${rawEntName}`.slice(0, 30)
+        : rawEntName;
       const payload: Partial<GenerationEntity> = {
-        name: newEntity.name.trim(),
+        name: safeEntName,
         businessName: newEntity.businessName.trim() || newEntity.name.trim(),
         entityType: newEntity.entityType,
         isRoot: newEntity.entityType === 'ROOT',
@@ -1113,7 +1118,7 @@ export const DataModelDesigner: React.FC<DataModelDesignerProps> = ({
                         <td style={{ padding: '8px', fontWeight: 600 }}>{f.name}</td>
                         <td style={{ padding: '8px', color: '#475569' }}>{f.label}</td>
                         <td style={{ padding: '8px', fontFamily: 'monospace', color: '#0284c7' }}>
-                          {isCapProject ? toCapCdsType(f.type, f.length) : f.type}
+                          {isCapProject ? toCapCdsType(f.type, f.length) : (ABAP_TYPE_LABELS[f.type] || f.type)}
                         </td>
                         <td style={{ padding: '8px' }}>{f.length || '-'}</td>
                         <td style={{ padding: '8px' }}>{f.isKey || f.semanticRole === 'KEY' ? <Key size={14} color="#f59e0b" /> : '-'}</td>
@@ -1134,6 +1139,23 @@ export const DataModelDesigner: React.FC<DataModelDesignerProps> = ({
                     ))}
                   </tbody>
                 </table>
+                </div>
+
+                {/* SAP Table / C1 Value Help Mapping Matrix */}
+                <div style={{ marginTop: '14px', padding: '12px', borderRadius: '6px', backgroundColor: '#F8FAFC', border: '1px solid #E2E8F0' }}>
+                  <div style={{ fontSize: '12px', fontWeight: 700, color: '#334155', marginBottom: '6px' }}>
+                    SAP Table &amp; C1 Value Help Mapping ({selectedEntity.name})
+                  </div>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', fontSize: '11.5px' }}>
+                    {(selectedEntity.fields || []).map((f, idx) => {
+                      const target = (f as any).valueHelp || (f as any).cdsReference || f.cukyField || f.unitField || ((f as any).provenance === 'LIVE_SAP_S21' ? 'S21 DDIC' : 'Custom CDS');
+                      return (
+                        <span key={`map-${f.fieldId || idx}`} style={{ padding: '3px 8px', borderRadius: '4px', backgroundColor: '#FFFFFF', border: '1px solid #CBD5E1', color: '#334155' }}>
+                          <strong>{f.name}</strong> → <code>{target}</code>
+                        </span>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
             </div>
@@ -1280,7 +1302,7 @@ export const DataModelDesigner: React.FC<DataModelDesignerProps> = ({
               >
                 {ABAP_TYPES.map((t) => (
                   <option key={t} value={t}>
-                    {t}
+                    {ABAP_TYPE_LABELS[t] || t}
                   </option>
                 ))}
               </select>

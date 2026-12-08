@@ -131,6 +131,33 @@ server:
         language: 'YAML',
         content: ui5Yaml,
         contract
+      }),
+      buildArtifact({
+        projectId,
+        appSlug,
+        artifactType: FIORI_ARTIFACT_TYPES.FIORI_PROJECT_CONFIG,
+        filePath: `${baseDir}/xs-app.json`,
+        language: 'JSON',
+        content: JSON.stringify({
+          welcomeFile: '/index.html',
+          authenticationMethod: 'route',
+          routes: [
+            {
+              source: `^${servicePath}(.*)$`,
+              target: `${servicePath}$1`,
+              destination: 'S21_FIORI',
+              authenticationType: 'xsuaa',
+              csrfProtection: true
+            },
+            {
+              source: '^(.*)$',
+              target: '$1',
+              service: 'html5-apps-repo-rt',
+              authenticationType: 'xsuaa'
+            }
+          ]
+        }, null, 2),
+        contract
       })
     );
 

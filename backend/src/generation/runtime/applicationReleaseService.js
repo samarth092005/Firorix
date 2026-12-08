@@ -93,7 +93,8 @@ function sourceRefs(project, artifacts) {
  * approved specification; otherwise preview/export would mix generations.
  */
 export function assertConsistentGeneration(project) {
-  const pkg = Object.values(project.artifactRegistry?.artifacts || {}).find((a) => a.filePath === 'package.json' && a.status !== 'RETIRED');
+  const artifacts = Object.values(project.artifactRegistry?.artifacts || {}).filter((a) => a && a.status !== 'RETIRED');
+  const pkg = artifacts.find((a) => a.filePath === 'package.json');
   let capSpec = null;
   try { capSpec = pkg ? JSON.parse(pkg.content).fiorix?.sourceSpec || null : null; } catch { capSpec = null; }
   const uiSpec = project.fioriConfig?.sourceSpec || null;
@@ -102,6 +103,28 @@ export function assertConsistentGeneration(project) {
     e.code = 'INCONSISTENT_GENERATION';
     e.details = { capSpecification: capSpec, uiSpecification: uiSpec };
     throw e;
+  }
+
+  const schemaArt = artifacts.find((a) => a.filePath === 'db/schema.cds');
+  const serviceArt = artifacts.find((a) => a.filePath === 'srv/service.cds');
+  if (schemaArt && serviceArt) {
+    const schemaHash = schemaArt.checksum || (typeof schemaArt.content === 'string' ? sha256(Buffer.from(schemaArt.content, 'utf8')) : null);
+    const svcSchemaHash = serviceArt.upstreamHashes?.cdsSchemaHash || null;
+    const schemaDomVer = schemaArt.upstreamHashes?.domainModelSpecVersion || null;
+    const svcDomVer = serviceArt.upstreamHashes?.domainModelSpecVersion || null;
+    if ((svcSchemaHash && schemaHash && svcSchemaHash !== schemaHash) || (svcDomVer && schemaDomVer && svcDomVer !== schemaDomVer)) {
+      const e = new Error(
+        `The CAP service definition (srv/service.cds${svcDomVer ? `, domain model v${svcDomVer}` : ''}) is out of sync with db/schema.cds${schemaDomVer ? ` (domain model v${schemaDomVer})` : ''}. Regenerate the CAP backend (Build App) before previewing or exporting.`
+      );
+      e.code = 'INCONSISTENT_GENERATION';
+      e.details = {
+        schemaDomainModelSpecVersion: schemaDomVer,
+        serviceDomainModelSpecVersion: svcDomVer,
+        schemaHash,
+        serviceCdsSchemaHash: svcSchemaHash
+      };
+      throw e;
+    }
   }
   return { capSpec, uiSpec };
 }

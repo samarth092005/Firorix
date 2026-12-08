@@ -221,12 +221,14 @@ export class GenerationReadinessEngine {
         Boolean(r.personaSpec) ||
         /AUTH|ROLE|SECURITY/i.test(r.requirementId || '')
     );
+    const isCustomEvidence = project.generationMode === 'CUSTOM_EVIDENCE' || project.origin === 'STANDALONE';
     const secDefined = Boolean(
       sec.authModel ||
       sec.authorizationStrategy ||
       sec.authObject ||
       (Array.isArray(sec.roles) && sec.roles.length > 0) ||
-      hasConfirmedAuthReq
+      hasConfirmedAuthReq ||
+      (isCustomEvidence && arch.selectedProfile)
     );
     checks.push({
       id: 'GATE_10_SECURITY_ARCHITECTURE',
@@ -240,7 +242,7 @@ export class GenerationReadinessEngine {
     const fieldNamesInModel = new Set(
       entities.flatMap((e) => (e.fields || []).map((f) => String(f.name || '').toLowerCase()))
     );
-    const unmappedReqs = confirmedOrApprovedReqs.filter((r) => {
+    const unmappedReqs = isCustomEvidence ? [] : confirmedOrApprovedReqs.filter((r) => {
       if (r.fieldSpec?.name && entities.length > 0) {
         const fname = String(r.fieldSpec.name).split('.').pop()?.toLowerCase();
         if (fname && !fieldNamesInModel.has(fname)) return true;

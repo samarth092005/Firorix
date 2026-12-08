@@ -12,6 +12,7 @@
 import crypto from 'node:crypto';
 import {
   PROJECT_ORIGINS,
+  GENERATION_MODES,
   LIFECYCLE_STATUSES,
   TARGET_DEPLOYMENT_MODELS
 } from '../contracts/generationProjectContract.js';
@@ -522,12 +523,19 @@ export class GenerationProjectService {
 
     const effectiveHandoffId = payload.handoffId || handoffRecord?.handoffId || `HND-${Date.now()}`;
 
+    const isCustomZ = /^[ZY]/i.test(sourceTCode || '');
+    const generationMode = isCustomZ ? GENERATION_MODES.CUSTOM_EVIDENCE : GENERATION_MODES.STANDARD_NO_APP;
+    const sapRoles = Array.isArray(assessment.businessRoles) && assessment.businessRoles.length > 0
+      ? assessment.businessRoles
+      : [assessment.applicationRequirements?.relevantBusinessRole || 'SAP_BR_ADMINISTRATOR'];
+
     const projectPayload = {
       projectId,
       tenantId: payload.tenantId || assessment.tenantId || userContext?.tenantId || 'DEFAULT-TENANT-S21',
       projectName,
       description: projectDescription,
       origin: PROJECT_ORIGINS.DISCOVERY_BUILD,
+      generationMode,
       sourceAssessmentId: assessment.id,
       handoffId: effectiveHandoffId,
       sourceTransactionCode: sourceTCode,
@@ -536,6 +544,16 @@ export class GenerationProjectService {
       targetProduct: 'SAP S/4HANA',
       targetRelease,
       targetDeploymentModel: payload.targetDeploymentModel || TARGET_DEPLOYMENT_MODELS.ON_PREMISE,
+      securitySpec: generationMode === GENERATION_MODES.STANDARD_NO_APP ? {
+        authorizationStrategy: 'ROLE_AND_DCL',
+        authObject: assessment.authorizationObject || 'S_TCODE',
+        roles: sapRoles
+      } : {
+        authorizationStrategy: 'ROLE_AND_DCL',
+        authObject: (technicalEvidenceSummary?.authorityChecks && technicalEvidenceSummary.authorityChecks[0]) || assessment.authorizationObject || 'S_TCODE',
+        extractedAuthObjects: Array.from(new Set([...(technicalEvidenceSummary?.authorityChecks || []), ...(assessment.authorizationObject ? [assessment.authorizationObject] : [])])),
+        roles: sapRoles
+      },
       requirementsSpec: payload.requirementsSpec || (payload.useArchetype !== false ? {
         specVersion: 1,
         items: mergedReqItems.items,
@@ -635,6 +653,7 @@ export class GenerationProjectService {
       projectName: projectName.trim(),
       description: payload.description || 'Independent custom Fiori modern development workspace.',
       origin: PROJECT_ORIGINS.STANDALONE,
+      generationMode: GENERATION_MODES.CUSTOM_EVIDENCE,
       sourceAssessmentId: null,
       sourceTransactionCode: payload.sourceTransactionCode ? payload.sourceTransactionCode.toUpperCase() : null,
       sourceSystemId: payload.targetSystemId || null,
@@ -642,6 +661,11 @@ export class GenerationProjectService {
       targetProduct: 'SAP S/4HANA',
       targetRelease: payload.targetRelease || 'SAP S/4HANA 2023 On-Premise',
       targetDeploymentModel: payload.targetDeploymentModel || TARGET_DEPLOYMENT_MODELS.ON_PREMISE,
+      securitySpec: {
+        authorizationStrategy: 'ROLE_AND_DCL',
+        authObject: 'S_TCODE',
+        roles: ['SAP_BR_ADMINISTRATOR']
+      },
       requirementsSpec: {
         specVersion: 1,
         items: archetype.initialRequirements,

@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  ACCEPTED_FILE_TYPES,
   EVIDENCE_CATEGORY_OPTIONS,
   EVIDENCE_REVIEW_TRANSITIONS,
   REASON_REQUIRED,
@@ -11,7 +10,7 @@ import {
   type EvidenceReviewStatus,
   type WorkspaceCoverageResponse
 } from '../services/evidenceService';
-import { applicationClient, type EvidenceIntelligence } from '../services/applicationService';
+import { applicationClient, type EvidenceFinding, type EvidenceIntelligence } from '../services/applicationService';
 import { EvidenceThumbnail } from './EvidenceThumbnail';
 
 interface EvidenceWorkspacePanelProps {
@@ -101,7 +100,6 @@ export const EvidenceWorkspacePanel: React.FC<EvidenceWorkspacePanelProps> = ({ 
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [uploadMessages, setUploadMessages] = useState<Array<{ id: string; name: string; stage: 'UPLOADING' | 'UPLOADED' | 'EXTRACTED' | 'FAILED'; text: string }>>([]);
-  const [uploadCategory, setUploadCategory] = useState<EvidenceCategory | ''>('');
   const [pendingReason, setPendingReason] = useState<{ evidenceId: string; target: EvidenceReviewStatus } | null>(null);
   const [reasonText, setReasonText] = useState('');
   const [showFilesAndCoverage, setShowFilesAndCoverage] = useState(false);
@@ -147,7 +145,7 @@ export const EvidenceWorkspacePanel: React.FC<EvidenceWorkspacePanelProps> = ({ 
       const file = selected[idx];
       const entryId = initialLogs[idx].id;
       try {
-        const item = await evidenceClient.upload(projectId, file, uploadCategory || undefined);
+        const item = await evidenceClient.upload(projectId, file, 'SCREENSHOT');
         anyUploaded = true;
         uploadedIds.add(entryId);
         setUploadMessages((prev) =>
@@ -211,7 +209,7 @@ export const EvidenceWorkspacePanel: React.FC<EvidenceWorkspacePanelProps> = ({ 
   };
 
   const reviewItemCount = coverage?.reviewItems.length ?? 0;
-  const items = useMemo(() => list?.items ?? [], [list]);
+  const items = useMemo(() => (list?.items ?? []).filter((i) => i.reviewStatus !== 'WITHDRAWN'), [list]);
 
   const processingByEvidence = useMemo(() => {
     const map = new Map<string, EvidenceIntelligence['processing'][number]>();
@@ -273,65 +271,134 @@ export const EvidenceWorkspacePanel: React.FC<EvidenceWorkspacePanelProps> = ({ 
       onDragOver={(e) => { e.preventDefault(); if (!dragOver) setDragOver(true); }}
       onDragLeave={() => setDragOver(false)}
       onDrop={(e) => { e.preventDefault(); setDragOver(false); void handleFiles(e.dataTransfer.files); }}
-      style={{ border: dragOver ? '2px dashed #0066FF' : '1px solid #E2E8F0', borderRadius: '10px', padding: '16px', backgroundColor: dragOver ? '#EFF6FF' : '#FFFFFF', marginBottom: '16px' }}
+      style={{ marginBottom: '8px' }}
     >
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px', flexWrap: 'wrap' }}>
-        <div>
-          <h3 id="evidence-workspace-heading" style={{ margin: 0, fontSize: '15px', color: '#0F172A' }}>
-            Customer evidence
-          </h3>
-          <p style={{ margin: '4px 0 0', fontSize: '12px', color: '#64748B', maxWidth: '620px' }}>
-            Drag files here or use Upload files. Files are stored unchanged and checksum-verified, then read locally
-            to find fields, rules, statuses, actions and roles. Nothing is sent to external AI without your consent.
-          </p>
+      <label
+        style={{
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'center',
+          textAlign: 'center',
+          padding: '22px 20px',
+          borderRadius: '10px',
+          border: dragOver ? '2px dashed #0066FF' : '2px dashed #CBD5E1',
+          backgroundColor: dragOver ? '#EFF6FF' : '#F8FAFC',
+          cursor: loading ? 'wait' : 'pointer',
+          transition: 'all 0.15s ease'
+        }}
+      >
+        <input
+          type="file"
+          multiple
+          accept="image/png,image/jpeg,image/webp"
+          disabled={loading}
+          onChange={(e) => {
+            void handleFiles(e.target.files);
+            e.target.value = '';
+          }}
+          style={{ display: 'none' }}
+        />
+        <div
+          aria-hidden="true"
+          style={{
+            width: 40,
+            height: 40,
+            borderRadius: '10px',
+            backgroundColor: '#EFF6FF',
+            color: '#0066FF',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            fontSize: '18px',
+            fontWeight: 700,
+            marginBottom: '8px'
+          }}
+        >
+          ↑
         </div>
-        <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
-          <label style={{ fontSize: '12px', color: '#334155' }}>
-            Category{' '}
-            <select
-              value={uploadCategory}
-              onChange={(e) => setUploadCategory(e.target.value as EvidenceCategory | '')}
-              style={{ fontSize: '12px', padding: '5px', borderRadius: '5px', border: '1px solid #CBD5E1' }}
-            >
-              <option value="">Detect from file type</option>
-              {EVIDENCE_CATEGORY_OPTIONS.map((o) => (
-                <option key={o.value} value={o.value}>{o.label}</option>
-              ))}
-            </select>
-          </label>
-          <label
-            style={{
-              padding: '7px 12px',
-              borderRadius: '6px',
-              backgroundColor: '#0066FF',
-              color: '#FFFFFF',
-              fontSize: '12.5px',
-              fontWeight: 600,
-              cursor: loading ? 'wait' : 'pointer'
-            }}
-          >
-            Upload files
-            <input
-              type="file"
-              multiple
-              accept={ACCEPTED_FILE_TYPES}
-              disabled={loading}
-              onChange={(e) => {
-                void handleFiles(e.target.files);
-                e.target.value = '';
-              }}
-              style={{ display: 'none' }}
-            />
-          </label>
-        </div>
-      </div>
-
-      {list && (
-        <p style={{ fontSize: '11.5px', color: '#64748B', margin: '8px 0 0' }}>
-          Accepted: PNG, JPEG, WEBP, PDF, DOCX, XLSX, CSV, TXT · up to {formatBytes(list.limits.maxFileBytes)} per file ·{' '}
-          {list.summary.total} file(s), {formatBytes(list.summary.totalBytes)} stored
+        <h3 id="evidence-workspace-heading" style={{ margin: 0, fontSize: '14.5px', fontWeight: 700, color: '#0F172A' }}>
+          {loading ? 'Scanning screenshots…' : 'Click to upload or drag SAP GUI screenshots here'}
+        </h3>
+        <p style={{ margin: '4px 0 0', fontSize: '12px', color: '#64748B', maxWidth: '520px' }}>
+          PNG, JPEG, WEBP · Automatically extracts fields, table columns, actions, and statuses
         </p>
-      )}
+        {items.length > 0 && (
+          <p style={{ fontSize: '11.5px', color: '#0066FF', fontWeight: 600, margin: '8px 0 0' }}>
+            {items.length} screenshot{items.length === 1 ? '' : 's'} uploaded ({formatBytes(items.reduce((sum, i) => sum + (i.sizeBytes || 0), 0))}) · Click anywhere here to add more
+          </p>
+        )}
+      </label>
+
+      {intel && intel.findings && intel.findings.length > 0 && (() => {
+        const activeFindings = intel.findings.filter((f) => f.reviewStatus !== 'REJECTED');
+        const screenFinding = activeFindings.find((f) => f.type === 'SCREEN');
+        const fields = activeFindings.filter((f) => f.type === 'FIELD_DEFINITION' || f.type === 'SCREEN_FIELD');
+        const cols = activeFindings.filter((f) => f.type === 'TABLE_COLUMN' || f.type === 'TABLE_COLUMNS');
+        const btns = activeFindings.filter((f) => f.type === 'BUTTON' || f.type === 'ACTION_CANDIDATE');
+        const statuses = activeFindings.filter((f) => f.type === 'STATUS_VALUE');
+        const chipLabel = (f: EvidenceFinding) => {
+          if (Array.isArray(f.value?.columns)) return f.value.columns.join(', ');
+          const base = String(f.value?.label || f.value?.name || f.value?.code || f.text || '').trim();
+          const t = String(f.value?.type || '').trim();
+          if (base && t && t !== 'Unknown' && t !== 'String' && (f.type === 'FIELD_DEFINITION' || f.type === 'SCREEN_FIELD')) {
+            return `${base} · ${t}`;
+          }
+          return base;
+        };
+        const groups = [
+          { title: 'Detected Fields', items: fields, bg: '#EFF6FF', color: '#1D4ED8', border: '#BFDBFE' },
+          { title: 'Table Columns', items: cols, bg: '#F0FDF4', color: '#166534', border: '#BBF7D0' },
+          { title: 'Actions / Buttons', items: btns, bg: '#F5F3FF', color: '#6D28D9', border: '#DDD6FE' },
+          { title: 'Statuses', items: statuses, bg: '#FFFBEB', color: '#B45309', border: '#FDE68A' }
+        ].filter((g) => g.items.length > 0);
+        if (groups.length === 0 && !screenFinding) return null;
+        return (
+          <div data-testid="screenshot-extraction-summary" style={{ marginTop: '12px', padding: '12px 14px', borderRadius: '10px', backgroundColor: '#F8FAFC', border: '1px solid #E2E8F0' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: groups.length > 0 ? '10px' : 0 }}>
+              <span style={{ fontSize: '12.5px', fontWeight: 700, color: '#0F172A' }}>
+                What we found from your screenshot{items.length === 1 ? '' : 's'}
+              </span>
+              {screenFinding && (
+                <span style={{ fontSize: '11.5px', fontWeight: 600, color: '#475569', backgroundColor: '#FFFFFF', border: '1px solid #E2E8F0', padding: '2px 8px', borderRadius: '999px' }}>
+                  Screen: {String(screenFinding.value?.name || screenFinding.text || '').trim()}
+                </span>
+              )}
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '10px' }}>
+              {groups.map((g) => (
+                <div key={g.title} style={{ padding: '10px 12px', borderRadius: '8px', backgroundColor: '#FFFFFF', border: '1px solid #E2E8F0' }}>
+                  <div style={{ fontSize: '11.5px', fontWeight: 700, color: '#334155', marginBottom: '6px' }}>
+                    {g.title} ({g.items.length})
+                  </div>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px' }}>
+                    {g.items.slice(0, 12).map((f) => (
+                      <span key={f.findingId} style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '11px', fontWeight: 600, padding: '2px 8px', borderRadius: '999px', backgroundColor: g.bg, color: g.color, border: `1px solid ${g.border}` }}>
+                        <span>{chipLabel(f) || f.type}</span>
+                        <button
+                          type="button"
+                          title="Ignore item"
+                          onClick={async () => {
+                            try {
+                              await applicationClient.reviewFinding(projectId, f.evidenceId, f.findingId, { decision: 'REJECT', reason: 'Removed by user from preview' });
+                              await refresh();
+                              onChanged?.();
+                            } catch {}
+                          }}
+                          style={{ background: 'none', border: 'none', padding: 0, marginLeft: '2px', color: 'inherit', opacity: 0.7, cursor: 'pointer', fontSize: '11px', lineHeight: 1 }}
+                        >
+                          ×
+                        </button>
+                      </span>
+                    ))}
+                    {g.items.length > 12 && <span style={{ fontSize: '11px', color: '#64748B' }}>+{g.items.length - 12} more</span>}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        );
+      })()}
 
       {(items.length > 0 || uploadMessages.length > 0) && (
         <div
@@ -340,11 +407,11 @@ export const EvidenceWorkspacePanel: React.FC<EvidenceWorkspacePanelProps> = ({ 
           style={{ marginTop: '12px', padding: '12px', borderRadius: '8px', backgroundColor: '#F8FAFC' }}
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '8px' }}>
-            <div style={{ fontSize: '11.5px', fontWeight: 700, color: '#334155', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-              Activity Log
+            <div style={{ fontSize: '12px', fontWeight: 700, color: '#334155' }}>
+              Screenshot Scan Log
             </div>
             <div data-testid="activity-log-summary" style={{ fontSize: '12px', fontWeight: 600, color: '#475569' }}>
-              {activitySummary.files} file{activitySummary.files === 1 ? '' : 's'} · {activitySummary.findings} findings · {activitySummary.accepted} accepted · {activitySummary.pending} pending
+              {activitySummary.files} screenshot{activitySummary.files === 1 ? '' : 's'} · {activitySummary.findings} items detected
             </div>
           </div>
 
@@ -417,46 +484,26 @@ export const EvidenceWorkspacePanel: React.FC<EvidenceWorkspacePanelProps> = ({ 
                   }}
                 >
                   <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flex: '1 1 320px', minWidth: 0 }}>
-                    {isImage ? (
-                      <EvidenceThumbnail projectId={projectId} evidenceId={item.evidenceId} filename={item.originalFilename} size={36} />
-                    ) : (
-                      <div style={{ width: 36, height: 36, borderRadius: 6, backgroundColor: '#E2E8F0', color: '#334155', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 10, fontWeight: 700, flexShrink: 0 }}>
-                        {item.detectedType || 'DOC'}
-                      </div>
-                    )}
+                    <div style={{ width: 34, height: 34, borderRadius: 7, backgroundColor: isImage ? '#EFF6FF' : '#E2E8F0', color: isImage ? '#1D4ED8' : '#334155', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 10, fontWeight: 700, flexShrink: 0 }}>
+                      {item.detectedType || 'IMG'}
+                    </div>
                     <div style={{ minWidth: 0 }}>
                       <div style={{ fontWeight: 600, color: '#0F172A', wordBreak: 'break-word' }}>
                         {item.originalFilename} <span style={{ fontWeight: 400, color: '#64748B' }}>· {formatBytes(item.sizeBytes)}</span>
                       </div>
                       {isFailed || isZeroFindings ? (
                         <div style={{ color: isFailed ? '#991B1B' : '#92400E', fontSize: '11.5px', marginTop: '2px' }}>
-                          ✓ Uploaded → ⚠ {getZeroFindingReason(item, proc)}
+                          {isFailed ? 'Scan failed — click Retry' : 'Uploaded — no readable labels detected'}
                         </div>
                       ) : (
                         <div style={{ color: '#166534', fontSize: '11.5px', marginTop: '2px' }}>
-                          ✓ Uploaded → ✓ Extracted · {findingCount} findings{typeSummary ? ` (${typeSummary})` : ''}
+                          ✓ Scanned · {findingCount} items{typeSummary ? ` (${typeSummary})` : ''}
                         </div>
                       )}
                     </div>
                   </div>
 
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0, flexWrap: 'wrap' }}>
-                    {allAcceptedHint && (
-                      <>
-                        <span style={{ fontSize: '11px', color: '#166534', fontWeight: 600 }}>
-                          All {fileAccepted} findings accepted
-                        </span>
-                        <button
-                          type="button"
-                          data-testid={`activity-mark-accepted-${item.evidenceId}`}
-                          disabled={busyId === item.evidenceId}
-                          onClick={() => void applyUpdate(item, { reviewStatus: 'ACCEPTED' })}
-                          style={{ ...smallButton, marginRight: 0, marginBottom: 0, borderColor: '#86EFAC', backgroundColor: '#F0FDF4', color: '#166534' }}
-                        >
-                          Mark file accepted
-                        </button>
-                      </>
-                    )}
                     {(isFailed || isZeroFindings) && (
                       <button
                         type="button"
@@ -468,9 +515,28 @@ export const EvidenceWorkspacePanel: React.FC<EvidenceWorkspacePanelProps> = ({ 
                         {retryingId === item.evidenceId ? 'Retrying…' : 'Retry'}
                       </button>
                     )}
-                    <span style={{ padding: '2px 8px', borderRadius: '999px', backgroundColor: status.bg, color: status.fg, fontSize: '11px', fontWeight: 600 }}>
-                      {status.label}
+                    <span style={{ padding: '2px 8px', borderRadius: '999px', backgroundColor: isFailed ? '#FEE2E2' : '#DCFCE7', color: isFailed ? '#991B1B' : '#166534', fontSize: '11px', fontWeight: 600 }}>
+                      {isFailed ? 'Retry needed' : 'Ready'}
                     </span>
+                    {item.reviewStatus !== 'WITHDRAWN' && (
+                      <button
+                        type="button"
+                        title="Remove screenshot"
+                        disabled={busyId === item.evidenceId}
+                        onClick={() => void applyUpdate(item, { reviewStatus: 'WITHDRAWN', reason: 'Removed by user' })}
+                        style={{
+                          background: 'none',
+                          border: '1px solid #E2E8F0',
+                          borderRadius: '6px',
+                          padding: '2px 7px',
+                          fontSize: '11px',
+                          color: '#64748B',
+                          cursor: 'pointer'
+                        }}
+                      >
+                        ✕
+                      </button>
+                    )}
                   </div>
                 </li>
               );
@@ -483,193 +549,6 @@ export const EvidenceWorkspacePanel: React.FC<EvidenceWorkspacePanelProps> = ({ 
         <div role="alert" style={{ marginTop: '10px', padding: '8px 10px', borderRadius: '6px', backgroundColor: '#FEF2F2', color: '#991B1B', fontSize: '12px' }}>
           {error}
         </div>
-      )}
-
-      <div style={{ marginTop: '12px', paddingTop: '10px', borderTop: '1px solid #E2E8F0' }}>
-        <button
-          type="button"
-          data-testid="files-coverage-toggle"
-          onClick={() => setShowFilesAndCoverage((v) => !v)}
-          aria-expanded={showFilesAndCoverage}
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '6px',
-            background: 'none',
-            border: 'none',
-            padding: '4px 0',
-            fontSize: '12.5px',
-            fontWeight: 600,
-            color: '#334155',
-            cursor: 'pointer'
-          }}
-        >
-          <span>{showFilesAndCoverage ? '▾' : '▸'}</span>
-          <span>
-            Files &amp; coverage ({items.length} file{items.length === 1 ? '' : 's'}
-            {coverage ? ` · ${coverage.completeAreaCount}/${coverage.totalAreaCount} areas confirmed` : ''}
-            {reviewItemCount > 0 ? ` · ${reviewItemCount} open review` : ''})
-          </span>
-        </button>
-      </div>
-
-      {showFilesAndCoverage && coverage && (
-        <div style={{ marginTop: '10px' }}>
-          <div style={{ fontSize: '12.5px', fontWeight: 600, color: '#0F172A', marginBottom: '6px' }}>
-            Requirement coverage: {coverage.completeAreaCount}/{coverage.totalAreaCount} areas confirmed
-            {reviewItemCount > 0 ? ` · ${reviewItemCount} open review item(s)` : ''}
-          </div>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
-            {coverage.areas.map((a) => (
-              <span
-                key={a.areaId}
-                title={`${a.requirementCount} requirement(s), ${a.confirmedRequirementCount} confirmed, ${a.evidenceCount} evidence file(s)`}
-                style={{
-                  fontSize: '11px',
-                  padding: '3px 8px',
-                  borderRadius: '999px',
-                  backgroundColor: AREA_STYLE[a.state].bg,
-                  color: AREA_STYLE[a.state].fg
-                }}
-              >
-                {a.label} · {a.state.replace(/_/g, ' ').toLowerCase()}
-              </span>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {showFilesAndCoverage && (
-      <div style={{ overflowX: 'auto', marginTop: '12px' }}>
-        <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-          <thead>
-            <tr style={{ backgroundColor: '#F8FAFC', textAlign: 'left' }}>
-              <th style={cell}>File</th>
-              <th style={cell}>Category</th>
-              <th style={cell}>Review</th>
-              <th style={cell}>Linked requirements</th>
-              <th style={cell}>Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {items.length === 0 && (
-              <tr>
-                <td style={{ ...cell, color: '#64748B' }} colSpan={5}>
-                  {loading ? 'Loading…' : 'No evidence yet. Upload screenshots, specifications, field lists or sample data.'}
-                </td>
-              </tr>
-            )}
-            {items.map((item) => {
-              const status = STATUS_STYLE[item.reviewStatus];
-              const nextStates = EVIDENCE_REVIEW_TRANSITIONS[item.reviewStatus];
-              const isBusy = busyId === item.evidenceId;
-              const readOnly = item.reviewStatus === 'WITHDRAWN';
-              return (
-                <tr key={item.evidenceId}>
-                  <td style={cell}>
-                    <div style={{ fontWeight: 600, color: '#0F172A' }}>{item.originalFilename}</div>
-                    <div style={{ color: '#64748B', fontSize: '11px' }}>
-                      {item.detectedType} · {formatBytes(item.sizeBytes)} · {item.evidenceId}
-                    </div>
-                    {item.contentNotes.map((n) => (
-                      <div key={n} style={{ color: '#92400E', fontSize: '11px' }}>{n}</div>
-                    ))}
-                  </td>
-                  <td style={cell}>
-                    <select
-                      aria-label={`Category for ${item.originalFilename}`}
-                      value={item.category}
-                      disabled={readOnly || isBusy}
-                      onChange={(e) => void applyUpdate(item, { category: e.target.value as EvidenceCategory })}
-                      style={{ fontSize: '12px', padding: '4px', borderRadius: '5px', border: '1px solid #CBD5E1' }}
-                    >
-                      {EVIDENCE_CATEGORY_OPTIONS.map((o) => (
-                        <option key={o.value} value={o.value}>{o.label}</option>
-                      ))}
-                    </select>
-                  </td>
-                  <td style={cell}>
-                    {(() => {
-                      const fileFindings = findingsByEvidence.get(item.evidenceId) || [];
-                      const fileAccepted = fileFindings.filter((f) => f.reviewStatus === 'ACCEPTED' || f.reviewStatus === 'CORRECTED').length;
-                      const filePending = fileFindings.filter((f) => f.reviewStatus === 'PROPOSED').length;
-                      const allAcceptedHint = item.reviewStatus !== 'ACCEPTED' && item.reviewStatus !== 'WITHDRAWN' && fileFindings.length > 0 && filePending === 0 && fileAccepted > 0;
-                      return (
-                        <>
-                          <span style={{ padding: '2px 8px', borderRadius: '999px', backgroundColor: status.bg, color: status.fg, fontSize: '11.5px', fontWeight: 600 }}>
-                            {status.label}
-                          </span>
-                          {allAcceptedHint && (
-                            <div style={{ marginTop: '4px', display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-                              <span style={{ fontSize: '11px', color: '#166534', fontWeight: 600 }}>All {fileAccepted} findings accepted</span>
-                              <button
-                                type="button"
-                                data-testid={`mark-file-accepted-${item.evidenceId}`}
-                                disabled={isBusy}
-                                onClick={() => void applyUpdate(item, { reviewStatus: 'ACCEPTED' })}
-                                style={{ ...smallButton, marginRight: 0, marginBottom: 0, borderColor: '#86EFAC', backgroundColor: '#F0FDF4', color: '#166534' }}
-                              >
-                                Mark file accepted
-                              </button>
-                            </div>
-                          )}
-                          {item.reviewReason && <div style={{ color: '#64748B', fontSize: '11px', marginTop: '4px' }}>{item.reviewReason}</div>}
-                          {item.reviewedByName && <div style={{ color: '#94A3B8', fontSize: '10.5px' }}>by {item.reviewedByName}</div>}
-                        </>
-                      );
-                    })()}
-                  </td>
-                  <td style={cell}>
-                    {item.linkedRequirementIds.length > 0
-                      ? item.linkedRequirementIds.join(', ')
-                      : (() => {
-                          const proc = processingByEvidence.get(item.evidenceId);
-                          const isImage = ['PNG', 'JPEG', 'WEBP'].includes(String(item.detectedType || '').toUpperCase()) || String(item.mimeType || '').startsWith('image/');
-                          const findingCount = proc?.findingCount ?? (findingsByEvidence.get(item.evidenceId) || []).length;
-                          if (isImage && findingCount === 0) {
-                            return <span style={{ color: '#92400E', fontSize: '11.5px' }}>{getZeroFindingReason(item, proc)}</span>;
-                          }
-                          return <span style={{ color: '#94A3B8' }}>Not linked</span>;
-                        })()}
-                  </td>
-                  <td style={cell}>
-                    <button type="button" style={smallButton} disabled={isBusy} onClick={() => void evidenceClient.download(projectId, item).catch((e) => setError(String(e?.message || e)))}>
-                      Download
-                    </button>
-                    {nextStates.map((target) => (
-                      <button key={target} type="button" style={smallButton} disabled={isBusy} onClick={() => requestTransition(item, target)}>
-                        {ACTION_LABEL[target] || target}
-                      </button>
-                    ))}
-                    {pendingReason?.evidenceId === item.evidenceId && (
-                      <form
-                        onSubmit={(e) => {
-                          e.preventDefault();
-                          const target = pendingReason.target;
-                          setPendingReason(null);
-                          void applyUpdate(item, { reviewStatus: target, reason: reasonText.trim() });
-                        }}
-                        style={{ marginTop: '6px', display: 'flex', gap: '4px' }}
-                      >
-                        <input
-                          autoFocus
-                          aria-label="Reason"
-                          placeholder={`Reason for ${ACTION_LABEL[pendingReason.target]?.toLowerCase()}`}
-                          value={reasonText}
-                          onChange={(e) => setReasonText(e.target.value)}
-                          style={{ fontSize: '12px', padding: '4px 6px', borderRadius: '5px', border: '1px solid #CBD5E1', flex: 1 }}
-                        />
-                        <button type="submit" style={smallButton} disabled={reasonText.trim().length < 5}>Save</button>
-                        <button type="button" style={smallButton} onClick={() => setPendingReason(null)}>Cancel</button>
-                      </form>
-                    )}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
       )}
     </section>
   );

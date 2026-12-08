@@ -332,19 +332,18 @@ export const ModernizationDecisionPanel: React.FC<ModernizationDecisionPanelProp
     setBuildError(null);
     setBuildSaveStatus('SAVING');
 
-    if (evidenceCompleteness < 50) {
-      setBuildError(`Evidence completeness is ${evidenceCompleteness}% (below 50% threshold). Additional discovery required before initiating generation.`);
+    if (evidenceCompleteness < 30 && !architectApproved) {
+      setBuildError(`Evidence completeness is ${evidenceCompleteness}% (missing S21 DDIC program/package or business scope). Confirm Lead Architect sign-off or complete discovery first.`);
       setBuildSaveStatus('ERROR');
       return;
     }
 
-    const hasStandardMatch = Boolean(
-      assessment.matchingFioriApp?.appId ||
-      candidates.length > 0 ||
-      (assessment.assessmentResult !== 'NO_VERIFIED_MATCH' && assessment.assessmentResult !== 'CUSTOM_RAP_REQUIRED' && assessment.fitGapScore && assessment.fitGapScore >= 50)
+    const hasNativeStandardMatch = Boolean(
+      (assessment.matchingFioriApp?.appId && !/webgui|sap gui for html/i.test(assessment.matchingFioriApp?.uiTechnology || '')) ||
+      candidates.some((c: any) => !/webgui|sap gui for html/i.test(c?.uiTechnology || ''))
     );
-    if (hasStandardMatch && !architectApproved) {
-      setBuildError('Clean Core Guardrail: Standard SAP Fiori candidates exist. Initiating custom Generation Studio build requires documented justification and Lead Enterprise Architect sign-off.');
+    if (hasNativeStandardMatch && !architectApproved) {
+      setBuildError('Clean Core Guardrail: A native Standard SAP Fiori candidate exists. Initiating custom Generation Studio build requires documented justification and Lead Enterprise Architect sign-off.');
       setBuildSaveStatus('ERROR');
       return;
     }
@@ -362,22 +361,22 @@ export const ModernizationDecisionPanel: React.FC<ModernizationDecisionPanelProp
       targetRelease: assessment.release || assessment.targetRelease || 'SAP S/4HANA 2023 Private Edition',
       systemId: currentSystemId,
       client: currentClient,
-      programName: assessment.programName || 'PENDING_VERIFICATION',
-      packageName: assessment.packageName || 'PENDING_VERIFICATION',
+      programName: assessment.programName || '',
+      packageName: assessment.packageName || '',
       classification: assessment.classification || 'STANDARD',
       recommendationOutcome,
       architectApproved: true,
       architectName,
       architectSignOffTimestamp: new Date().toISOString(),
       verifiedMetadata: {
-        programName: assessment.programName || 'PENDING_VERIFICATION',
+        programName: assessment.programName || '',
         screenNumber: assessment.screenNumber || '',
-        packageName: assessment.packageName || 'PENDING_VERIFICATION',
+        packageName: assessment.packageName || '',
         softwareComponent: assessment.softwareComponent || 'S4CORE'
       },
       businessRequirements: {
-        process: assessment.businessArea || 'Financial Accounting',
-        scenario: assessment.subArea || 'Core Operations',
+        process: assessment.businessArea || 'Core Enterprise Process',
+        scenario: assessment.subArea || 'Standard Transaction Modernization',
         criticality: 'HIGH',
         requiredCapabilities: assessment.verifiedCapabilities || [
           'List Report Display',
@@ -406,7 +405,6 @@ export const ModernizationDecisionPanel: React.FC<ModernizationDecisionPanelProp
       const handoffId = createdHandoff?.handoffId || `HND-${Date.now()}`;
 
       try {
-        localStorage.setItem(`Fiorify_handoff_${handoffId}`, JSON.stringify(createdHandoff));
         sessionStorage.setItem('Fiorify_current_handoff_id', handoffId);
       } catch {
         // non-fatal

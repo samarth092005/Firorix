@@ -124,14 +124,21 @@ export function extractOcrFindingsFromResult({ evidenceId, sourceFilename, data 
       pushFinding('SCREEN', { name: text }, line.bbox, text);
     }
 
-    // 2. "Label: value" or "Label *" -> FIELD_DEFINITION (type Unknown)
+    // 2. "Label: value" or "Label *" -> FIELD_DEFINITION with inferred semantic type
     const labelMatch = text.match(/^([A-Za-z][A-Za-z0-9\s/()&-]{1,40})\s*:\s*(.*)$/);
     if (labelMatch) {
       const label = labelMatch[1].trim();
       if (label.length >= 2 && !/^(http|https)$/i.test(label)) {
+        const inferredType = /date|created\s*on|valid/i.test(label)
+          ? 'Date'
+          : /amount|price|total|balance|net|gross|tax/i.test(label)
+            ? 'Decimal'
+            : /qty|quantity|count|items/i.test(label)
+              ? 'Integer'
+              : 'String';
         pushFinding(
           'FIELD_DEFINITION',
-          { label, name: label.replace(/[^A-Za-z0-9]/g, ''), type: 'Unknown' },
+          { label, name: label.replace(/[^A-Za-z0-9]/g, ''), type: inferredType },
           line.bbox,
           label
         );

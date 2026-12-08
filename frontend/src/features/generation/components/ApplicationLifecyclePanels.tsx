@@ -1293,7 +1293,7 @@ export const ApplicationRuntimePanel: React.FC<{ projectId: string; pollMs?: num
               <ExternalLink size={13} />
             </a>
           )}
-          {runtime && (
+          {runtime?.error && (
             <button
               type="button"
               style={{
@@ -1309,7 +1309,7 @@ export const ApplicationRuntimePanel: React.FC<{ projectId: string; pollMs?: num
               onClick={() => setShowLog((v) => !v)}
             >
               <Terminal size={13} />
-              <span>{showLog ? 'Hide Log' : 'Logs'}</span>
+              <span>{showLog ? 'Hide Diagnostics' : 'Diagnostics'}</span>
             </button>
           )}
         </div>

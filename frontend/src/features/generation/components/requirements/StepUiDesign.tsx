@@ -140,7 +140,8 @@ export const StepUiDesign: React.FC<StepUiDesignProps> = ({
   const [visibleColumns, setVisibleColumns] = useState<string[]>(() => {
     const saved = (uiPrefs as any).visibleColumns as string[] | undefined;
     if (Array.isArray(saved) && saved.length > 0) return saved;
-    return derived.columns.slice(0, 6);
+    const businessCols = derived.columns.filter((c) => !/(uuid|guid|^doctype$)/i.test(c));
+    return (businessCols.length > 0 ? businessCols : derived.columns).slice(0, 6);
   });
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -346,6 +347,32 @@ export const StepUiDesign: React.FC<StepUiDesignProps> = ({
                 </tr>
               </tbody>
             </table>
+          </div>
+
+          {/* Object Page Preview */}
+          <div style={{ backgroundColor: 'var(--req-bg-card)', borderRadius: 'var(--req-radius-input)', padding: 'var(--req-space-3)', border: '1px solid var(--req-border)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px', flexWrap: 'wrap', gap: '6px' }}>
+              <span style={{ fontSize: 'var(--req-fs-caption)', fontWeight: 'var(--req-fw-semibold)', color: 'var(--req-text-primary)' }}>
+                Object Page Preview
+              </span>
+              <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                {(derived.actions.length > 0 ? derived.actions : ['Edit', 'Save']).map((act) => (
+                  <span key={`op-${act}`} style={{ fontSize: '11px', padding: '2px 8px', borderRadius: '4px', backgroundColor: 'var(--req-accent-soft)', color: 'var(--req-accent)', fontWeight: 600 }}>
+                    {act}
+                  </span>
+                ))}
+              </div>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '8px' }}>
+              {(derived.sections.length > 0 ? derived.sections : ['General Information', 'Line Items / Details']).map((sec) => (
+                <div key={sec} style={{ padding: '8px 10px', borderRadius: '4px', backgroundColor: 'var(--req-bg-subtle)', border: '1px dashed var(--req-border)', fontSize: 'var(--req-fs-caption)', color: 'var(--req-text-secondary)' }}>
+                  <strong>{sec}</strong>
+                  <div style={{ marginTop: '4px', fontSize: '11px' }}>
+                    {visibleColumns.slice(0, 3).join(' · ') || 'Header & form fields'}
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
         </div>
 

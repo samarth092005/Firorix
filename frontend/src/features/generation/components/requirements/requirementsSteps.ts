@@ -27,13 +27,11 @@ export const STANDARD_SAP_STEPS: RequirementsStepId[] = ['requirements', 'ui', '
 
 export function isRequirementsV2Enabled(
   searchParams: URLSearchParams | null | undefined,
-  envFlag: string | undefined = (import.meta as any)?.env?.VITE_REQUIREMENTS_V2
+  _envFlag: string | undefined = (import.meta as any)?.env?.VITE_REQUIREMENTS_V2
 ): boolean {
   const override = searchParams?.get('ui');
-  if (override === 'v1') return false;
   if (override === 'v2') return true;
-  if (envFlag === 'false') return false;
-  return true;
+  return false;
 }
 
 export function getVisibleSteps(isCustomZTcode: boolean): RequirementsStepId[] {

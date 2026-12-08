@@ -10,6 +10,7 @@ import { createAbapArtifact, ABAP_ARTIFACT_TYPES } from './abapArtifactContract.
 import { RAP_PROFILES } from '../architecture/architectureContract.js';
 import { formatCdsViewName } from './cdsViewEntityGenerator.js';
 import { defaultAiArchitectService } from '../../services/ai/aiArchitectService.js';
+import { getSapTechnicalMetadata } from '../../services/standardTransactionKnowledge.js';
 
 function toAbapMethodName(prefix, title) {
   let clean = (title || 'Action')
@@ -131,13 +132,20 @@ export function generateBehaviorImplementationClass(project, architecture, optio
   code += `  ENDMETHOD.\n\n`;
 
   if (isUnmanaged) {
+    const sapMeta = getSapTechnicalMetadata(project.sourceTransactionCode);
+    const bapiName = sapMeta?.bapi || `BAPI_${prefix.toUpperCase().slice(0, 18)}_CREATE`;
+    const c1ApiHint = sapMeta?.c1Api ? ` (Clean Core C1 API: ${sapMeta.c1Api})` : '';
+
     code += `  METHOD create.\n`;
     code += `    /* =================================================================== */\n`;
-    code += `    /* WARNING: UNMANAGED_RAP requires developer buffer implementation     */\n`;
-    code += `    /* TODO: Implement custom buffer creation or legacy BAPI integration   */\n`;
+    code += `    /* UNMANAGED RAP BAPI / C1 API INTEGRATION HOOK${c1ApiHint.padEnd(23).slice(0, 23)} */\n`;
+    code += `    /* Target SAP Tables: ${(sapMeta?.tables || ['Standard SAP']).join(', ')} */\n`;
     code += `    /* =================================================================== */\n`;
-    code += `    " HANDOVER STATUS: SCAFFOLD GENERATED - DOMAIN LOGIC EXTENSION REQUIRED\n`;
-    code += `    " UNMANAGED_RAP requires developer buffer implementation or legacy BAPI wrapper.\n`;
+    code += `    DATA lt_return TYPE STANDARD TABLE OF bapiret2.\n`;
+    code += `    LOOP AT entities ASSIGNING FIELD-SYMBOL(<ls_entity>).\n`;
+    code += `      " Map <ls_entity> fields and invoke ${bapiName}${c1ApiHint}\n`;
+    code += `      " CALL FUNCTION '${bapiName}' TABLES return = lt_return.\n`;
+    code += `    ENDLOOP.\n`;
     code += `  ENDMETHOD.\n\n`;
 
     code += `  METHOD update.\n`;
@@ -375,7 +383,7 @@ export function generateBehaviorImplementationClass(project, architecture, optio
     code += `  METHOD save.\n`;
     code += `    /* =================================================================== */\n`;
     code += `    /* WARNING: UNMANAGED_RAP requires developer database commit logic     */\n`;
-    code += `    /* TODO: Execute BAPI commit or transactional commit sequence          */\n`;
+    code += `    /* EXTENSION_HOOK: Execute BAPI commit or transactional commit         */\n`;
     code += `    /* =================================================================== */\n`;
     code += `    " HANDOVER STATUS: SCAFFOLD GENERATED - DOMAIN LOGIC EXTENSION REQUIRED\n`;
     code += `    " UNMANAGED_RAP requires developer database commit logic via BAPI or COMMIT WORK.\n`;

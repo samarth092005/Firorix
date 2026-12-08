@@ -63,7 +63,13 @@ const isCustomTransaction = (p) =>
   /^[ZY]/i.test(String(p?.sourceTransactionCode || '').trim()) ||
   p?.assessmentContext?.recommendation === 'BUILD_NEW' ||
   p?.recommendation === 'BUILD_NEW';
-const isSpecDrivenProject = (p) => Boolean(p && isCustomTransaction(p) && p.applicationSpec && p.domainModelSpec?.applicationSemantics);
+const isSpecDrivenProject = (p) => Boolean(
+  p &&
+  isCustomTransaction(p) &&
+  p.applicationSpec &&
+  p.domainModelSpec?.applicationSemantics &&
+  (p.targetArchitecture === 'CAP' || p.targetArchitecture === 'SAP_CAP')
+);
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -155,7 +161,7 @@ export class ExportManager {
     let validationResult;
     const isCapProject =
       project.targetArchitecture === 'CAP' ||
-      Boolean(project.capBackendValidationReport);
+      project.targetArchitecture === 'SAP_CAP';
     if (isCapProject) {
       const findings = [
         ...(project.cdsValidationReport?.findings || []),
@@ -475,11 +481,13 @@ If your landscape supports **abapGit**:
  </asx:values>
 </asx:abap>
 `;
-    entries.push({
-      path: '.abapgit.xml',
-      content: Buffer.from(abapGitXml, 'utf-8'),
-      mtime: new Date()
-    });
+    if (!entries.some((e) => e.path === '.abapgit.xml')) {
+      entries.push({
+        path: '.abapgit.xml',
+        content: Buffer.from(abapGitXml, 'utf-8'),
+        mtime: new Date()
+      });
+    }
 
     // 6. Generate README.md
     const readmeMd = `# Fiorify Generated Project Archive — ${project.projectName}
