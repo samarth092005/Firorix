@@ -175,7 +175,7 @@ export class SystemRegistry {
     this.healthService = options.healthService || defaultSapConnectionHealthService;
 
     const persistenceEnv = (process.env.FIORIFY_PERSISTENCE || process.env.Fiorify_PERSISTENCE || '').toLowerCase();
-    this.useDatabase = options.useDatabase !== undefined ? options.useDatabase : (['postgres', 'hana'].includes(persistenceEnv));
+    this.useDatabase = options.useDatabase !== undefined ? options.useDatabase : (['postgres', 'hana', 'sqlite'].includes(persistenceEnv));
     this.repository = options.repository || (this.useDatabase ? new SapSystemRepository() : null);
     this.defaultTenantId = options.tenantId || 'DEFAULT-TENANT-S21';
 

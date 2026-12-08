@@ -679,7 +679,7 @@ export class AssessmentStore {
     this._records = new Map();
     this.tenantId = options.tenantId || 'DEFAULT-TENANT-S21';
     const persistenceEnv = (process.env.FIORIFY_PERSISTENCE || process.env.Fiorify_PERSISTENCE || process.env.FIORIX_PERSISTENCE || '').toLowerCase();
-    this.useDatabase = options.useDatabase !== undefined ? options.useDatabase : (['postgres', 'hana'].includes(persistenceEnv) && !options.storagePath);
+    this.useDatabase = options.useDatabase !== undefined ? options.useDatabase : (['postgres', 'hana', 'sqlite'].includes(persistenceEnv) && !options.storagePath);
     this.repository = options.repository || (this.useDatabase ? new AssessmentRepository() : null);
 
     if (process.env.NODE_ENV === 'production' && !this.useDatabase && !options.allowVolatileStoreInProduction) {
