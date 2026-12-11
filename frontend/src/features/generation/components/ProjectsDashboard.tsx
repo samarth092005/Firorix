@@ -188,8 +188,7 @@ export const ProjectsDashboard: React.FC<ProjectsDashboardProps> = ({
       (project.validationReport as any)?.status ||
       ((project as any).previewSession as any)?.status === 'RUNNING' ||
       project.lifecycleStatus === 'VALIDATION_COMPLETED' ||
-      project.lifecycleStatus === 'EXPORTED' ||
-      (hasAbap && hasUi)
+      project.lifecycleStatus === 'EXPORTED'
     );
     if (hasPreviewOrValidation) {
       count++;

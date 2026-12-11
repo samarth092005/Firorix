@@ -22,11 +22,16 @@ export function executeCreate(entity, payload, syntheticStore, architecture) {
   const keyField = fields.find((f) => f.isKey) || fields[0];
   const newRecord = { ...payload };
 
-  // Validate mandatory fields
+  // Validate mandatory fields (defaulting implicit currency keys if omitted from UI)
   for (const f of fields) {
     if (f.isMandatory && !f.isKey && (newRecord[f.name] === undefined || newRecord[f.name] === '')) {
-      const err = new Error(`Mandatory field "${f.name}" is missing in create payload.`);
+      if (String(f.type || '').toLowerCase() === 'abap.cuky' || f.semanticRole === 'CURRENCY_KEY') {
+        newRecord[f.name] = 'USD';
+        continue;
+      }
+      const err = new Error(`Mandatory field "${f.label || f.name}" (${f.name}) is missing in create payload.`);
       err.code = 'MANDATORY_FIELD_MISSING';
+      err.field = f.name;
       err.statusCode = 400;
       throw err;
     }
@@ -36,6 +41,27 @@ export function executeCreate(entity, payload, syntheticStore, architecture) {
   if (keyField && (!newRecord[keyField.name] || newRecord[keyField.name] === '')) {
     const nextNum = Math.floor(1000 + Math.random() * 9000);
     newRecord[keyField.name] = `MOCK-${nextNum}`;
+  }
+
+  // Validate date ordering (e.g., ReturnDue / ExpReturnDate / ValidTo >= PassDate / ValidFrom)
+  const startDateField = fields.find((f) => /^(passdate|startdate|validfrom|createddate|docdate)$/i.test(f.name));
+  const endDateField = fields.find((f) => /^(returndue|expreturndate|enddate|validto|duedate)$/i.test(f.name));
+  if (startDateField && endDateField && newRecord[startDateField.name] && newRecord[endDateField.name]) {
+    const sDate = new Date(newRecord[startDateField.name]);
+    const eDate = new Date(newRecord[endDateField.name]);
+    if (!Number.isNaN(sDate.getTime()) && !Number.isNaN(eDate.getTime()) && eDate < sDate) {
+      const err = new Error(`${endDateField.label || endDateField.name} cannot be earlier than ${startDateField.label || startDateField.name}.`);
+      err.code = 'DATE_RANGE_INVALID';
+      err.field = endDateField.name;
+      err.statusCode = 400;
+      throw err;
+    }
+  }
+
+  // Set default Status for new records if a Status field exists and was not provided
+  const statusField = fields.find((f) => f.semanticRole === 'STATUS' || /^(status|approvalstatus)$/i.test(f.name));
+  if (statusField && (!newRecord[statusField.name] || newRecord[statusField.name] === '')) {
+    newRecord[statusField.name] = 'Draft';
   }
 
   // Set administrative tracking fields

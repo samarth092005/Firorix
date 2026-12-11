@@ -70,13 +70,21 @@ export function loadLocalEnv() {
         ? JSON.parse(process.env.VCAP_SERVICES)
         : process.env.VCAP_SERVICES;
       const userProvided = vcap['user-provided'] || [];
-      const pgService = userProvided.find(s =>
+      const pgCandidates = [
+        ...(vcap['postgresql-db'] || []),
+        ...(vcap.postgresql || []),
+        ...userProvided
+      ];
+      const pgService = pgCandidates.find(s =>
         s.name?.toLowerCase().includes('postgres') ||
         s.name?.toLowerCase().includes('fiorify') ||
-        s.credentials?.DATABASE_URL
+        s.credentials?.DATABASE_URL ||
+        s.credentials?.uri ||
+        s.credentials?.url
       );
-      if (pgService?.credentials?.DATABASE_URL) {
-        process.env.DATABASE_URL = pgService.credentials.DATABASE_URL;
+      const connStr = pgService?.credentials?.DATABASE_URL || pgService?.credentials?.uri || pgService?.credentials?.url;
+      if (connStr) {
+        process.env.DATABASE_URL = connStr;
       }
     } catch {}
   }

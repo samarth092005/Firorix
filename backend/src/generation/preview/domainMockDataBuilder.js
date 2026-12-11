@@ -201,7 +201,49 @@ function resolveDomainFieldValue(field, rowIndex, tcode = '', parentKeyValue = n
     return (i + 1) * 15;
   }
   if (t === 'abap.dec' || t === 'abap.curr' || t === 'abap.quan') {
+    if (lower.includes('gross')) return [39860, 40120, 21640, 31050, 28400][i % 5];
+    if (lower.includes('tare')) return [15480, 15300, 9410, 12100, 11200][i % 5];
+    if (lower.includes('net')) return [24380, 24820, 12230, 18950, 17200][i % 5];
     return Number(((i + 1) * 1250.75).toFixed(2));
+  }
+
+  // 4b. Realistic domain strings (avoid generic "Label 01" placeholders)
+  if (lower.includes('diff') || lower.includes('percent') || lower.includes('pct') || lower.includes('tolerance') || lower.includes('variance')) {
+    return ['-0.49', '+0.16', '+1.31', '-0.12', '+0.35'][i % 5];
+  }
+  if (lower.includes('vehicle') || lower.includes('truck')) {
+    return ['MH12 AB 4521', 'MH14 GT 7812', 'MH12 KX 2210', 'MH14 BQ 9006', 'MH12 PL 0081'][i % 5];
+  }
+  if (lower.includes('driver')) {
+    return ['Suresh Pawar', 'Ramesh Gaikwad', 'Vikas Patil', 'Anil Deshmukh', 'Mahesh Shinde'][i % 5];
+  }
+  if (lower.includes('material') || lower === 'matnr') {
+    return ['RM-STL-COIL', 'PMP-HYD-220', 'MTR-ELC-110', 'FG-BRK-DISC', 'TOOL-KIT-05'][i % 5];
+  }
+  if (lower.includes('reason') || lower.includes('remark') || lower.includes('purpose')) {
+    return ['Standard plant operation', 'Indicator offline manual entry', 'Partial return recorded', 'Supervisor tolerance check', 'Scheduled maintenance dispatch'][i % 5];
+  }
+  if (lower.includes('batch') || lower.includes('lot') || lower.includes('heat')) {
+    return `BT-${String(2401 + i)}`;
+  }
+  if (lower.includes('grade') || lower.includes('spec')) {
+    return ['IS-2062-E250', 'AISI-304', 'EN-10025', 'ASTM-A36', 'SAE-1018'][i % 5];
+  }
+  if (lower.includes('result') || lower.includes('decision') || lower.includes('verdict')) {
+    return ['OK', 'OK', 'NOK', 'OK', 'PENDING'][i % 5];
+  }
+  if (lower.includes('limit') || lower.includes('min') || lower.includes('max') || lower.includes('measured') || lower.includes('actual')) {
+    return Number((10.5 + i * 2.25).toFixed(2));
+  }
+  if (lower.includes('location') || lower.includes('stor') || lower.includes('lgort')) {
+    return ['0001', '0002', 'RM01', 'FG01', 'QA01'][i % 5];
+  }
+  if (lower.includes('type') || lower.includes('category') || lower.includes('mode')) {
+    return ['STANDARD', 'PRIORITY', 'RETURNABLE', 'INSPECTION', 'INTERNAL'][i % 5];
+  }
+  if (lower.endsWith('no') || lower.endsWith('num') || lower.includes('number') || lower.includes('doc')) {
+    const pfx = String(tcode || 'DOC').replace(/[^A-Z0-9]/gi, '').toUpperCase().slice(0, 4);
+    return `${pfx}${String(100010 + i)}`;
   }
 
   // 5. Descriptions & Text

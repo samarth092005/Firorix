@@ -1,0 +1,426 @@
+/**
+ * Fiorify — Unified Structured Rule Engine (ruleSpec)
+ *
+ * Single source of truth that normalizes functional requirements (explicit ruleSpec
+ * or natural-language rules) into deterministic, machine-executable specs consumed by:
+ *   1. RAP Behavior Definition (rapBehaviorGenerator.js)
+ *   2. ABAP Behavior Pool (behaviorClassGenerator.js)
+ *   3. Fiori Horizon Live Preview (fioriHorizonTemplate.js)
+ */
+
+function findField(fields, patterns) {
+  for (const pat of patterns) {
+    const found = fields.find((f) => pat.test(String(f.name || '')) || pat.test(String(f.label || '')));
+    if (found) return found.name;
+  }
+  return null;
+}
+
+function findAllFields(fields, patterns) {
+  const out = [];
+  const seen = new Set();
+  for (const pat of patterns) {
+    for (const f of fields) {
+      if (!seen.has(f.name) && (pat.test(String(f.name || '')) || pat.test(String(f.label || '')))) {
+        seen.add(f.name);
+        out.push(f.name);
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * Resolves a single requirement item into one or more structured ruleSpec objects.
+ */
+export function resolveRequirementRules(req, entityFields = []) {
+  if (!req) return [];
+  const rules = [];
+
+  if (req.ruleSpec && req.ruleSpec.ruleType) {
+    rules.push({ ...req.ruleSpec, requirementId: req.requirementId, title: req.title });
+    return rules;
+  }
+
+  const text = `${req.title || ''} ${req.description || ''}`.toLowerCase();
+  const statusField = findField(entityFields, [/^status$/i, /approvalstatus/i, /status/i]) || 'Status';
+  const grossField = findField(entityFields, [/^gross/i, /grossweight/i]);
+  const tareField = findField(entityFields, [/^tare/i, /tareweight/i]);
+  const netField = findField(entityFields, [/^net/i, /netweight/i]);
+  const challanQtyField = findField(entityFields, [/challan.*qty/i, /challanquantity/i, /expected.*qty/i]);
+  const diffField = findField(entityFields, [/^diff/i, /variance/i, /tolerance.*diff/i]);
+  const vehicleField = findField(entityFields, [/^vehicleno$/i, /vehicle/i]);
+  const firstTimeField = findField(entityFields, [/first.*time/i, /gateintime/i, /passdate/i]);
+  const secondTimeField = findField(entityFields, [/second.*time/i, /gateouttime/i, /returndue/i, /expreturndate/i]);
+  const manualReasonField = findField(entityFields, [/manual.*reason/i, /entryreason/i]);
+  const manualFlagField = findField(entityFields, [/manual.*mode/i, /capturemode/i, /ismanual/i]);
+  const qcField = findField(entityFields, [/qc.*decision/i, /qcstatus/i]);
+
+  // 1. Calculation rules (Net = Gross - Tare, Diff % = (Net - Challan) / Challan * 100)
+  if ((req.category === 'DETERMINATION' || /\bcalculat|net\s*=|gross\s*-\s*tare|read-?only\b/i.test(text)) && netField && grossField && tareField) {
+    rules.push({
+      ruleType: 'CALCULATION',
+      requirementId: req.requirementId,
+      title: req.title,
+      targetField: netField,
+      formula: 'SUBTRACT',
+      leftField: grossField,
+      rightField: tareField,
+      readOnly: true
+    });
+    if (diffField && challanQtyField) {
+      rules.push({
+        ruleType: 'CALCULATION',
+        requirementId: req.requirementId,
+        title: `${req.title} (Diff %)`,
+        targetField: diffField,
+        formula: 'PERCENT_DIFF',
+        leftField: netField,
+        rightField: challanQtyField,
+        readOnly: true
+      });
+    }
+  }
+
+  // 2. Weight value rules (Gross > 0, Tare > 0, Gross > Tare)
+  if (/\bgross\s*>\s*tare|weight\s*values|gross\s*>\s*0|tare\s*>\s*0/i.test(text) && grossField && tareField) {
+    rules.push({
+      ruleType: 'POSITIVE_VALUE',
+      requirementId: req.requirementId,
+      title: req.title,
+      fields: [grossField, tareField],
+      errorMessage: `${grossField} and ${tareField} must be greater than 0.`
+    });
+    rules.push({
+      ruleType: 'CROSS_FIELD_COMPARE',
+      requirementId: req.requirementId,
+      title: req.title,
+      leftField: grossField,
+      operator: '>',
+      rightField: tareField,
+      errorMessage: `${grossField} must be greater than ${tareField}.`
+    });
+  }
+
+  // 3. Time / Date order validation (SecondTime > FirstTime or ReturnDue >= PassDate)
+  if (/\border of weighing|later than|earlier than|return.*date|second.*after.*first\b/i.test(text) && firstTimeField && secondTimeField) {
+    rules.push({
+      ruleType: 'CROSS_FIELD_COMPARE',
+      requirementId: req.requirementId,
+      title: req.title,
+      leftField: secondTimeField,
+      operator: '>=',
+      rightField: firstTimeField,
+      errorMessage: `${secondTimeField} cannot be earlier than ${firstTimeField}.`
+    });
+  }
+
+  // 4. Tolerance check (|Diff %| > threshold -> Exception)
+  const tolMatch = text.match(/(\d+(?:\.\d+)?)\s*%/);
+  if (/\btolerance|exception\b/i.test(text) && (diffField || tolMatch)) {
+    const maxAbsPercent = tolMatch ? Number(tolMatch[1]) : 0.5;
+    rules.push({
+      ruleType: 'TOLERANCE_THRESHOLD',
+      requirementId: req.requirementId,
+      title: req.title,
+      field: diffField || 'Diff',
+      maxAbsPercent,
+      statusField,
+      exceptionStatus: 'Exception',
+      errorMessage: `Tolerance exceeded (+/- ${maxAbsPercent}%): status set to Exception.`
+    });
+  }
+
+  // 5. Conditional mandatory (Manual entry -> Manual reason)
+  if (/\bmanual.*reason|closure.*reason\b/i.test(text) && manualReasonField) {
+    rules.push({
+      ruleType: 'CONDITIONAL_MANDATORY',
+      requirementId: req.requirementId,
+      title: req.title,
+      targetField: manualReasonField,
+      conditionField: manualFlagField || null,
+      conditionValue: 'Manual',
+      errorMessage: `${manualReasonField} is mandatory for manual entry.`
+    });
+  }
+
+  // 6. Duplicate vehicle check
+  if (/\bduplicate\s*vehicle|two\s*open\b/i.test(text) && vehicleField) {
+    rules.push({
+      ruleType: 'DUPLICATE_CHECK',
+      requirementId: req.requirementId,
+      title: req.title,
+      field: vehicleField,
+      statusField,
+      closedStatuses: ['GR Posted', 'Cancelled', 'Closed', 'POSTED'],
+      errorMessage: `Vehicle already has an open record.`
+    });
+  }
+
+  // 7. QC Decision Rejected blocks Post GR
+  if (/\bqc\s*decision|rejected\b/i.test(text) && qcField) {
+    rules.push({
+      ruleType: 'ACTION_PRECONDITION',
+      requirementId: req.requirementId,
+      title: req.title,
+      actionKeyword: 'post',
+      field: qcField,
+      blockedValues: ['Rejected', 'R'],
+      errorMessage: 'Cannot Post Goods Receipt when QC Decision is Rejected.'
+    });
+  }
+
+  // 8. Range check (Lower <= Value <= Upper -> NOK)
+  const lowerField = findField(entityFields, [/lower.*limit/i, /^min/i, /minval/i]);
+  const upperField = findField(entityFields, [/upper.*limit/i, /^max/i, /maxval/i]);
+  const measuredField = findField(entityFields, [/lab.*val/i, /measured/i, /actual.*val/i, /value/i]);
+  const resultField = findField(entityFields, [/char.*result/i, /^result$/i, /overall.*result/i]);
+  if (/\b(outside|within|lower|upper|limit|range|spec)\b/i.test(text) && lowerField && upperField && measuredField) {
+    rules.push({
+      ruleType: 'RANGE',
+      requirementId: req.requirementId,
+      title: req.title,
+      targetField: measuredField,
+      lowerField,
+      upperField,
+      resultField: resultField || 'Result',
+      failValue: 'NOK',
+      errorMessage: `${measuredField} is outside [${lowerField}, ${upperField}].`
+    });
+  }
+
+  // 9. Aggregate check (Any child NOK -> Overall NOT OK)
+  if (/\b(any\s+nok|overall.*not\s*ok|aggregate)\b/i.test(text)) {
+    rules.push({
+      ruleType: 'AGGREGATE',
+      requirementId: req.requirementId,
+      title: req.title,
+      childField: resultField || 'Result',
+      failToken: 'NOK',
+      targetField: findField(entityFields, [/overall.*result/i, /overall/i]) || 'OverallResult',
+      targetValue: 'NOT OK',
+      errorMessage: 'Overall Result is NOT OK because one or more items are NOK.'
+    });
+  }
+
+  // 10. Sum equals total check (Unrestricted + Blocked + Return = Total)
+  if (/\bunrestricted.*blocked.*total|sum\s*equals|stock\s*split\b/i.test(text)) {
+    const parts = findAllFields(entityFields, [/unrestricted/i, /blocked/i, /return/i]);
+    const totalF = findField(entityFields, [/^total/i, /totalqty/i]);
+    if (parts.length >= 2 && totalF) {
+      rules.push({
+        ruleType: 'SUM_EQUALS',
+        requirementId: req.requirementId,
+        title: req.title,
+        fields: parts,
+        targetField: totalF,
+        errorMessage: `Sum of ${parts.join(' + ')} must equal ${totalF}.`
+      });
+    }
+  }
+
+  // 11. Mandatory fields rule
+  if (/\bmandatory|required\b/i.test(text) && !/\bmanual.*reason|closure.*reason\b/i.test(text)) {
+    const mandatoryModelFields = entityFields.filter((f) => !f.isKey && f.type !== 'sysuuid_x16' && f.isMandatory).map((f) => f.name);
+    const namedFields = findAllFields(entityFields, [
+      /plant/i, /weighbridge/i, /movement/i, /vehicle/i, /vendor/i, /purpose/i, /department/i, /challan/i, /tcno/i, /tcdate/i, /heatno/i, /grade/i
+    ]);
+    const fields = [...new Set([...mandatoryModelFields, ...namedFields])];
+    if (fields.length > 0) {
+      rules.push({
+        ruleType: 'MANDATORY',
+        requirementId: req.requirementId,
+        title: req.title,
+        fields,
+        errorMessage: 'Required business fields must not be empty.'
+      });
+    }
+  }
+
+  return rules;
+}
+
+/**
+ * Builds default action transition rules from UI customActions + confirmed ACTION/LIFECYCLE requirements.
+ */
+export function resolveActionLifecycleRules(project, entityFields = []) {
+  const customActions = project.requirementsSpec?.uiPreferences?.customActions || [];
+  const reqActions = (project.requirementsSpec?.items || [])
+    .filter((r) => (r.status === 'CONFIRMED' || r.status === 'APPROVED') && r.category === 'ACTION')
+    .map((r) => r.title);
+  const allLabels = [...new Set([
+    ...reqActions,
+    ...customActions.map((a) => (typeof a === 'string' ? a : (a?.label || a?.title || a?.name || ''))).filter(Boolean)
+  ])];
+
+  const statusField = findField(entityFields, [/^status$/i, /approvalstatus/i, /status/i]) || 'Status';
+  const qcField = findField(entityFields, [/qc.*decision/i, /qcstatus/i]);
+
+  return allLabels.map((label) => {
+    const lower = label.toLowerCase();
+    if (lower.includes('first weight')) {
+      return { actionLabel: label, statusField, allowedFrom: ['Draft', 'Gate In'], targetStatus: 'First Weighed', blockedMessage: 'Capture First Weight is only allowed from Gate In / Draft.' };
+    }
+    if (lower.includes('second weight')) {
+      return { actionLabel: label, statusField, allowedFrom: ['First Weighed'], targetStatus: 'Second Weighed', blockedMessage: 'Capture Second Weight is only allowed after First Weighed.' };
+    }
+    if (lower.includes('override')) {
+      return {
+        actionLabel: label,
+        statusField,
+        allowedFrom: ['Exception'],
+        targetStatus: 'Second Weighed',
+        promptFields: ['ApprovedBy', 'OverrideReason'],
+        parameters: [
+          { name: 'ApprovedBy', label: 'Approved By', type: 'abap.char(40)', mandatory: true },
+          { name: 'OverrideReason', label: 'Override Reason', type: 'abap.char(120)', mandatory: true }
+        ],
+        blockedMessage: 'Override Tolerance is only allowed when Status is Exception.'
+      };
+    }
+    if (lower.includes('post') && (lower.includes('gr') || lower.includes('goods'))) {
+      return {
+        actionLabel: label,
+        statusField,
+        allowedFrom: ['Second Weighed', 'Approved', 'Gate In'],
+        blockedFrom: ['Draft', 'First Weighed', 'Exception', 'GR Posted', 'Cancelled'],
+        qcField,
+        targetStatus: 'GR Posted',
+        blockedMessage: 'Post Goods Receipt requires Second Weighed (within tolerance / overridden) and QC Accepted.'
+      };
+    }
+    if (lower.includes('submit')) {
+      return { actionLabel: label, statusField, allowedFrom: ['Draft'], targetStatus: 'Pending Approval', blockedMessage: 'Submit is only allowed from Draft.' };
+    }
+    if (lower.includes('deviation')) {
+      return {
+        actionLabel: label,
+        statusField,
+        allowedFrom: ['UD_PENDING', 'Pending Approval', 'Draft'],
+        targetStatus: 'Accepted with Deviation',
+        promptFields: ['DeviationReason', 'QaHeadApproval'],
+        parameters: [
+          { name: 'DeviationReason', label: 'Deviation Reason', type: 'abap.char(120)', mandatory: true },
+          { name: 'QaHeadApproval', label: 'QA Head Approver', type: 'abap.char(40)', mandatory: true }
+        ],
+        blockedMessage: 'Accept with Deviation requires Deviation Reason and QA Head approval.'
+      };
+    }
+    if (lower.includes('approve')) {
+      return { actionLabel: label, statusField, allowedFrom: ['Pending Approval', 'Draft'], targetStatus: 'Approved', blockedMessage: 'Approve is only allowed from Pending Approval.' };
+    }
+    if (lower.includes('reject')) {
+      return {
+        actionLabel: label,
+        statusField,
+        allowedFrom: ['Pending Approval', 'UD_PENDING', 'Draft'],
+        targetStatus: 'Rejected',
+        promptFields: ['RejectionReason'],
+        parameters: [
+          { name: 'RejectionReason', label: 'Rejection Reason', type: 'abap.char(120)', mandatory: true }
+        ],
+        blockedMessage: 'Reject requires a mandatory Rejection Reason.'
+      };
+    }
+    if (lower.includes('close')) {
+      return { actionLabel: label, statusField, blockedFrom: ['Draft', 'Closed', 'Cancelled'], targetStatus: 'Closed', blockedMessage: 'Cannot close a record that is still in Draft or already Closed.' };
+    }
+    if (lower.includes('cancel')) {
+      return { actionLabel: label, statusField, blockedFrom: ['GR Posted', 'POSTED', 'Closed', 'Cancelled'], targetStatus: 'Cancelled', blockedMessage: 'Cannot cancel a record after GR Posted / Closed.' };
+    }
+    return { actionLabel: label, statusField, allowedFrom: null, blockedFrom: null, targetStatus: 'Processed', blockedMessage: `Action ${label} is not allowed in current status.` };
+  });
+}
+
+/**
+ * Resolves all structured rules for a project.
+ */
+export function resolveProjectRuleSpecs(project) {
+  const entities = project.dataModelSpec?.entities || [];
+  const rootEntity = entities.find((e) => e.entityType === 'ROOT' || e.isRoot) || entities[0];
+  const entityFields = rootEntity?.fields || [];
+  const confirmedReqs = (project.requirementsSpec?.items || []).filter(
+    (r) => r.status === 'CONFIRMED' || r.status === 'APPROVED'
+  );
+  const rules = confirmedReqs.flatMap((r) => resolveRequirementRules(r, entityFields));
+  const actionRules = resolveActionLifecycleRules(project, entityFields);
+  return { rules, actionRules, entityFields, rootEntity };
+}
+
+/**
+ * Auto-synthesizes structured As-Is requirements & Open Questions from extracted screenshot findings
+ * so rules/validations/statuses flow directly into Requirements without manual typing.
+ */
+export function synthesizeAsIsRequirements(findings = [], entityFields = [], existingItems = []) {
+  const existingKeys = new Set(
+    existingItems.map((r) => String(r.evidenceKey || r.title || '').toLowerCase().replace(/[^a-z0-9]/g, ''))
+  );
+  const newRequirements = [];
+  const openQuestions = [];
+
+  // 1. Mandatory fields from screenshot markers
+  const mandatoryLabels = [];
+  for (const f of findings) {
+    if ((f.type === 'SCREEN_FIELD' || f.type === 'FIELD_DEFINITION') && f.value?.mandatory && f.value?.label) {
+      mandatoryLabels.push(String(f.value.label).trim());
+    }
+  }
+  const uniqueMandatory = [...new Set(mandatoryLabels)];
+  if (uniqueMandatory.length > 0) {
+    const key = `asismandatory${uniqueMandatory.join('').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 40)}`;
+    if (!existingKeys.has(key)) {
+      existingKeys.add(key);
+      newRequirements.push({
+        requirementId: `REQ-ASIS-MND-${newRequirements.length + 1}`,
+        title: `Mandatory fields: ${uniqueMandatory.join(', ')}`,
+        description: `Auto-extracted from screenshot required field markers.`,
+        category: 'VALIDATION',
+        priority: 'MUST_HAVE',
+        status: 'DRAFT',
+        sourceType: 'SCREENSHOT',
+        evidenceKey: key,
+        ruleSpec: { ruleType: 'MANDATORY', fields: uniqueMandatory, source: 'SCREENSHOT' }
+      });
+    }
+  }
+
+  // 2. Validation messages from screenshot status bars / warning lines
+  for (const f of findings) {
+    if (f.type !== 'VALIDATION_MESSAGE') continue;
+    const msg = String(f.value?.text || f.text || '').trim();
+    if (!msg) continue;
+    const key = msg.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 60);
+    if (existingKeys.has(key)) continue;
+    existingKeys.add(key);
+    const parsed = resolveRequirementRules({ requirementId: 'TMP', title: msg, description: msg, category: 'VALIDATION' }, entityFields);
+    newRequirements.push({
+      requirementId: `REQ-ASIS-VAL-${newRequirements.length + 1}`,
+      title: msg,
+      description: `Auto-extracted from screenshot ${f.location?.screenshot || 'evidence'} (${f.value?.severity || 'WARNING'}).`,
+      category: 'VALIDATION',
+      priority: 'MUST_HAVE',
+      status: 'DRAFT',
+      sourceType: 'SCREENSHOT',
+      evidenceKey: key,
+      ...(parsed[0] ? { ruleSpec: parsed[0] } : {})
+    });
+  }
+
+  // 3. Status lifecycle & Open Questions from status indicators
+  const statusTokens = [...new Set(
+    findings
+      .filter((f) => f.type === 'STATUS_VALUE' || f.type === 'STATUS_INDICATOR')
+      .map((f) => String(f.value?.status || f.value?.value || f.value?.label || '').trim())
+      .filter(Boolean)
+  )];
+  if (statusTokens.length > 0) {
+    openQuestions.push({
+      questionId: 'OQ-STATUS-ORDER',
+      question: `Confirm exact status lifecycle order for detected statuses: ${statusTokens.join(', ')}?`,
+      options: ['Sequential strict lifecycle', 'Allow direct jump / cancel before final posting'],
+      source: 'SCREENSHOT'
+    });
+  }
+
+  return { newRequirements, openQuestions };
+}

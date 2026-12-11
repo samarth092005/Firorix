@@ -9,6 +9,8 @@ import { createAbapArtifact, ABAP_ARTIFACT_TYPES } from './abapArtifactContract.
 import { RAP_PROFILES } from '../architecture/architectureContract.js';
 import { formatCdsViewName, formatChildCdsViewName } from './cdsViewEntityGenerator.js';
 import { toDdicFieldName } from './persistenceTableGenerator.js';
+import { resolveProjectRuleSpecs } from '../requirements/ruleSpecEngine.js';
+import { buildAppSpec } from '../spec/appSpecBuilder.js';
 
 function buildMappingBlock(entity, tableName) {
   const SKIP_ADMIN_FIELDS = new Set([
@@ -24,11 +26,20 @@ function buildMappingBlock(entity, tableName) {
     if (SKIP_ADMIN_FIELDS.has(String(f.name || '').toLowerCase())) continue;
     block += `    ${f.name.padEnd(20)} = ${toDdicFieldName(f.name)};\n`;
   }
-  block += `    CreatedBy            = created_by;\n`;
-  block += `    CreatedAt            = created_at;\n`;
-  block += `    LastChangedBy        = last_changed_by;\n`;
-  block += `    LastChangedAt        = last_changed_at;\n`;
-  block += `    LocalLastChangedAt   = local_last_changed_at;\n`;
+  const isExisting = entity.persistenceStrategy === 'EXISTING_TABLE';
+  const existingNames = new Set((entity.fields || []).map((f) => String(f.name || '').toLowerCase()));
+  const auditPairs = [
+    ['CreatedBy', 'created_by'],
+    ['CreatedAt', 'created_at'],
+    ['LastChangedBy', 'last_changed_by'],
+    ['LastChangedAt', 'last_changed_at'],
+    ['LocalLastChangedAt', 'local_last_changed_at']
+  ];
+  for (const [cdsName, dbCol] of auditPairs) {
+    if (!isExisting || existingNames.has(cdsName.toLowerCase()) || existingNames.has(dbCol)) {
+      block += `    ${cdsName.padEnd(20)} = ${dbCol};\n`;
+    }
+  }
   block += `  }\n`;
   return block;
 }
@@ -45,7 +56,8 @@ function toAbapMethodName(prefix, title) {
 
 export function generateBehaviorDefinition(project, architecture) {
   const artifacts = [];
-  const entities = project.dataModelSpec?.entities || [];
+  const appSpec = buildAppSpec(project);
+  const entities = appSpec.entities?.length ? appSpec.entities : (project.dataModelSpec?.entities || []);
   const relationships = project.dataModelSpec?.relationships || [];
   const requirements = project.requirementsSpec?.items || [];
   const rootEntity = entities.find((e) => e.entityType === 'ROOT' || e.isRoot) || entities[0];
@@ -75,8 +87,14 @@ export function generateBehaviorDefinition(project, architecture) {
   }
   bdef += `\n`;
 
-  const rootTable = architecture.rootEntity?.tableName || rootEntity.tableName || `Z${rootEntity.name.toUpperCase()}`;
+  const rootTable = rootEntity.persistenceStrategy === 'EXISTING_TABLE' && rootEntity.tableName
+    ? rootEntity.tableName
+    : (architecture.rootEntity?.tableName || rootEntity.tableName || `Z${rootEntity.name.toUpperCase()}`);
   const rootDraftTable = architecture.rootEntity?.draftTableName;
+  const isExistingTable = rootEntity.persistenceStrategy === 'EXISTING_TABLE';
+  const rootFieldNames = new Set((rootEntity.fields || []).map((f) => String(f.name || '').toLowerCase()));
+  const hasLastChangedAt = !isExistingTable || rootFieldNames.has('lastchangedat') || rootFieldNames.has('last_changed_at');
+  const hasLocalLastChangedAt = !isExistingTable || rootFieldNames.has('locallastchangedat') || rootFieldNames.has('local_last_changed_at');
 
   bdef += `define behavior for ${rootInterfaceName} alias ${rootEntity.name}\n`;
   if (!isUnmanaged) {
@@ -84,12 +102,14 @@ export function generateBehaviorDefinition(project, architecture) {
   }
   if (draftEnabled && rootDraftTable) {
     bdef += `draft table ${rootDraftTable.toLowerCase()}\n`;
-    bdef += `lock master total etag LastChangedAt\n`;
+    bdef += hasLastChangedAt ? `lock master total etag LastChangedAt\n` : `lock master\n`;
   } else {
     bdef += `lock master\n`;
   }
   bdef += `authorization master ( instance )\n`;
-  bdef += `etag master LocalLastChangedAt\n`;
+  if (hasLocalLastChangedAt) {
+    bdef += `etag master LocalLastChangedAt\n`;
+  }
   bdef += `{\n`;
 
   // Standard CRUD operations
@@ -108,7 +128,29 @@ export function generateBehaviorDefinition(project, architecture) {
       bdef += `  field ( mandatory : create, readonly : update ) ${keyField.name};\n`;
     }
   }
-  bdef += `  field ( readonly ) CreatedBy, CreatedAt, LastChangedBy, LastChangedAt, LocalLastChangedAt;\n\n`;
+  const { rules: resolvedRules, actionRules } = resolveProjectRuleSpecs(project);
+  const calcReadonlyFields = resolvedRules
+    .filter((r) => r.ruleType === 'CALCULATION' && r.readOnly && r.targetField && rootFieldNames.has(String(r.targetField).toLowerCase()))
+    .map((r) => r.targetField);
+  const auditReadonly = isExistingTable
+    ? ['CreatedBy', 'CreatedAt', 'LastChangedBy', 'LastChangedAt', 'LocalLastChangedAt'].filter((af) => rootFieldNames.has(af.toLowerCase()))
+    : ['CreatedBy', 'CreatedAt', 'LastChangedBy', 'LastChangedAt', 'LocalLastChangedAt'];
+  const allReadonly = [...new Set([...auditReadonly, ...calcReadonlyFields])];
+  if (allReadonly.length > 0) {
+    bdef += `  field ( readonly ) ${allReadonly.join(', ')};\n\n`;
+  } else {
+    bdef += `\n`;
+  }
+
+  const isValidationReq = (r) =>
+    (r.status === 'CONFIRMED' || r.status === 'APPROVED') &&
+    (String(r.category || '').toUpperCase().includes('VALIDATION') ||
+      Boolean(r.ruleSpec) ||
+      /\b(validate|validation|mandatory field|must not be empty)\b/i.test(r.title || ''));
+  const confirmedValReqs = requirements.filter(isValidationReq);
+  const hasMandatoryModelFields = (rootEntity?.fields || []).some((f) => f.isMandatory && !f.isKey);
+  const hasExplicitMandatoryVal = confirmedValReqs.some((r) => /mandatory|required/i.test(`${r.title || ''} ${r.description || ''}`));
+  const autoMandatoryMethod = hasMandatoryModelFields && !hasExplicitMandatoryVal ? 'validateMandatoryFields' : null;
 
   // Draft lifecycle actions
   if (draftEnabled) {
@@ -121,37 +163,78 @@ export function generateBehaviorDefinition(project, architecture) {
     bdef += `  {\n`;
 
     // Map confirmed validations to prepare phase
-    const confirmedValidations = requirements.filter((r) => r.status === 'CONFIRMED' && r.category === 'VALIDATION');
-    for (const val of confirmedValidations) {
+    for (const val of confirmedValReqs) {
       const valMethod = toAbapMethodName('validate', val.title);
       bdef += `    validation ${valMethod};\n`;
+    }
+    if (autoMandatoryMethod) {
+      bdef += `    validation ${autoMandatoryMethod};\n`;
     }
 
     bdef += `  }\n\n`;
   }
 
   // Validations derived from confirmed requirements
-  const confirmedValReqs = requirements.filter((r) => r.status === 'CONFIRMED' && r.category === 'VALIDATION');
   for (const v of confirmedValReqs) {
     const valMethod = toAbapMethodName('validate', v.title);
     bdef += `  /* REQ: ${v.requirementId} - ${v.title} */\n`;
     bdef += `  validation ${valMethod} on save { create; update; }\n`;
   }
+  if (autoMandatoryMethod) {
+    bdef += `  /* Auto-derived from mandatory data model fields */\n`;
+    bdef += `  validation ${autoMandatoryMethod} on save { create; update; }\n`;
+  }
 
   // Determinations derived from confirmed requirements
-  const confirmedDetReqs = requirements.filter((r) => r.status === 'CONFIRMED' && r.category === 'DETERMINATION');
+  const confirmedDetReqs = requirements.filter((r) => (r.status === 'CONFIRMED' || r.status === 'APPROVED') && r.category === 'DETERMINATION');
   for (const d of confirmedDetReqs) {
     const detMethod = toAbapMethodName('calculate', d.title);
     bdef += `  /* REQ: ${d.requirementId} - ${d.title} */\n`;
     bdef += `  determination ${detMethod} on modify { create; update; }\n`;
   }
 
-  // Actions derived from confirmed requirements
-  const confirmedActions = requirements.filter((r) => r.status === 'CONFIRMED' && r.category === 'ACTION');
+  // Actions derived from confirmed requirements + UI customActions
+  const getActionRule = (label) =>
+    actionRules.find((x) => String(x.actionLabel || '').toLowerCase() === String(label || '').toLowerCase());
+  const hasInstanceFeature = (label) => {
+    const ar = getActionRule(label);
+    return Boolean(ar && (ar.allowedFrom?.length || ar.blockedFrom?.length));
+  };
+  const abstractParamEntities = new Map();
+  const resolveParamClause = (label) => {
+    const ar = getActionRule(label);
+    if (!ar?.parameters?.length) return '';
+    const stem = toAbapMethodName('', label).replace(/[^A-Za-z0-9]/g, '').slice(0, 18) || 'Action';
+    const paramEntityName = `ZA_${stem}Param`;
+    if (!abstractParamEntities.has(paramEntityName)) {
+      abstractParamEntities.set(paramEntityName, { paramEntityName, label, parameters: ar.parameters });
+    }
+    return ` parameter ${paramEntityName}`;
+  };
+  const emittedActions = new Set();
+  const confirmedActions = requirements.filter((r) => (r.status === 'CONFIRMED' || r.status === 'APPROVED') && r.category === 'ACTION');
   for (const a of confirmedActions) {
     const actMethod = toAbapMethodName('execute', a.title);
+    emittedActions.add(actMethod.toUpperCase());
+    const featClause = hasInstanceFeature(a.title) ? ' ( features : instance )' : '';
+    const paramClause = resolveParamClause(a.title);
     bdef += `  /* REQ: ${a.requirementId} - ${a.title} */\n`;
-    bdef += `  action ${actMethod} result [1] $self;\n`;
+    bdef += `  action${featClause} ${actMethod}${paramClause} result [1] $self;\n`;
+  }
+  const customUiActions = project.requirementsSpec?.uiPreferences?.customActions || [];
+  for (const actEntry of customUiActions) {
+    const actLabel = typeof actEntry === 'string'
+      ? actEntry
+      : (actEntry?.label || actEntry?.title || actEntry?.name || '');
+    if (!actLabel) continue;
+    const actMethod = toAbapMethodName('execute', actLabel);
+    if (actMethod && !emittedActions.has(actMethod.toUpperCase())) {
+      emittedActions.add(actMethod.toUpperCase());
+      const featClause = hasInstanceFeature(actLabel) ? ' ( features : instance )' : '';
+      const paramClause = resolveParamClause(actLabel);
+      bdef += `  /* UI Custom Action: ${actLabel} */\n`;
+      bdef += `  action${featClause} ${actMethod}${paramClause} result [1] $self;\n`;
+    }
   }
 
   // Compositions to children
@@ -261,9 +344,22 @@ export function generateBehaviorDefinition(project, architecture) {
     projBdef += `  use action Prepare;\n\n`;
   }
 
+  const projEmittedActions = new Set();
   for (const a of confirmedActions) {
     const actMethod = toAbapMethodName('execute', a.title);
+    projEmittedActions.add(actMethod.toUpperCase());
     projBdef += `  use action ${actMethod};\n`;
+  }
+  for (const actEntry of customUiActions) {
+    const actLabel = typeof actEntry === 'string'
+      ? actEntry
+      : (actEntry?.label || actEntry?.title || actEntry?.name || '');
+    if (!actLabel) continue;
+    const actMethod = toAbapMethodName('execute', actLabel);
+    if (actMethod && !projEmittedActions.has(actMethod.toUpperCase())) {
+      projEmittedActions.add(actMethod.toUpperCase());
+      projBdef += `  use action ${actMethod};\n`;
+    }
   }
 
   for (const comp of outgoingComps) {
@@ -296,6 +392,31 @@ export function generateBehaviorDefinition(project, architecture) {
     sourceEntityIds: entities.map((e) => e.entityId),
     dependencies: [rootProjectionName, rootInterfaceName]
   }));
+
+  for (const { paramEntityName, label, parameters } of abstractParamEntities.values()) {
+    const fieldLines = parameters.map((p) => {
+      const pName = String(p.name || 'ParamValue').replace(/[^A-Za-z0-9_]/g, '').slice(0, 30) || 'ParamValue';
+      const pLabel = String(p.label || pName).replace(/'/g, "''");
+      const pType = p.type === 'abap.dats'
+        ? 'abap.dats'
+        : p.type === 'abap.int4'
+          ? 'abap.int4'
+          : p.type === 'abap.dec'
+            ? 'abap.dec(13,3)'
+            : 'abap.char(120)';
+      return `  @EndUserText.label: '${pLabel}'\n  ${pName} : ${pType};`;
+    }).join('\n');
+    const abstractCds = `@EndUserText.label: 'Action Parameters: ${String(label || '').replace(/'/g, "''")}'\ndefine abstract entity ${paramEntityName}\n{\n${fieldLines}\n}\n`;
+    artifacts.push(createAbapArtifact({
+      projectId: project.projectId,
+      artifactType: ABAP_ARTIFACT_TYPES.CDS_INTERFACE_VIEW,
+      objectName: paramEntityName,
+      filePath: `src/cds/${paramEntityName.toLowerCase()}.ddls.asddls`,
+      content: abstractCds,
+      sourceEntityIds: [rootEntity.entityId],
+      dependencies: []
+    }));
+  }
 
   return artifacts;
 }

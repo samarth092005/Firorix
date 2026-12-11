@@ -31,11 +31,16 @@ export const PROVIDER_LOCALITY = Object.freeze({ EXTERNAL: 'EXTERNAL', LOCAL: 'L
 
 const VISION_SYSTEM_PROMPT = [
   'You describe one SAP GUI or SAP Fiori application screenshot as structured JSON.',
-  'Report what is visible and infer obvious UI control types (e.g. date picker -> Date, amount/quantity -> Decimal, checkbox -> Boolean, mandatory asterisk * -> mandatory: true).',
+  'Report what is visible and infer obvious UI control types (e.g. date picker -> Date, amount/quantity -> Decimal, checkbox -> Boolean, mandatory orange corner/tick/?/* -> mandatory: true).',
+  'Group radio buttons belonging to the same group/section into ONE field with controlType "radio" and list their choices in "options" instead of separate fields.',
+  'Mark greyed-out or non-editable fields as controlType "display" and readonly: true. Set f4Help: true if an F4 search icon is visible. Include the tab or group box name in "section".',
+  'Do NOT capture read-only description texts next to a field (e.g. "Pune Plant" next to 1100, "Raw Material - Incoming", or "/ 10") as separate fields.',
+  'Do NOT include generic SAP GUI chrome buttons (More, Back, Exit, Enter, Continue, System, Help) in "buttons" — only business toolbar actions.',
   'Return JSON: {"screenType": "SAP_GUI"|"SAP_FIORI"|"OTHER", "transactionCode": string|null, "screenTitle": string, "titleConfidence": 0..1,',
+  '"hasSapTitleBar": boolean, "hasOkCodeField": boolean, "hasStatusBar": boolean, "imageQuality": "GOOD"|"CROPPED"|"BLURRY"|"POOR", "handwrittenNotes": boolean,',
   '"tabs": [{"label": string, "active": boolean, "bbox": [x,y,w,h], "confidence": 0..1}],',
   '"sections": [{"title": string, "bbox": [x,y,w,h], "confidence": 0..1}],',
-  '"fields": [{"label": string, "value": string|null, "controlType": "input"|"dropdown"|"checkbox"|"display"|"date", "inferredType": "String"|"Decimal"|"Integer"|"Date"|"Boolean", "mandatory": boolean, "bbox": [x,y,w,h], "confidence": 0..1}],',
+  '"fields": [{"label": string, "value": string|null, "controlType": "input"|"dropdown"|"checkbox"|"radio"|"display"|"date", "options": [string], "readonly": boolean, "mandatory": boolean, "f4Help": boolean, "section": string|null, "inferredType": "String"|"Decimal"|"Integer"|"Date"|"Boolean", "bbox": [x,y,w,h], "confidence": 0..1}],',
   '"buttons": [{"label": string, "bbox": [x,y,w,h], "confidence": 0..1}],',
   '"tables": [{"title": string|null, "columns": [string], "bbox": [x,y,w,h], "confidence": 0..1}],',
   '"statusIndicators": [{"label": string, "value": string|null, "status": string|null, "bbox": [x,y,w,h], "confidence": 0..1}],',

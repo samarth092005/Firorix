@@ -21,6 +21,7 @@
 import { btpDestinationAdapter, sanitizeErrorMessage } from './btpDestinationAdapter.js';
 import { sapGatewayMetadataAdapter } from './sapGatewayMetadataAdapter.js';
 import { defaultTransactionMasterIndex } from '../services/transactionMasterIndex.js';
+import { defaultS21ExtractorService } from '../services/s21ExtractorService.js';
 import { STANDARD_TRANSACTION_CATALOG } from '../services/standardTransactionKnowledge.js';
 import {
   validateTcodeSyntax,
@@ -128,6 +129,7 @@ export class SapTransactionDiscoveryAdapter {
     this.btpAdapter = options.btpAdapter || btpDestinationAdapter;
     this.gatewayAdapter = options.gatewayAdapter || sapGatewayMetadataAdapter;
     this.masterIndex = options.masterIndex || defaultTransactionMasterIndex;
+    this.s21Extractor = options.s21Extractor || defaultS21ExtractorService;
 
     this.registryProvider = new TransactionRegistryProvider({ masterIndex: this.masterIndex });
     this.descriptionProvider = new TransactionDescriptionProvider({ masterIndex: this.masterIndex });
@@ -796,13 +798,35 @@ export class SapTransactionDiscoveryAdapter {
         const descMatch = bestTag.match(/adtcore:description="([^"]+)"/i);
         const uriMatch = bestTag.match(/adtcore:uri="([^"]+)"/i);
 
+        const pkgName = pkgMatch ? pkgMatch[1] : null;
         const details = await this.fetchAdtTransactionDetails(cleanTcode, uriMatch ? uriMatch[1] : null);
+        let resolvedProgram = details?.program || null;
+
+        // Read-only PROG fallback when TRAN metadata omits PGMNA but package is known (e.g. ZPKG_SARVESHP)
+        if (!resolvedProgram && (details?.packageName || pkgName)) {
+          const targetPkg = details?.packageName || pkgName;
+          try {
+            const progRes = await this.btpAdapter.executeRequest({
+              path: `/sap/bc/adt/repository/informationsystem/search?operation=quickSearch&query=${encodeURIComponent('*')}&objectType=PROG&packageName=${encodeURIComponent(targetPkg)}&maxResults=10`,
+              method: 'GET',
+              headers: { Accept: 'application/xml, text/xml, */*' }
+            });
+            if (progRes?.success && typeof progRes.data === 'string') {
+              const progTags = progRes.data.match(/<adtcore:objectReference\b[^>]*\/>/gi) || [];
+              const matchingProg = progTags.find((t) => t.toUpperCase().includes(cleanTcode)) || progTags[0];
+              const progNameMatch = matchingProg?.match(/adtcore:name="([^"]+)"/i);
+              if (progNameMatch) resolvedProgram = progNameMatch[1].toUpperCase();
+            }
+          } catch {
+            // Best-effort read-only PROG fallback
+          }
+        }
 
         return {
           found: true,
           tcode: nameMatch ? nameMatch[1].toUpperCase() : cleanTcode,
-          packageName: (details?.packageName || (pkgMatch ? pkgMatch[1] : null)) || null,
-          program: details?.program || null,
+          packageName: (details?.packageName || pkgName) || null,
+          program: resolvedProgram,
           screenNumber: details?.screenNumber || null,
           description: details?.description || (descMatch ? this._decodeXmlEntities(descMatch[1]) : null),
           softwareComponent: details?.softwareComponent || null,
@@ -812,9 +836,9 @@ export class SapTransactionDiscoveryAdapter {
         };
       }
 
-      // Direct VIT transaction object fallback even if quickSearch missed it
+      // Direct VIT transaction object fallback only if it returns a real program (not an empty 200 OK shell)
       const directDetails = await this.fetchAdtTransactionDetails(cleanTcode, null);
-      if (directDetails && directDetails.found) {
+      if (directDetails && directDetails.found && directDetails.program) {
         return {
           found: true,
           tcode: cleanTcode,
@@ -828,9 +852,35 @@ export class SapTransactionDiscoveryAdapter {
         };
       }
 
-      return { found: false };
+      return { found: false, explicitlyNotFound: true };
     } catch {
       return { found: false };
+    }
+  }
+
+  /**
+   * Read-only live SAP ADT search for released/custom CDS views (objectType=DDLS).
+   */
+  async searchCdsViews(query = '*', maxResults = 15) {
+    const cleanQuery = String(query || '*').trim() || '*';
+    const searchPath = `/sap/bc/adt/repository/informationsystem/search?operation=quickSearch&query=${encodeURIComponent(cleanQuery)}&objectType=DDLS&maxResults=${Number(maxResults) || 15}`;
+    try {
+      const response = await this.btpAdapter.executeRequest({
+        path: searchPath,
+        method: 'GET',
+        headers: { Accept: 'application/xml, text/xml, */*' }
+      });
+      if (!response?.success || typeof response.data !== 'string') return [];
+      const tags = response.data.match(/<adtcore:objectReference\b[^>]*\/>/gi) || [];
+      return tags.map((tag) => ({
+        name: tag.match(/adtcore:name="([^"]+)"/i)?.[1] || '',
+        packageName: tag.match(/adtcore:packageName="([^"]+)"/i)?.[1] || '',
+        description: this._decodeXmlEntities(tag.match(/adtcore:description="([^"]+)"/i)?.[1] || ''),
+        uri: tag.match(/adtcore:uri="([^"]+)"/i)?.[1] || '',
+        provenance: 'LIVE_SAP_S21_ADT'
+      })).filter((item) => item.name);
+    } catch {
+      return [];
     }
   }
 
@@ -981,6 +1031,39 @@ export class SapTransactionDiscoveryAdapter {
     const authMetadata = this.authProvider.resolveAuthorizations(tcode);
     const standardRef = STANDARD_SAP_TRANSACTION_REGISTRY[tcode];
 
+    // 7b. For custom Z/Y t-codes when ADT is accessible & transaction exists, extract live program, includes & Z-tables
+    let s21Extraction = null;
+    if (isAdtAccessible && adtTx?.found && /^[ZY]/.test(tcode)) {
+      s21Extraction = await this.s21Extractor.extractCustomTcode(tcode).catch(() => null);
+      if (s21Extraction?.success) {
+        if (s21Extraction.transaction?.programName) {
+          repoMetadata.program = s21Extraction.transaction.programName;
+          repoMetadata.isVerified = true;
+        }
+        if (s21Extraction.transaction?.packageName) {
+          repoMetadata.packageName = s21Extraction.transaction.packageName;
+        }
+        if (s21Extraction.transaction?.description && !descResult.description) {
+          descResult.description = s21Extraction.transaction.description;
+        }
+        if (s21Extraction.transaction?.screenNumber) {
+          ddicMetadata.screenNumber = s21Extraction.transaction.screenNumber;
+        }
+        if (s21Extraction.referencedTableNames?.length) {
+          ddicMetadata.sourceTables = s21Extraction.referencedTableNames;
+        }
+        if (s21Extraction.transaction?.authObject) {
+          authMetadata.primaryAuthObject = s21Extraction.transaction.authObject;
+          if (!authMetadata.authorizationObjects.includes(s21Extraction.transaction.authObject)) {
+            authMetadata.authorizationObjects = [
+              s21Extraction.transaction.authObject,
+              ...authMetadata.authorizationObjects
+            ];
+          }
+        }
+      }
+    }
+
     const basisAuthorizationRequirements = !isAdtAccessible
       ? {
           status: 'ACTION_REQUIRED_FOR_FULL_ABAP_METADATA',
@@ -1023,11 +1106,17 @@ export class SapTransactionDiscoveryAdapter {
     ];
 
     if (adtTx && adtTx.found) {
-      evidence.push(`ADT Live Repository: Transaction verified live in S21 (Package: ${adtTx.packageName}, Description: "${adtTx.description}").`);
+      evidence.push(`ADT Live Repository: Transaction verified live in S21 (Package: ${adtTx.packageName || 'N/A'}, Program: ${adtTx.program || 'N/A'}, Description: "${adtTx.description || ''}").`);
     } else if (registryResult.state === TRANSACTION_EXISTENCE_STATES.CONFIRMED_REGISTERED) {
-      evidence.push(`DDIC Snapshot: Verified record in S/4HANA 2023 Master Index (Program: ${repoMetadata.program}, Package: ${repoMetadata.packageName}).`);
+      evidence.push(`Local Reference Index: Static entry (Program: ${repoMetadata.program || 'N/A'}, Package: ${repoMetadata.packageName || 'N/A'}) — not yet verified via live S21 ADT.`);
     } else {
       evidence.push(`Discovery Status: Transaction "${tcode}" valid format, pending direct TSTC check.`);
+    }
+
+    if (s21Extraction?.success) {
+      evidence.push(
+        `S21 Custom T-Code Extraction: Verified from S21 (Program: ${s21Extraction.transaction?.programName || 'N/A'}, Includes: ${s21Extraction.program?.includes?.length || 0}, DDIC Tables: ${s21Extraction.tables?.length || 0}).`
+      );
     }
 
     if (correlatedServices.length > 0) {
@@ -1061,8 +1150,11 @@ export class SapTransactionDiscoveryAdapter {
           evidence: repoMetadata.isVerified ? ['Verified via Authoritative DDIC Snapshot'] : ['Pending Basis authorization for TADIR access']
         },
         softwareComponent: repoMetadata.softwareComponent,
-        metadataSource: repoMetadata.isVerified ? 'AUTHORITATIVE_DDIC_SNAPSHOT' : 'LIVE_SAP_S21_GATEWAY_CORROBORATION',
-        verificationStatus
+        metadataSource: s21Extraction?.success
+          ? 'LIVE_SAP_S21_ADT_READ'
+          : (repoMetadata.isVerified ? 'AUTHORITATIVE_DDIC_SNAPSHOT' : 'LIVE_SAP_S21_GATEWAY_CORROBORATION'),
+        verificationStatus,
+        ...(s21Extraction?.success ? { s21Extraction } : {})
       },
       correlatedGatewayServices: correlatedServices,
       basisAuthorizationRequirements,

@@ -26,20 +26,21 @@ export class ArchitectureService {
       throw err;
     }
 
-    const architectureSpec = this.engine.evaluate(project, overrides);
+    const existingSecurity = project.architectureSpec?.security || project.securitySpec || undefined;
+    const architectureSpec = {
+      ...this.engine.evaluate(project, overrides),
+      ...(existingSecurity ? { security: existingSecurity } : {})
+    };
 
     // Persist evaluation result onto project
     project.architectureSpec = architectureSpec;
 
-    // Advance lifecycle if appropriate
+    // Advance lifecycle to DESIGN_IN_PROGRESS until 13-Gate Readiness is explicitly approved
     let targetStatus = project.lifecycleStatus;
     if (project.lifecycleStatus === LIFECYCLE_STATUSES.DATA_MODEL_VALIDATED ||
         project.lifecycleStatus === LIFECYCLE_STATUSES.READY_FOR_ARCHITECTURE ||
-        project.lifecycleStatus === LIFECYCLE_STATUSES.DATA_MODEL_IN_PROGRESS ||
-        project.lifecycleStatus === LIFECYCLE_STATUSES.DESIGN_IN_PROGRESS) {
-      targetStatus = architectureSpec.status === 'CONFIRMED'
-        ? LIFECYCLE_STATUSES.READY_FOR_GENERATION
-        : LIFECYCLE_STATUSES.DESIGN_IN_PROGRESS;
+        project.lifecycleStatus === LIFECYCLE_STATUSES.DATA_MODEL_IN_PROGRESS) {
+      targetStatus = LIFECYCLE_STATUSES.DESIGN_IN_PROGRESS;
     }
 
     const updated = await this.projectStore.updateProject(projectId, {
@@ -127,6 +128,7 @@ export class ArchitectureService {
 
     const updated = await this.projectStore.updateProject(projectId, {
       architectureSpec: updatedArchitecture,
+      ...(updatedArchitecture.security ? { securitySpec: updatedArchitecture.security } : {}),
       author: userContext?.name || 'Lead Architect',
       actorId: userContext?.id || 'USR-LOCAL',
       activityAction: 'ARCHITECTURE_UPDATED',

@@ -14,6 +14,7 @@ import {
   SERVICE_PROTOCOLS,
   CLEAN_CORE_TIERS
 } from './architectureContract.js';
+import { getSapTechnicalMetadata } from '../../services/standardTransactionKnowledge.js';
 
 export class ArchitectureDecisionEngine {
   /**
@@ -107,6 +108,10 @@ export class ArchitectureDecisionEngine {
     let persistenceApproach;
     let draftEnabled = false;
 
+    const s21Archetype = project.assessmentContext?.s21Extraction?.analysis?.archetype || project.s21Extraction?.analysis?.archetype || null;
+    const isStandardNonZ = Boolean(sourceTcode && !/^[ZY]/i.test(sourceTcode));
+    const standardSapMeta = isStandardNonZ ? getSapTechnicalMetadata(sourceTcode) : null;
+
     if (entities.length === 0) {
       selectedProfile = RAP_PROFILES.ARCHITECTURE_REVIEW_REQUIRED;
       rationale = 'Cannot formulate architecture profile: Data model is empty. At least one ROOT entity is required.';
@@ -122,14 +127,20 @@ export class ArchitectureDecisionEngine {
           ? PERSISTENCE_APPROACHES.ANALYTICAL_QUERY_ONLY
           : (selectedProfile === RAP_PROFILES.UNMANAGED_RAP ? PERSISTENCE_APPROACHES.UNMANAGED_LEGACY_API : PERSISTENCE_APPROACHES.CUSTOM_TABLES)
       );
-    } else if (requiresLegacyBapi) {
+    } else if (s21Archetype === 'BAPI_HEAVY_UNMANAGED' || requiresLegacyBapi || (isStandardNonZ && standardSapMeta?.bapi)) {
       selectedProfile = RAP_PROFILES.UNMANAGED_RAP;
-      rationale = 'Requirements integrate with existing legacy business logic / BAPIs. Unmanaged RAP delegates transactional buffer and save execution to the existing API.';
+      rationale = (isStandardNonZ && standardSapMeta?.bapi)
+        ? `Standard SAP transaction ${sourceTcode} writes to standard SAP tables (${(standardSapMeta.tables || []).join(', ')}). Unmanaged RAP delegates to ${standardSapMeta.bapi} instead of creating duplicate Z-tables.`
+        : (s21Archetype === 'BAPI_HEAVY_UNMANAGED'
+          ? 'S21 ABAP code analysis detected BAPI_* calls on save. Unmanaged RAP delegates transactional buffer and save execution to the existing BAPI.'
+          : 'Requirements integrate with existing legacy business logic / BAPIs. Unmanaged RAP delegates transactional buffer and save execution to the existing API.');
       persistenceApproach = PERSISTENCE_APPROACHES.UNMANAGED_LEGACY_API;
       draftEnabled = false;
-    } else if (isMonitoringOrReporting && !hasCreate && !hasDelete) {
+    } else if (s21Archetype === 'ALV_READ_ONLY_REPORT' || (isMonitoringOrReporting && !hasCreate && !hasDelete)) {
       selectedProfile = RAP_PROFILES.READ_ONLY_QUERY;
-      rationale = `Administrative diagnostics / monitoring transaction (${sourceTcode || 'Report'}): Read-Only Query profile recommended to avoid unnecessary draft tables and mutation overhead under Clean Core.`;
+      rationale = s21Archetype === 'ALV_READ_ONLY_REPORT'
+        ? `S21 ABAP code analysis detected ALV report pattern (${sourceTcode || 'Report'}): Read-Only Query Fiori Elements List Report recommended.`
+        : `Administrative diagnostics / monitoring transaction (${sourceTcode || 'Report'}): Read-Only Query profile recommended to avoid unnecessary draft tables and mutation overhead under Clean Core.`;
       persistenceApproach = PERSISTENCE_APPROACHES.ANALYTICAL_QUERY_ONLY;
       draftEnabled = false;
     } else if (!isTransactional) {

@@ -185,20 +185,7 @@ export class TransactionRegistryProvider {
       }
     }
 
-    // 1. Check verified authoritative DDIC snapshot (unless snapshot is bypassed for live testing)
-    const snapshotRecord = options.ignoreSnapshot ? null : this.masterIndex.lookup(cleanTcode, { systemId, client });
-    if (snapshotRecord) {
-      return {
-        state: TRANSACTION_EXISTENCE_STATES.CONFIRMED_EXISTING,
-        exists: true,
-        tcode: cleanTcode,
-        classification: snapshotRecord.classification || (syntax.isCustom ? 'CUSTOM' : 'STANDARD'),
-        provenance: snapshotRecord.provenance || 'AUTHORITATIVE_DDIC_SNAPSHOT',
-        snapshotRecord
-      };
-    }
-
-    // 1b. Check live ADT repository search result
+    // 1. Live S21 ADT check takes priority over static snapshot
     if (adtTx && adtTx.found) {
       return {
         state: TRANSACTION_EXISTENCE_STATES.CONFIRMED_EXISTING,
@@ -207,6 +194,30 @@ export class TransactionRegistryProvider {
         classification: syntax.isCustom ? 'CUSTOM' : 'STANDARD',
         provenance: 'LIVE_SAP_S21_ADT',
         adtTx
+      };
+    }
+
+    // 1b. If live S21 ADT is accessible and explicitly confirmed NOT found, do not fake existence via static demo snapshot
+    if (adtProbe?.accessible && adtTx?.explicitlyNotFound) {
+      return {
+        state: TRANSACTION_EXISTENCE_STATES.CONFIRMED_NON_EXISTENT,
+        exists: false,
+        tcode: cleanTcode,
+        reason: `Transaction "${cleanTcode}" was not found in SAP system S21 repository.`,
+        provenance: 'LIVE_SAP_S21_ADT_VERIFIED'
+      };
+    }
+
+    // 1c. Fallback to local reference snapshot only when S21 ADT was unavailable/inconclusive
+    const snapshotRecord = options.ignoreSnapshot ? null : this.masterIndex.lookup(cleanTcode, { systemId, client });
+    if (snapshotRecord) {
+      return {
+        state: TRANSACTION_EXISTENCE_STATES.CONFIRMED_REGISTERED,
+        exists: true,
+        tcode: cleanTcode,
+        classification: snapshotRecord.classification || (syntax.isCustom ? 'CUSTOM' : 'STANDARD'),
+        provenance: 'LOCAL_REFERENCE_INDEX',
+        snapshotRecord
       };
     }
 

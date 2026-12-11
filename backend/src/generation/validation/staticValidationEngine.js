@@ -5,7 +5,14 @@
  * Fiori Elements UI5 files, and cross-artifact consistency contracts for S/4HANA 2023.
  */
 
+import * as abaplint from '@abaplint/core';
 import { computeSha256 } from '../abap/abapArtifactContract.js';
+
+const ABAPLINT_PARSER_CONFIG = new abaplint.Config(JSON.stringify({
+  global: { files: '/**/*.*' },
+  syntax: { version: 'v758', errorNamespace: '^Z' },
+  rules: { parser_error: true }
+}));
 
 export class StaticValidationEngine {
   /**
@@ -129,11 +136,85 @@ export class StaticValidationEngine {
       }
     }
 
-    // Clean Core ABAP Cloud check on Behavior Implementation classes
+    // Clean Core ABAP Cloud + @abaplint/core syntax check on Behavior Implementation classes
     const bimpArtifacts = artifacts.filter((a) => a.artifactType === 'RAP_BEHAVIOR_IMPLEMENTATION');
     for (const bimp of bimpArtifacts) {
+      const rawAbap = String(bimp.content || '');
+      if (/\/\*|\*\//.test(rawAbap)) {
+        findings.push({
+          ruleId: 'RULE_GEN05_ABAP_CSTYLE_COMMENT',
+          severity: 'ERROR',
+          category: 'ABAP_SYNTAX',
+          artifactId: bimp.artifactId,
+          location: bimp.filePath,
+          message: `Behavior class "${bimp.objectName}" contains C-style /* */ comments which are invalid in ABAP.`,
+          explanation: 'ABAP only supports " or * comments; C-style /* */ comments fail compilation.',
+          suggestedCorrection: 'Replace /* */ with ABAP " comments.',
+          evidenceBasis: 'SAP ABAP Language Syntax'
+        });
+      }
+      if (/TYPE\s+TABLE\s+FOR\s+(?:UPDATE|CREATE|READ\s+IMPORT|FAILED|REPORTED)\s+[a-z0-9_]+\/\//i.test(rawAbap)) {
+        findings.push({
+          ruleId: 'RULE_GEN05_ABAP_EML_SEPARATOR',
+          severity: 'ERROR',
+          category: 'ABAP_SYNTAX',
+          artifactId: bimp.artifactId,
+          location: bimp.filePath,
+          message: `Behavior class "${bimp.objectName}" uses "//" instead of "\\" in RAP EML derived type.`,
+          explanation: 'RAP BDEF entity path separator in ABAP EML is backslash (\\), not //.',
+          suggestedCorrection: 'Replace // with \\ between BDEF name and entity alias.',
+          evidenceBasis: 'SAP ABAP RAP EML Syntax'
+        });
+      }
+      if (/UPDATE\s+FIELDS\s*\([^)]*\bLastChangedAt\b[^)]*\)/i.test(rawAbap)) {
+        findings.push({
+          ruleId: 'RULE_GEN05_ABAP_READONLY_AUDIT_UPDATE',
+          severity: 'ERROR',
+          category: 'ABAP_SYNTAX',
+          artifactId: bimp.artifactId,
+          location: bimp.filePath,
+          message: `Behavior class "${bimp.objectName}" attempts to update readonly audit field "LastChangedAt" via EML.`,
+          explanation: 'Framework-managed @Semantics.systemDateTime.lastChangedAt fields are field ( readonly ) in BDEF and cannot be modified in UPDATE FIELDS.',
+          suggestedCorrection: 'Remove LastChangedAt from EML UPDATE FIELDS.',
+          evidenceBasis: 'SAP ABAP RAP Managed ETag/Audit Rules'
+        });
+      }
+
+      try {
+        const reg = new abaplint.Registry(ABAPLINT_PARSER_CONFIG);
+        const fileName = `/${String(bimp.objectName || 'zbp_i_custom').toLowerCase()}.clas.abap`;
+        reg.addFile(new abaplint.MemoryFile(fileName, rawAbap));
+        reg.parse();
+        const parserIssues = reg.findIssues().filter((i) => i.getKey() === 'parser_error');
+        for (const issue of parserIssues.slice(0, 5)) {
+          findings.push({
+            ruleId: 'RULE_GEN05_ABAPLINT_PARSER_ERROR',
+            severity: 'ERROR',
+            category: 'ABAP_SYNTAX',
+            artifactId: bimp.artifactId,
+            location: `${bimp.filePath}:${issue.getStart().getRow()}`,
+            message: `ABAP syntax error at line ${issue.getStart().getRow()}: ${issue.getMessage()}`,
+            explanation: 'Detected by @abaplint/core v758 parser during pre-build syntax gate.',
+            suggestedCorrection: 'Fix ABAP syntax error before exporting to S/4HANA.',
+            evidenceBasis: '@abaplint/core v758 Parser'
+          });
+        }
+      } catch (lintErr) {
+        findings.push({
+          ruleId: 'RULE_GEN05_ABAPLINT_RUNNER_WARN',
+          severity: 'WARNING',
+          category: 'ABAP_SYNTAX',
+          artifactId: bimp.artifactId,
+          location: bimp.filePath,
+          message: `abaplint parser check skipped: ${lintErr.message}`,
+          explanation: 'Parser check encountered an unexpected error.',
+          suggestedCorrection: 'Verify ABAP class manually.',
+          evidenceBasis: '@abaplint/core'
+        });
+      }
+
       // Strip single-line (" ...) and block (/* ... */) comments before scanning statements
-      const codeOnly = String(bimp.content || '')
+      const codeOnly = rawAbap
         .replace(/\/\*[\s\S]*?\*\//g, '')
         .replace(/^\s*".*$/gm, '');
       const forbiddenMatch = codeOnly.match(/\b(CALL\s+FUNCTION|COMMIT\s+WORK|ROLLBACK\s+WORK|EXEC\s+SQL)\b/i);
@@ -149,6 +230,64 @@ export class StaticValidationEngine {
           suggestedCorrection: 'Replace with released ABAP Cloud EML (READ/MODIFY ENTITIES IN LOCAL MODE) or released Cloud APIs.',
           evidenceBasis: 'SAP S/4HANA 2023 ABAP Cloud / Clean Core Tier-1 Rules'
         });
+      }
+    }
+
+    // CDS View Entity (.ddls.asddls) grammar check: balanced braces, trailing commas, missing commas
+    for (const cdsArt of artifacts.filter((a) => String(a.filePath || '').endsWith('.ddls.asddls'))) {
+      const cdsText = String(cdsArt.content || '');
+      const openBraces = (cdsText.match(/\{/g) || []).length;
+      const closeBraces = (cdsText.match(/\}/g) || []).length;
+      if (openBraces !== closeBraces || openBraces === 0) {
+        findings.push({
+          ruleId: 'RULE_GEN05_CDS_UNBALANCED_BRACES',
+          severity: 'ERROR',
+          category: 'ABAP_CDS',
+          artifactId: cdsArt.artifactId,
+          location: cdsArt.filePath,
+          message: `CDS View "${cdsArt.objectName}" has unbalanced braces ({=${openBraces}, }=${closeBraces}).`,
+          explanation: 'SAP CDS DDL requires matching opening and closing braces.',
+          suggestedCorrection: 'Check projection list braces in CDS view.',
+          evidenceBasis: 'SAP ABAP CDS DDL Grammar'
+        });
+      }
+      const noComments = cdsText.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+      if (/,\s*\}/.test(noComments)) {
+        findings.push({
+          ruleId: 'RULE_GEN05_CDS_TRAILING_COMMA',
+          severity: 'ERROR',
+          category: 'ABAP_CDS',
+          artifactId: cdsArt.artifactId,
+          location: cdsArt.filePath,
+          message: `CDS View "${cdsArt.objectName}" has an invalid trailing comma before "}".`,
+          explanation: 'SAP CDS DDL activation fails when the last element in the projection list has a trailing comma.',
+          suggestedCorrection: 'Remove the trailing comma before the closing brace.',
+          evidenceBasis: 'SAP ABAP CDS DDL Grammar'
+        });
+      }
+      const bodyMatch = noComments.match(/\bas\s+(?:select\s+from|projection\s+on)\b[\s\S]*?\{([\s\S]*)\}/i);
+      if (bodyMatch) {
+        const lines = bodyMatch[1].split('\n').map((l) => l.trim()).filter(Boolean);
+        for (let i = 0; i < lines.length - 1; i++) {
+          const cur = lines[i];
+          const next = lines[i + 1];
+          if (/^@/.test(cur) || /^\/\*/.test(cur)) continue;
+          const isFieldOrAssoc = /\bas\s+[a-zA-Z0-9_]+$/i.test(cur) || /^_[a-zA-Z0-9_]+$/i.test(cur) || /: redirected to /i.test(cur);
+          if (isFieldOrAssoc && !cur.endsWith(',') && next && !next.startsWith('}')) {
+            findings.push({
+              ruleId: 'RULE_GEN05_CDS_MISSING_COMMA',
+              severity: 'ERROR',
+              category: 'ABAP_CDS',
+              artifactId: cdsArt.artifactId,
+              location: cdsArt.filePath,
+              message: `CDS View "${cdsArt.objectName}" is missing a comma after "${cur}".`,
+              explanation: 'Every element in a CDS select/projection list except the last must end with a comma.',
+              suggestedCorrection: `Add a comma at the end of "${cur}".`,
+              evidenceBasis: 'SAP ABAP CDS DDL Grammar'
+            });
+            break;
+          }
+        }
       }
     }
 
@@ -192,10 +331,24 @@ export class StaticValidationEngine {
       }
     }
 
-    // Check BDEF for duplicate field mappings
+    // Check BDEF for duplicate field mappings and invalid JS object serialization
     const bdefs = artifacts.filter((a) => a.artifactType === 'RAP_BEHAVIOR_DEFINITION');
     for (const bdefArt of bdefs) {
-      const mappingBlocks = [...String(bdefArt.content || '').matchAll(/mapping\s+for\s+[a-z0-9_]+\s*\{([\s\S]*?)\}/gi)];
+      const bdefText = String(bdefArt.content || '');
+      if (/\[object Object\]|\bexecuteobjectObject\b/i.test(bdefText)) {
+        findings.push({
+          ruleId: 'RULE_GEN05_BDEF_INVALID_IDENTIFIER',
+          severity: 'ERROR',
+          category: 'ABAP_BDEF',
+          artifactId: bdefArt.artifactId,
+          location: bdefArt.filePath,
+          message: `Behavior Definition "${bdefArt.objectName}" contains an invalid "[object Object]" / "executeobjectObject" action identifier.`,
+          explanation: 'An unparsed UI action object was serialized into the BDEF, which will fail ABAP activation.',
+          suggestedCorrection: 'Ensure custom UI action labels are extracted as plain strings before generating BDEF actions.',
+          evidenceBasis: 'SAP ABAP RAP BDEF Syntax'
+        });
+      }
+      const mappingBlocks = [...bdefText.matchAll(/mapping\s+for\s+[a-z0-9_]+\s*\{([\s\S]*?)\}/gi)];
       for (const mb of mappingBlocks) {
         const mappedFields = [...mb[1].matchAll(/^\s*([a-zA-Z0-9_]+)\s*=/gm)].map((m) => m[1].toLowerCase());
         const seen = new Set();

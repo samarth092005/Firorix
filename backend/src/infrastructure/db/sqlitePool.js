@@ -117,35 +117,20 @@ export class SqlitePool {
 
     const pool = new SqlitePool(db, resolved);
     pool._ensureSapSystemColumns();
+    pool._ensureAssessmentColumns();
     return pool;
   }
 
-  _ensureSapSystemColumns() {
+  _ensureColumns(tableName, requiredCols) {
     try {
-      const res = this.db.exec("SELECT name FROM sqlite_master WHERE type='table' AND name='sap_system_profiles';");
+      const res = this.db.exec(`SELECT name FROM sqlite_master WHERE type='table' AND name='${tableName}';`);
       if (!res.length || !res[0].values.length) return;
-      const info = this.db.exec('PRAGMA table_info(sap_system_profiles);');
+      const info = this.db.exec(`PRAGMA table_info(${tableName});`);
       const existingCols = new Set((info[0]?.values || []).map((row) => String(row[1]).toLowerCase()));
-      const requiredCols = [
-        ['deployment_type', "VARCHAR(64) NOT NULL DEFAULT 'Private Edition'"],
-        ['connection_mode', "VARCHAR(64) NOT NULL DEFAULT 'DIRECT_HTTP'"],
-        ['base_url', 'VARCHAR(512)'],
-        ['gateway_catalog_path', "VARCHAR(255) NOT NULL DEFAULT '/sap/opu/odata/IWFND/CATALOGSERVICE;v=2/ServiceCollection'"],
-        ['adt_discovery_path', "VARCHAR(255) NOT NULL DEFAULT '/sap/bc/adt/discovery'"],
-        ['auth_type', "VARCHAR(64) NOT NULL DEFAULT 'BASIC'"],
-        ['auth_secret_ref', 'VARCHAR(128)'],
-        ['tls_config', "TEXT NOT NULL DEFAULT '{\"rejectUnauthorized\": true}'"],
-        ['is_read_only', 'INTEGER NOT NULL DEFAULT 1'],
-        ['connection_state', "VARCHAR(64) NOT NULL DEFAULT 'NOT_CONFIGURED'"],
-        ['last_diagnostic_at', 'TEXT'],
-        ['last_successful_connection_at', 'TEXT'],
-        ['last_error', 'TEXT'],
-        ['diagnostics', "TEXT NOT NULL DEFAULT '{}'"]
-      ];
       let added = false;
       for (const [col, def] of requiredCols) {
         if (!existingCols.has(col)) {
-          this.db.run(`ALTER TABLE sap_system_profiles ADD COLUMN ${col} ${def};`);
+          this.db.run(`ALTER TABLE ${tableName} ADD COLUMN ${col} ${def};`);
           added = true;
         }
       }
@@ -153,6 +138,32 @@ export class SqlitePool {
     } catch {
       // Safe non-fatal guard
     }
+  }
+
+  _ensureAssessmentColumns() {
+    this._ensureColumns('assessments', [
+      ['readiness_state', "VARCHAR(64) NOT NULL DEFAULT 'REVIEW'"],
+      ['scoring_breakdown', "TEXT NOT NULL DEFAULT '{}'"]
+    ]);
+  }
+
+  _ensureSapSystemColumns() {
+    this._ensureColumns('sap_system_profiles', [
+      ['deployment_type', "VARCHAR(64) NOT NULL DEFAULT 'Private Edition'"],
+      ['connection_mode', "VARCHAR(64) NOT NULL DEFAULT 'DIRECT_HTTP'"],
+      ['base_url', 'VARCHAR(512)'],
+      ['gateway_catalog_path', "VARCHAR(255) NOT NULL DEFAULT '/sap/opu/odata/IWFND/CATALOGSERVICE;v=2/ServiceCollection'"],
+      ['adt_discovery_path', "VARCHAR(255) NOT NULL DEFAULT '/sap/bc/adt/discovery'"],
+      ['auth_type', "VARCHAR(64) NOT NULL DEFAULT 'BASIC'"],
+      ['auth_secret_ref', 'VARCHAR(128)'],
+      ['tls_config', "TEXT NOT NULL DEFAULT '{\"rejectUnauthorized\": true}'"],
+      ['is_read_only', 'INTEGER NOT NULL DEFAULT 1'],
+      ['connection_state', "VARCHAR(64) NOT NULL DEFAULT 'NOT_CONFIGURED'"],
+      ['last_diagnostic_at', 'TEXT'],
+      ['last_successful_connection_at', 'TEXT'],
+      ['last_error', 'TEXT'],
+      ['diagnostics', "TEXT NOT NULL DEFAULT '{}'"]
+    ]);
   }
 
   _persist() {

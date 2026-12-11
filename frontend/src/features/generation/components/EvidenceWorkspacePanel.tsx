@@ -333,24 +333,48 @@ export const EvidenceWorkspacePanel: React.FC<EvidenceWorkspacePanelProps> = ({ 
       {intel && intel.findings && intel.findings.length > 0 && (() => {
         const activeFindings = intel.findings.filter((f) => f.reviewStatus !== 'REJECTED');
         const screenFinding = activeFindings.find((f) => f.type === 'SCREEN');
-        const fields = activeFindings.filter((f) => f.type === 'FIELD_DEFINITION' || f.type === 'SCREEN_FIELD');
-        const cols = activeFindings.filter((f) => f.type === 'TABLE_COLUMN' || f.type === 'TABLE_COLUMNS');
-        const btns = activeFindings.filter((f) => f.type === 'BUTTON' || f.type === 'ACTION_CANDIDATE');
-        const statuses = activeFindings.filter((f) => f.type === 'STATUS_VALUE');
+        const dedupeByLabel = (arr: EvidenceFinding[]) => {
+          const seen = new Set<string>();
+          return arr.filter((f) => {
+            const lbl = String(f.value?.label || f.value?.name || f.value?.code || f.text || '').trim().toLowerCase();
+            if (!lbl || seen.has(lbl)) return false;
+            seen.add(lbl);
+            return true;
+          });
+        };
+        const fields = dedupeByLabel(activeFindings.filter((f) => f.type === 'FIELD_DEFINITION' || f.type === 'SCREEN_FIELD'));
+        const rawCols = activeFindings.filter((f) => f.type === 'TABLE_COLUMN' || f.type === 'TABLE_COLUMNS');
+        const expandedColEntries: Array<{ key: string; label: string; finding: EvidenceFinding }> = [];
+        const seenCols = new Set<string>();
+        for (const f of rawCols) {
+          const colList = Array.isArray(f.value?.columns)
+            ? f.value.columns
+            : [String(f.value?.label || f.value?.name || f.text || '')];
+          for (const rawC of colList) {
+            const c = String(rawC || '').trim();
+            if (!c || seenCols.has(c.toLowerCase())) continue;
+            seenCols.add(c.toLowerCase());
+            expandedColEntries.push({ key: `${f.findingId}-${c}`, label: c, finding: f });
+          }
+        }
+        const btns = dedupeByLabel(activeFindings.filter((f) => f.type === 'BUTTON' || f.type === 'ACTION_CANDIDATE'));
+        const statuses = dedupeByLabel(activeFindings.filter((f) => f.type === 'STATUS_VALUE'));
         const chipLabel = (f: EvidenceFinding) => {
-          if (Array.isArray(f.value?.columns)) return f.value.columns.join(', ');
           const base = String(f.value?.label || f.value?.name || f.value?.code || f.text || '').trim();
           const t = String(f.value?.type || '').trim();
-          if (base && t && t !== 'Unknown' && t !== 'String' && (f.type === 'FIELD_DEFINITION' || f.type === 'SCREEN_FIELD')) {
-            return `${base} · ${t}`;
+          const tags: string[] = [];
+          if (t && t !== 'Unknown' && t !== 'String' && (f.type === 'FIELD_DEFINITION' || f.type === 'SCREEN_FIELD')) {
+            tags.push(t);
           }
-          return base;
+          if (f.value?.readonly || f.value?.controlType === 'display') tags.push('read-only');
+          if (Array.isArray(f.value?.options) && f.value.options.length > 0) tags.push(`${f.value.options.length} options`);
+          return tags.length > 0 ? `${base} · ${tags.join(', ')}` : base;
         };
         const groups = [
-          { title: 'Detected Fields', items: fields, bg: '#EFF6FF', color: '#1D4ED8', border: '#BFDBFE' },
-          { title: 'Table Columns', items: cols, bg: '#F0FDF4', color: '#166534', border: '#BBF7D0' },
-          { title: 'Actions / Buttons', items: btns, bg: '#F5F3FF', color: '#6D28D9', border: '#DDD6FE' },
-          { title: 'Statuses', items: statuses, bg: '#FFFBEB', color: '#B45309', border: '#FDE68A' }
+          { title: 'Detected Fields', items: fields.map((f) => ({ key: f.findingId, label: chipLabel(f) || f.type, finding: f })), bg: '#EFF6FF', color: '#1D4ED8', border: '#BFDBFE' },
+          { title: 'Table Columns', items: expandedColEntries, bg: '#F0FDF4', color: '#166534', border: '#BBF7D0' },
+          { title: 'Actions / Buttons', items: btns.map((f) => ({ key: f.findingId, label: chipLabel(f) || f.type, finding: f })), bg: '#F5F3FF', color: '#6D28D9', border: '#DDD6FE' },
+          { title: 'Statuses', items: statuses.map((f) => ({ key: f.findingId, label: chipLabel(f) || f.type, finding: f })), bg: '#FFFBEB', color: '#B45309', border: '#FDE68A' }
         ].filter((g) => g.items.length > 0);
         if (groups.length === 0 && !screenFinding) return null;
         return (
@@ -372,15 +396,15 @@ export const EvidenceWorkspacePanel: React.FC<EvidenceWorkspacePanelProps> = ({ 
                     {g.title} ({g.items.length})
                   </div>
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px' }}>
-                    {g.items.slice(0, 12).map((f) => (
-                      <span key={f.findingId} style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '11px', fontWeight: 600, padding: '2px 8px', borderRadius: '999px', backgroundColor: g.bg, color: g.color, border: `1px solid ${g.border}` }}>
-                        <span>{chipLabel(f) || f.type}</span>
+                    {g.items.slice(0, 12).map((entry) => (
+                      <span key={entry.key} style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '11px', fontWeight: 600, padding: '2px 8px', borderRadius: '999px', backgroundColor: g.bg, color: g.color, border: `1px solid ${g.border}` }}>
+                        <span>{entry.label}</span>
                         <button
                           type="button"
                           title="Ignore item"
                           onClick={async () => {
                             try {
-                              await applicationClient.reviewFinding(projectId, f.evidenceId, f.findingId, { decision: 'REJECT', reason: 'Removed by user from preview' });
+                              await applicationClient.reviewFinding(projectId, entry.finding.evidenceId, entry.finding.findingId, { decision: 'REJECT', reason: 'Removed by user from preview' });
                               await refresh();
                               onChanged?.();
                             } catch {}
@@ -451,9 +475,10 @@ export const EvidenceWorkspacePanel: React.FC<EvidenceWorkspacePanelProps> = ({ 
               const procStatus = proc?.processingStatus || item.processingStatus || 'NOT_PROCESSED';
               const isImage = ['PNG', 'JPEG', 'WEBP'].includes(String(item.detectedType || '').toUpperCase()) || String(item.mimeType || '').startsWith('image/');
               const isFailed = procStatus === 'FAILED';
-              const isZeroFindings = !isFailed && findingCount === 0;
-              const rowBg = isFailed ? '#FEF2F2' : isZeroFindings ? '#FFFBEB' : '#FFFFFF';
-              const rowBorder = isFailed ? '#FECACA' : isZeroFindings ? '#FDE68A' : '#E2E8F0';
+              const isScanning = ['NOT_PROCESSED', 'PENDING', 'PROCESSING', 'QUEUED', 'RUNNING'].includes(procStatus);
+              const isZeroFindings = !isFailed && !isScanning && findingCount === 0;
+              const rowBg = isFailed ? '#FEF2F2' : isScanning ? '#EFF6FF' : isZeroFindings ? '#FFFBEB' : '#FFFFFF';
+              const rowBorder = isFailed ? '#FECACA' : isScanning ? '#BFDBFE' : isZeroFindings ? '#FDE68A' : '#E2E8F0';
               const status = STATUS_STYLE[item.reviewStatus];
 
               const byType = new Map<string, number>();
@@ -491,9 +516,13 @@ export const EvidenceWorkspacePanel: React.FC<EvidenceWorkspacePanelProps> = ({ 
                       <div style={{ fontWeight: 600, color: '#0F172A', wordBreak: 'break-word' }}>
                         {item.originalFilename} <span style={{ fontWeight: 400, color: '#64748B' }}>· {formatBytes(item.sizeBytes)}</span>
                       </div>
-                      {isFailed || isZeroFindings ? (
-                        <div style={{ color: isFailed ? '#991B1B' : '#92400E', fontSize: '11.5px', marginTop: '2px' }}>
-                          {isFailed ? 'Scan failed — click Retry' : 'Uploaded — no readable labels detected'}
+                      {isFailed || isScanning || isZeroFindings ? (
+                        <div style={{ color: isFailed ? '#991B1B' : isScanning ? '#1D4ED8' : '#92400E', fontSize: '11.5px', marginTop: '2px' }}>
+                          {isFailed
+                            ? 'Scan failed — click Retry'
+                            : isScanning
+                              ? 'Scanning screenshot for fields, tables & actions…'
+                              : 'Uploaded — no readable labels detected'}
                         </div>
                       ) : (
                         <div style={{ color: '#166534', fontSize: '11.5px', marginTop: '2px' }}>

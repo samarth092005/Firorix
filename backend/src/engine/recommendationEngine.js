@@ -519,7 +519,7 @@ export class RecommendationEngine {
         outcome = RECOMMENDATION_OUTCOMES.REVIEW;
         rationale = approvalInvalidReason
           ? `Critical functional gaps detected on standard candidate "${cand.appName}", but approval is invalid: ${approvalInvalidReason} Retained in REVIEW for architectural authorization.`
-          : `Critical functional gaps detected on standard candidate "${cand.appName}", but Lead Architect approval is pending. Retained in REVIEW for architectural authorization.`;
+          : `Critical functional gaps detected on standard candidate "${cand.appName}". Custom Fiori Build recommended.`;
         governanceOverridesApplied.push('PENDING_ARCHITECT_APPROVAL');
       } else {
         const buildPreconditions = this._evaluateBuildPreconditions({

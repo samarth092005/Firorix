@@ -53,7 +53,15 @@ export class SemanticArchetypeEngine {
       return DOMAIN_ARCHETYPES.BASIS;
     }
 
-    // 2. PM - Plant Maintenance & Asset Operations
+    // 2. HCM - Human Capital Management & Employee Master (check before PM so "Employee Maintenance" resolves to HCM)
+    if (
+      /^(CAT|PA[0-9]|PB[0-9]|PT[0-9]|PU[0-9]|PPOME|HR|HCM|EMP)/i.test(effectiveT) ||
+      /time sheet|timesheet|personnel|employee|qualification|designation|date of joining|labor|payroll|attendance|cross-application time|\bleave\b/i.test(combined)
+    ) {
+      return DOMAIN_ARCHETYPES.HCM;
+    }
+
+    // 3. PM - Plant Maintenance & Asset Operations
     if (
       /^(IW|IE|IL|IH|IP|IB|IA|IR|PM)/i.test(effectiveT) ||
       /maintenance order|plant maintenance|equipment master|functional location|maintenance notification|asset maintenance|preventive maintenance|work order/i.test(combined)
@@ -77,13 +85,7 @@ export class SemanticArchetypeEngine {
       return DOMAIN_ARCHETYPES.WM;
     }
 
-    // 5. HCM - Human Capital Management & Time Recording
-    if (
-      /^(CAT|PA[0-9]|PB[0-9]|PT[0-9]|PU[0-9]|PPOME|HR|HCM)/i.test(effectiveT) ||
-      /time sheet|timesheet|personnel|employee master|labor|payroll|attendance|cross-application time|leave/i.test(combined)
-    ) {
-      return DOMAIN_ARCHETYPES.HCM;
-    }
+    // 5. (HCM checked earlier before PM)
 
     // 6. MM - Materials Management & Purchasing
     if (

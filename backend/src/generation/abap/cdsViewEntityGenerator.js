@@ -9,6 +9,7 @@
 import { createAbapArtifact, ABAP_ARTIFACT_TYPES } from './abapArtifactContract.js';
 import { RAP_PROFILES } from '../architecture/architectureContract.js';
 import { toDdicFieldName } from './persistenceTableGenerator.js';
+import { buildAppSpec } from '../spec/appSpecBuilder.js';
 
 export function formatCdsViewName(prefixTag, rawName) {
   const clean = String(rawName || 'ENTITY')
@@ -38,7 +39,8 @@ export function formatChildCdsViewName(prefixTag, rootName, childName) {
 
 export function generateCdsEntities(project, architecture) {
   const artifacts = [];
-  const entities = project.dataModelSpec?.entities || [];
+  const appSpec = buildAppSpec(project);
+  const entities = appSpec.entities?.length ? appSpec.entities : (project.dataModelSpec?.entities || []);
   const relationships = project.dataModelSpec?.relationships || [];
   const rootEntity = entities.find((e) => e.entityType === 'ROOT' || e.isRoot) || entities[0];
   if (!rootEntity) return artifacts;
@@ -125,7 +127,7 @@ export function generateCdsEntities(project, architecture) {
       const parentCds = parentNames?.interfaceName || rootInterfaceName;
       const rootKeyField = (rootEntity.fields || []).find((f) => f.isKey)?.name || `${rootEntity.name}UUID`;
       const parentField = parentRel.mapping?.[0]?.sourceField || rootKeyField;
-      const childParentKey = (ent.fields || []).find((f) => f.semanticRole === 'PARENT_KEY' || f.name === parentField)?.name || parentField;
+      const childParentKey = (ent.fields || []).find((f) => f.semanticRole === 'PARENT_KEY' || f.name === parentField || /^parent_?uuid$/i.test(f.name))?.name || parentField;
       const childField = parentRel.mapping?.[0]?.targetField || childParentKey;
       cds += `  association to parent ${parentCds} as _${rootEntity.name}\n`;
       cds += `    on $projection.${childField} = _${rootEntity.name}.${parentField}\n`;
@@ -166,15 +168,18 @@ export function generateCdsEntities(project, architecture) {
     cds += `  local_last_changed_at as LocalLastChangedAt,\n\n`;
 
     // Association exposures
-    cds += `  /* Associations & Compositions */\n`;
-    for (const relName of exposedAssocs) {
-      cds += `  ${relName},\n`;
-    }
-    if (!isRoot && parentRel) {
-      cds += `  _${rootEntity.name}\n`;
+    if (exposedAssocs.length > 0 || (!isRoot && parentRel)) {
+      cds += `  /* Associations & Compositions */\n`;
+      for (const relName of exposedAssocs) {
+        cds += `  ${relName},\n`;
+      }
+      if (!isRoot && parentRel) {
+        cds += `  _${rootEntity.name}\n`;
+      } else {
+        cds = cds.replace(/,(\s*)$/, '$1');
+      }
     } else {
-      // Remove trailing comma even when followed by comments/blank lines
-      cds = cds.replace(/,(\s*(?:\/\*[\s\S]*?\*\/\s*)*)$/, '$1');
+      cds = cds.replace(/,(\s*)$/, '$1');
     }
 
     cds += `}\n`;
@@ -337,12 +342,38 @@ export function generateCdsEntities(project, architecture) {
       mde += `  ]\n\n`;
     }
 
+    const mdeActions = [];
+    if (isRoot) {
+      const seenMdeActions = new Set();
+      const confirmedActionReqs = (project.requirementsSpec?.items || []).filter(
+        (r) => (r.status === 'CONFIRMED' || r.status === 'APPROVED') && r.category === 'ACTION'
+      );
+      const customUiActs = project.requirementsSpec?.uiPreferences?.customActions || [];
+      for (const actEntry of [
+        ...confirmedActionReqs.map((r) => r.title),
+        ...customUiActs.map((a) => (typeof a === 'string' ? a : (a?.label || a?.title || a?.name || '')))
+      ]) {
+        if (!actEntry) continue;
+        let clean = String(actEntry)
+          .replace(/^(action|validation|determination)\s*:\s*/i, '')
+          .replace(/[^a-zA-Z0-9]/g, '');
+        if (clean.toLowerCase().startsWith('execute')) clean = clean.slice(7);
+        const dataAction = `execute${clean || 'Action'}`.slice(0, 30);
+        if (seenMdeActions.has(dataAction.toUpperCase())) continue;
+        seenMdeActions.add(dataAction.toUpperCase());
+        mdeActions.push({ dataAction, label: String(actEntry).replace(/'/g, "''") });
+      }
+    }
+
     let lineItemPos = 10;
     let identPos = 10;
     for (const f of ent.fields || []) {
+      const actionEntries = isRoot && lineItemPos === 10 && mdeActions.length > 0
+        ? mdeActions.map((a, idx) => `, { position: ${lineItemPos + idx + 1}, type: #FOR_ACTION, dataAction: '${a.dataAction}', label: '${a.label}' }`).join('')
+        : '';
       mde += `  @UI: {\n`;
-      mde += `    lineItem: [ { position: ${lineItemPos}, label: '${f.label || f.name}' } ],\n`;
-      mde += `    identification: [ { position: ${identPos}, label: '${f.label || f.name}' } ]\n`;
+      mde += `    lineItem: [ { position: ${lineItemPos}, label: '${f.label || f.name}' }${actionEntries} ],\n`;
+      mde += `    identification: [ { position: ${identPos}, label: '${f.label || f.name}' }${actionEntries} ]\n`;
       if (f.semanticRole === 'DOCUMENT_NUMBER' || f.isKey || lineItemPos <= 20) {
         mde += `   ,selectionField: [ { position: ${lineItemPos} } ]\n`;
       }

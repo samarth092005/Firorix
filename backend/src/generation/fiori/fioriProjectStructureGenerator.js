@@ -10,6 +10,8 @@ import { buildODataMetadataXml } from '../preview/mockODataMetadata.js';
 import { buildInteractiveFioriPreviewHtml } from '../preview/fioriHorizonTemplate.js';
 import { formatCdsViewName } from '../abap/cdsViewEntityGenerator.js';
 import { buildProjectMockDataMap } from '../preview/domainMockDataBuilder.js';
+import { resolveProjectRuleSpecs, resolveActionLifecycleRules } from '../requirements/ruleSpecEngine.js';
+import { buildAppSpec } from '../spec/appSpecBuilder.js';
 
 function buildSampleMockRows(entity, count = 5) {
   const rows = [];
@@ -445,6 +447,9 @@ server:
 
   // 5d. Zero-dependency Local OData V4 Mock Server (mockserver.js) + Integrated Runner (start.js)
   const entityNames = (project.dataModelSpec?.entities || []).map((e) => e.name);
+  const rootEntityForRules = (project.dataModelSpec?.entities || []).find((e) => e.entityType === 'ROOT' || e.isRoot) || project.dataModelSpec?.entities?.[0];
+  const ruleSpecs = resolveProjectRuleSpecs(project, rootEntityForRules?.fields || []);
+  const actionRules = resolveActionLifecycleRules(project, rootEntityForRules?.fields || []);
   const mockServerJs = `const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -454,6 +459,45 @@ const SERVICE_URI = '${mainServiceUri}';
 const METADATA_PATH = path.join(__dirname, 'webapp', 'localService', 'metadata.xml');
 const MOCKDATA_DIR = path.join(__dirname, 'webapp', 'localService', 'mockdata');
 const ENTITIES = ${JSON.stringify(entityNames)};
+const RULE_SPECS = ${JSON.stringify(ruleSpecs)};
+const ACTION_RULES = ${JSON.stringify(actionRules)};
+
+function applyAndValidateRules(row) {
+  for (const r of RULE_SPECS) {
+    if (r.type === 'FORMULA' && r.targetField && r.leftField && r.rightField) {
+      const lv = Number(row[r.leftField]);
+      const rv = Number(row[r.rightField]);
+      if (!Number.isNaN(lv) && !Number.isNaN(rv)) {
+        row[r.targetField] = r.operator === '+' ? Number((lv + rv).toFixed(3)) : Number((lv - rv).toFixed(3));
+      }
+    }
+  }
+  for (const r of RULE_SPECS) {
+    if (r.type === 'REQUIRED' && r.field) {
+      const val = row[r.field];
+      if (val === undefined || val === null || String(val).trim() === '') {
+        return r.message || (r.field + ' is required.');
+      }
+    }
+    if (r.type === 'COMPARE_FIELDS' && r.leftField && r.rightField) {
+      const lv = Number(row[r.leftField]);
+      const rv = Number(row[r.rightField]);
+      if (!Number.isNaN(lv) && !Number.isNaN(rv)) {
+        if (r.operator === '>' && lv > rv) return r.message || (r.leftField + ' cannot exceed ' + r.rightField);
+        if (r.operator === '>=' && lv >= rv) return r.message || (r.leftField + ' must be less than ' + r.rightField);
+        if (r.operator === '<' && lv < rv) return r.message || (r.leftField + ' cannot be less than ' + r.rightField);
+      }
+    }
+    if (r.type === 'RANGE' && r.field) {
+      const nv = Number(row[r.field]);
+      if (!Number.isNaN(nv)) {
+        if (r.min !== undefined && nv < r.min) return r.message || (r.field + ' must be >= ' + r.min);
+        if (r.max !== undefined && nv > r.max) return r.message || (r.field + ' must be <= ' + r.max);
+      }
+    }
+  }
+  return null;
+}
 
 const MOCK_STORE = {};
 
@@ -547,6 +591,10 @@ function handleSubRequest(method, rawUrl, rawBody) {
       const uuidKey = Object.keys(sample).find((k) => /uuid$/i.test(k));
       const id = makeUuid();
       const created = { ...(uuidKey ? { [uuidKey]: id } : { ID: id }), ...parsed };
+      const ruleErr = applyAndValidateRules(created);
+      if (ruleErr) {
+        return { status: 400, headers: { 'Content-Type': 'application/json; charset=utf-8' }, body: JSON.stringify({ error: { code: 'VALIDATION_ERROR', message: ruleErr } }) };
+      }
       rows.unshift(created);
       writeMockRows(entityName, rows);
       return { status: 201, headers: { 'Content-Type': 'application/json; charset=utf-8' }, body: JSON.stringify({ '@odata.context': '$metadata#' + entityName + '/$entity', ...created }) };
@@ -558,13 +606,39 @@ function handleSubRequest(method, rawUrl, rawBody) {
         // Bound action (e.g. draftEdit, draftActivate, executeApprove)
         if (m === 'POST') {
           const targetRow = rows[targetIdx] || {};
-          const nextStatus = /approve|release|confirm|accept/i.test(tail)
-            ? 'APPROVED'
-            : /reject|cancel|decline/i.test(tail)
-              ? 'REJECTED'
-              : /submit/i.test(tail)
-                ? 'SUBMITTED'
-                : null;
+          const actionRule = ACTION_RULES.find((ar) => {
+            const cleanAct = String(ar.actionLabel || '').replace(/[^A-Za-z0-9]/g, '').toLowerCase();
+            return tail.toLowerCase().includes(cleanAct) || cleanAct.includes(tail.replace(/^execute/i, '').toLowerCase());
+          });
+          if (actionRule) {
+            const statusFieldKey = Object.keys(targetRow).find((k) => /status|state/i.test(k));
+            const curStatus = String(statusFieldKey ? targetRow[statusFieldKey] : (targetRow.OverallStatus || '')).toUpperCase();
+            if (actionRule.blockedFrom && actionRule.blockedFrom.some((s) => String(s).toUpperCase() === curStatus)) {
+              return { status: 400, headers: { 'Content-Type': 'application/json; charset=utf-8' }, body: JSON.stringify({ error: { code: 'INVALID_TRANSITION', message: 'Action not allowed in status ' + curStatus } }) };
+            }
+            if (actionRule.allowedFrom && actionRule.allowedFrom.length > 0 && curStatus && !actionRule.allowedFrom.some((s) => String(s).toUpperCase() === curStatus)) {
+              return { status: 400, headers: { 'Content-Type': 'application/json; charset=utf-8' }, body: JSON.stringify({ error: { code: 'INVALID_TRANSITION', message: 'Action requires status: ' + actionRule.allowedFrom.join(', ') } }) };
+            }
+            for (const p of (actionRule.parameters || [])) {
+              if (p.mandatory !== false && (parsed[p.name] === undefined || String(parsed[p.name]).trim() === '')) {
+                return { status: 400, headers: { 'Content-Type': 'application/json; charset=utf-8' }, body: JSON.stringify({ error: { code: 'PARAM_REQUIRED', message: (p.label || p.name) + ' is required.' } }) };
+              }
+              if (parsed[p.name] !== undefined && Object.prototype.hasOwnProperty.call(targetRow, p.name)) {
+                targetRow[p.name] = parsed[p.name];
+              }
+            }
+          }
+          const nextStatus = actionRule?.targetStatus || (
+            /approve|release|confirm|accept/i.test(tail)
+              ? 'APPROVED'
+              : /reject|cancel|decline/i.test(tail)
+                ? 'REJECTED'
+                : /submit/i.test(tail)
+                  ? 'SUBMITTED'
+                  : /close/i.test(tail)
+                    ? 'CLOSED'
+                    : null
+          );
           if (nextStatus) {
             for (const k of Object.keys(targetRow)) {
               if (/status|state/i.test(k)) targetRow[k] = nextStatus;
@@ -591,7 +665,15 @@ function handleSubRequest(method, rawUrl, rawBody) {
         return { status: 204, headers: { 'Content-Type': 'application/json' }, body: '' };
       }
       if (m === 'PATCH' || m === 'PUT') {
-        if (rows[targetIdx]) { Object.assign(rows[targetIdx], parsed); writeMockRows(entityName, rows); }
+        if (rows[targetIdx]) {
+          const candidate = { ...rows[targetIdx], ...parsed };
+          const ruleErr = applyAndValidateRules(candidate);
+          if (ruleErr) {
+            return { status: 400, headers: { 'Content-Type': 'application/json; charset=utf-8' }, body: JSON.stringify({ error: { code: 'VALIDATION_ERROR', message: ruleErr } }) };
+          }
+          Object.assign(rows[targetIdx], candidate);
+          writeMockRows(entityName, rows);
+        }
         const updated = rows[targetIdx] || parsed;
         return { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8' }, body: JSON.stringify({ '@odata.context': '../$metadata#' + entityName + '/$entity', ...updated }) };
       }
@@ -1284,6 +1366,48 @@ npm run build
     objectName: 'README_FIORI',
     filePath: 'README_FIORI.md',
     content: readme,
+    language: 'MARKDOWN',
+    sourceEntityIds: [rootEntity.entityId]
+  }));
+
+  const appSpec = buildAppSpec(project);
+  const specLines = [
+    `# Functional & Technical Specification — ${appSpec.tcode}`,
+    '',
+    `- **Project ID:** ${appSpec.projectId}`,
+    `- **Floorplan:** ${appSpec.ui?.floorplan || 'LIST_REPORT_OBJECT_PAGE'}`,
+    `- **App Title:** ${appSpec.ui?.pageTitle || appTitle}`,
+    '',
+    '## 1. Data Model Entities',
+    ...appSpec.entities.flatMap((e) => [
+      `### ${e.name} (${e.entityType || (e.isRoot ? 'ROOT' : 'CHILD')})`,
+      '| Field | Label | ABAP Type | Key | Mandatory |',
+      '|---|---|---|---|---|',
+      ...(e.fields || []).map((f) => `| ${f.name} | ${f.label || f.name} | ${f.type || 'abap.char'} | ${f.isKey ? 'Yes' : 'No'} | ${f.isMandatory ? 'Yes' : 'No'} |`),
+      ''
+    ]),
+    '## 2. Business Rules & Validations',
+    ...(appSpec.rules.length > 0
+      ? appSpec.rules.map((r) => `- **${r.ruleType}** (${r.requirementId || 'RULE'}): ${r.errorMessage || r.title || ''}`)
+      : ['- No structured validation rules defined.']),
+    '',
+    '## 3. Actions & Status Transitions',
+    ...(appSpec.actions.length > 0
+      ? appSpec.actions.map((a) => `- **${a.label}** (${a.methodName})${a.parameters?.length ? ` · Params: ${a.parameters.map((p) => p.label || p.name).join(', ')}` : ''}${a.targetStatus ? ` → ${a.targetStatus}` : ''}`)
+      : ['- Standard CRUD actions only.']),
+    '',
+    '## 4. Object Page Sections',
+    ...(appSpec.sections.length > 0
+      ? appSpec.sections.map((s) => `- **${s.label}:** ${(s.fields || []).join(', ')}`)
+      : ['- Default Header & Audit sections.'])
+  ];
+
+  artifacts.push(createFioriArtifact({
+    projectId: project.projectId,
+    artifactType: FIORI_ARTIFACT_TYPES.FIORI_DOCUMENTATION,
+    objectName: 'FUNCTIONAL_TECHNICAL_SPEC',
+    filePath: 'docs/FUNCTIONAL_TECHNICAL_SPEC.md',
+    content: specLines.join('\n'),
     language: 'MARKDOWN',
     sourceEntityIds: [rootEntity.entityId]
   }));

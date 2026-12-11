@@ -69,16 +69,17 @@ export class RequirementsService {
       throw err;
     }
 
-    const items = project.requirementsSpec?.items || [];
+    const allItems = project.requirementsSpec?.items || [];
+    const activeItems = allItems.filter((r) => !r.isSuperseded);
     const conflicts = project.requirementsSpec?.conflicts || [];
-    const summary = this.computeRequirementsSummary(items, conflicts);
+    const summary = this.computeRequirementsSummary(allItems, conflicts);
 
     return {
       success: true,
       projectId,
-      totalCount: items.filter((r) => !r.isSuperseded).length,
+      totalCount: activeItems.length,
       summary,
-      requirements: items,
+      requirements: activeItems,
       businessProcessUnderstanding: project.requirementsSpec?.businessProcessUnderstanding || null,
       dataRequirements: project.requirementsSpec?.dataRequirements || null,
       clarificationQuestions: project.requirementsSpec?.clarificationQuestions || [],

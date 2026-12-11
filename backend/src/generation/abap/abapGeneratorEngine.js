@@ -88,8 +88,10 @@ export class AbapGeneratorEngine {
 
     const generatedArtifacts = [];
 
-    // 1. Persistence Tables
-    const tables = generatePersistenceTables(project, architecture);
+    // 1. Persistence Tables (skip CREATE TABLE DDL for existing S21 Z-tables)
+    const hasOnlyExistingTables = (project.dataModelSpec?.entities || []).length > 0 &&
+      (project.dataModelSpec?.entities || []).every((e) => e.persistenceStrategy === 'EXISTING_TABLE');
+    const tables = hasOnlyExistingTables ? [] : generatePersistenceTables(project, architecture);
     generatedArtifacts.push(...tables);
 
     // 2. CDS View Entities (Interface, Projection, MDE)

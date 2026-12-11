@@ -393,22 +393,42 @@ export function findingsFromVision({ evidenceId, providerId, screen, sourceFilen
     }));
   }
 
+  const GUI_CHROME_BUTTONS = new Set([
+    'more', 'back', 'exit', 'enter', 'continue', 'system', 'help', 'goto', 'extras', 'edit', 'cancel'
+  ]);
   for (const f of Array.isArray(screen.fields) ? screen.fields : []) {
     if (!f || typeof f.label !== 'string' || !f.label.trim()) { warnings.push('Dropped a field without a label.'); continue; }
-    out.push(make(evidenceId, method, FINDING_TYPES.SCREEN_FIELD, `${norm(title)}.${norm(f.label)}`, {
+    const lbl = f.label.trim();
+    if (f.isDescriptionText === true || /^\/\s*\d+$/.test(lbl)) continue;
+    const isReadOnly = Boolean(f.readonly || f.controlType === 'display');
+    const isMandatory = typeof f.mandatory === 'boolean' ? f.mandatory : false;
+    const hasF4 = Boolean(f.f4Help);
+    const section = typeof f.section === 'string' && f.section.trim() ? f.section.trim() : null;
+    const options = Array.isArray(f.options) ? f.options.map((o) => String(o || '').trim()).filter(Boolean) : [];
+    out.push(make(evidenceId, method, FINDING_TYPES.SCREEN_FIELD, `${norm(title)}.${norm(lbl)}`, {
       screen: title || null,
-      label: f.label.trim(),
+      label: lbl,
       sampleValue: typeof f.value === 'string' ? f.value : null,
-      controlType: typeof f.controlType === 'string' ? f.controlType : null
+      controlType: typeof f.controlType === 'string' ? f.controlType : null,
+      mandatory: isMandatory,
+      ...(hasF4 ? { f4Help: true } : {}),
+      ...(section ? { section } : {}),
+      ...(isReadOnly ? { readonly: true } : {}),
+      ...(options.length > 0 ? { options } : {})
     }, {
       location: locWithScreenshot({ region: bbox(f.bbox) }), confidence: conf(f.confidence, 0.65), rule: 'VISION_FIELD',
       provenance: prov,
-      uncertainty: ['Visible label only: technical name, type and optionality are unknown.']
+      uncertainty: isMandatory
+        ? ['Required marker detected on screenshot; technical DDIC name requires confirmation.']
+        : ['Visible label only: technical name and type require confirmation.']
     }));
   }
   for (const b of Array.isArray(screen.buttons) ? screen.buttons : []) {
     if (!b || typeof b.label !== 'string' || !b.label.trim()) continue;
-    out.push(make(evidenceId, method, FINDING_TYPES.ACTION_CANDIDATE, `${norm(title)}.${norm(b.label)}`, { label: b.label.trim(), screen: title || null }, {
+    const btnLabel = b.label.trim();
+    const btnKey = btnLabel.toLowerCase().replace(/\s*\(f\d+\)\s*$/i, '').trim();
+    if (GUI_CHROME_BUTTONS.has(btnKey)) continue;
+    out.push(make(evidenceId, method, FINDING_TYPES.ACTION_CANDIDATE, `${norm(title)}.${norm(btnLabel)}`, { label: btnLabel, screen: title || null }, {
       location: locWithScreenshot({ region: bbox(b.bbox) }), confidence: conf(b.confidence, 0.6), rule: 'VISION_BUTTON',
       provenance: prov,
       uncertainty: ['A visible button does not define the action’s business effect.']
@@ -416,7 +436,8 @@ export function findingsFromVision({ evidenceId, providerId, screen, sourceFilen
   }
   for (const t of Array.isArray(screen.tables) ? screen.tables : []) {
     if (!t || !Array.isArray(t.columns) || t.columns.length === 0) continue;
-    const cols = t.columns.map(String);
+    const cols = t.columns.map((c) => String(c || '').trim()).filter(Boolean);
+    if (cols.length === 0) continue;
     out.push(make(evidenceId, method, FINDING_TYPES.TABLE_COLUMNS, `${norm(title)}.${norm(t.title || 'table')}`, {
       screen: title || null,
       ...(t.title ? { title: String(t.title).trim() } : {}),

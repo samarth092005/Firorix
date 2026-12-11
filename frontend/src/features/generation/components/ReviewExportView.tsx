@@ -477,7 +477,9 @@ export const ReviewExportView: React.FC<ReviewExportViewProps> = ({
                   • {a.filePath || a.objectName || a.name}
                 </div>
               ))}
-              <div>• .abapgit.xml</div>
+              {!artList.some((a: any) => (a.filePath || a.objectName || a.name) === '.abapgit.xml') && (
+                <div>• .abapgit.xml</div>
+              )}
               <div>• docs/TRACEABILITY.md</div>
               <div>• docs/ARCHITECTURE.md</div>
               <div>• docs/ECLIPSE_ADT_HANDOVER_SOP.md</div>

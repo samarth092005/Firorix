@@ -29,12 +29,22 @@ export const LaunchpadView: React.FC<LaunchpadViewProps> = ({
   const reqDone =
     Boolean(reqSpecAny?.approvedAt || reqSpecAny?.approval?.approved || reqSpecAny?.status === 'APPROVED') ||
     (reqItems.length > 0 && reqItems.every((r) => ['CONFIRMED', 'APPROVED', 'DEFERRED', 'REJECTED'].includes(r.status)));
+  const lifecycle = project.lifecycleStatus || '';
+  const rawRegistry = project.artifactRegistry?.artifacts;
+  const hasArtifacts = Array.isArray(rawRegistry)
+    ? rawRegistry.length > 0
+    : Boolean(rawRegistry && Object.keys(rawRegistry).length > 0);
+  const modelValidated =
+    project.dataModelSpec?.status === 'VALIDATED' ||
+    ['DATA_MODEL_VALIDATED', 'APPROVED_FOR_GENERATION', 'READY_FOR_GENERATION', 'GENERATED', 'VALIDATION_COMPLETED', 'EXPORTED'].includes(lifecycle) ||
+    hasArtifacts;
   const modelDone =
-    (project.dataModelSpec?.entities?.length || 0) > 0 ||
-    ((project as any).domainModelSpec?.entities?.length || 0) > 0;
+    reqDone &&
+    modelValidated &&
+    ((project.dataModelSpec?.entities?.length || 0) > 0 ||
+      ((project as any).domainModelSpec?.entities?.length || 0) > 0);
   const stage1Done = reqDone && modelDone;
 
-  const lifecycle = project.lifecycleStatus || '';
   const stage2Done =
     Boolean(project.approvedBy) ||
     lifecycle === 'APPROVED_FOR_GENERATION' ||
@@ -43,10 +53,6 @@ export const LaunchpadView: React.FC<LaunchpadViewProps> = ({
     lifecycle === 'VALIDATION_COMPLETED' ||
     lifecycle === 'EXPORTED';
 
-  const rawRegistry = project.artifactRegistry?.artifacts;
-  const hasArtifacts = Array.isArray(rawRegistry)
-    ? rawRegistry.length > 0
-    : Boolean(rawRegistry && Object.keys(rawRegistry).length > 0);
   const stage3Done = hasArtifacts || lifecycle === 'GENERATED' || lifecycle === 'VALIDATION_COMPLETED' || lifecycle === 'EXPORTED';
   const previewDone =
     lifecycle === 'VALIDATION_COMPLETED' ||

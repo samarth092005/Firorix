@@ -86,6 +86,7 @@ const RequirementsDesignerLegacy: React.FC<RequirementsDesignerProps> = ({
   const [functionalApproved, setFunctionalApproved] = useState<boolean>(false);
   const [uiApproved, setUiApproved] = useState<boolean>(() => Boolean(project.requirementsSpec?.uiPreferences?.uiApproved));
   const [customActionInput, setCustomActionInput] = useState<string>('');
+  const [customColumnInput, setCustomColumnInput] = useState<string>('');
 
   // Case 3 Custom Z*/Y* Intent & AI Blueprint Synthesis (only shown for Z*/Y* T-Codes)
   const isCustomZTcode = /^[ZY]/i.test((project.sourceTransactionCode || '').trim());
@@ -102,6 +103,7 @@ const RequirementsDesignerLegacy: React.FC<RequirementsDesignerProps> = ({
     return Boolean((project.requirementsSpec as any)?.approval?.approved);
   });
   const [showDetailedFindings, setShowDetailedFindings] = useState<boolean>(false);
+  const [openQuestionAnswers, setOpenQuestionAnswers] = useState<Record<string, string>>({});
   const [findingsSummary, setFindingsSummary] = useState<FindingsSummarySnapshot>({
     findings: 0,
     awaitingReview: 0,
@@ -945,6 +947,29 @@ const RequirementsDesignerLegacy: React.FC<RequirementsDesignerProps> = ({
             )}
           </div>
 
+          <div
+            data-testid="screenshot-upload-guide"
+            style={{
+              marginBottom: '12px',
+              padding: '10px 14px',
+              borderRadius: '8px',
+              backgroundColor: '#F8FAFC',
+              border: '1px solid #E2E8F0',
+              fontSize: '12px',
+              color: '#334155'
+            }}
+          >
+            <div style={{ fontWeight: 700, color: '#0F172A', marginBottom: '4px' }}>
+              Recommended Screenshots (3–5 full SAP GUI screens with sample data):
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '6px' }}>
+              <span>1. <strong>Initial Screen</strong> — selection fields, radio options, main buttons</span>
+              <span>2. <strong>Header / Detail Screen</strong> — required markers &amp; read-only fields</span>
+              <span>3. <strong>Items / Tabs</strong> — table control columns or weighment/vehicle tabs</span>
+              <span>4. <strong>ALV Report / Popup</strong> — list columns, filters &amp; confirmation dialogs</span>
+            </div>
+          </div>
+
           <EvidenceWorkspacePanel
             projectId={project.projectId}
             refreshKey={findingsRefreshKey}
@@ -958,10 +983,44 @@ const RequirementsDesignerLegacy: React.FC<RequirementsDesignerProps> = ({
               } finally {
                 setEvidenceProcessing(false);
                 setFindingsRefreshKey((k) => k + 1);
+                setShowDetailedFindings(true);
                 void loadRequirements();
               }
             }}
           />
+
+          <div style={{ marginTop: '12px' }}>
+            <button
+              type="button"
+              onClick={() => setShowDetailedFindings((v) => !v)}
+              style={{
+                padding: '6px 12px',
+                borderRadius: '6px',
+                border: '1px solid #CBD5E1',
+                backgroundColor: '#F8FAFC',
+                color: '#0F172A',
+                fontSize: '12px',
+                fontWeight: 600,
+                cursor: 'pointer'
+              }}
+            >
+              {showDetailedFindings ? 'Hide Extraction Review Table ▲' : 'Review Extracted Fields, Tables & Actions ▼'}
+            </button>
+            {showDetailedFindings && (
+              <div style={{ marginTop: '10px' }}>
+                <FindingsReviewPanel
+                  projectId={project.projectId}
+                  requirements={requirements}
+                  refreshKey={findingsRefreshKey}
+                  onSummaryChanged={setFindingsSummary}
+                  onChanged={() => {
+                    setFindingsRefreshKey((k) => k + 1);
+                    void loadRequirements();
+                  }}
+                />
+              </div>
+            )}
+          </div>
 
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap', marginTop: '14px', paddingTop: '12px', borderTop: '1px solid #E2E8F0' }}>
             <button
@@ -1380,6 +1439,62 @@ const RequirementsDesignerLegacy: React.FC<RequirementsDesignerProps> = ({
         </div>
 
         <div style={{ padding: '14px 16px', borderTop: '1px solid #E2E8F0' }}>
+          {Array.isArray((project.requirementsSpec as any)?.clarificationQuestions) &&
+            (project.requirementsSpec as any).clarificationQuestions.length > 0 && (
+              <div
+                style={{
+                  marginBottom: '12px',
+                  padding: '10px 12px',
+                  borderRadius: '8px',
+                  backgroundColor: '#FFFBEB',
+                  border: '1px solid #FDE68A',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '8px'
+                }}
+              >
+                <div style={{ fontSize: '12px', fontWeight: 700, color: '#92400E' }}>
+                  Open Questions from Screenshot Analysis ({(project.requirementsSpec as any).clarificationQuestions.length})
+                </div>
+                {(project.requirementsSpec as any).clarificationQuestions.map((q: any, qIdx: number) => {
+                  const qId = String(q.questionId || q.id || `oq-${qIdx}`);
+                  const qText = typeof q === 'string' ? q : (q.question || q.text || '');
+                  const opts: string[] = Array.isArray(q.options) ? q.options : [];
+                  const chosen = openQuestionAnswers[qId] || q.answer || '';
+                  return (
+                    <div key={qId} style={{ fontSize: '12px', color: '#78350F', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                      <div>
+                        <strong>Q{qIdx + 1}:</strong> {qText}
+                        {chosen && <span style={{ marginLeft: '8px', color: '#15803D', fontWeight: 700 }}>✓ {chosen}</span>}
+                      </div>
+                      {opts.length > 0 && (
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                          {opts.map((opt) => (
+                            <button
+                              key={opt}
+                              type="button"
+                              onClick={() => setOpenQuestionAnswers((prev) => ({ ...prev, [qId]: opt }))}
+                              style={{
+                                padding: '3px 8px',
+                                borderRadius: '6px',
+                                border: chosen === opt ? '1px solid #15803D' : '1px solid #FCD34D',
+                                backgroundColor: chosen === opt ? '#DCFCE7' : '#FFFFFF',
+                                color: chosen === opt ? '#166534' : '#78350F',
+                                fontSize: '11px',
+                                fontWeight: 600,
+                                cursor: 'pointer'
+                              }}
+                            >
+                              {opt}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           {/* R31 Legend + R32/R33 Pre-Approval Checklist */}
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '10px', fontSize: '11.5px', color: '#475569' }}>
             <span>
@@ -2126,7 +2241,7 @@ const RequirementsDesignerLegacy: React.FC<RequirementsDesignerProps> = ({
               const bizFields = allFields.filter((f) => f.type !== 'sysuuid_x16' && !/^(ADMIN_|KEY$)/i.test(String(f.semanticRole || '')) && !/^(CreatedAt|CreatedBy|LastChanged)/i.test(f.name));
               const defaultFields = (bizFields.length > 0 ? bizFields : allFields).slice(0, 6);
               const cols = Array.isArray(p.visibleColumns) && p.visibleColumns.length > 0
-                ? p.visibleColumns.slice(0, 6).map((c) => allFields.find((f) => f.name === c)?.label || c)
+                ? p.visibleColumns.map((c) => allFields.find((f) => f.name === c)?.label || c)
                 : defaultFields.map((f) => f.label || f.name);
               const acts = Array.isArray(p.customActions) ? p.customActions : [];
               const previewBarTitle = fp === 'WORKLIST'
@@ -2391,12 +2506,55 @@ const RequirementsDesignerLegacy: React.FC<RequirementsDesignerProps> = ({
               const prefs: RequirementsUiPreferences = project.requirementsSpec?.uiPreferences || {};
               const rootEntity = project.dataModelSpec?.entities?.find((e) => e.entityType === 'ROOT' || e.isRoot) || project.dataModelSpec?.entities?.[0];
               const entityFields = rootEntity?.fields || [];
-              const businessDefaultFields = entityFields.filter(
+              const evItems = ((project as any).evidenceRegister?.items || []) as Array<{ extraction?: { findings?: Array<any> } }>;
+              const headerColMap = new Map<string, { name: string; label: string }>();
+              const itemColMap = new Map<string, { name: string; label: string }>();
+              for (const item of evItems) {
+                for (const f of item?.extraction?.findings || []) {
+                  if (!f || f.reviewStatus === 'REJECTED') continue;
+                  const v = f.correctedValue || f.value || {};
+                  if (f.type === 'FIELD_DEFINITION' || f.type === 'FIELD' || f.type === 'FORM_FIELD' || f.type === 'INPUT_FIELD') {
+                    const lbl = String(v.label || v.name || '').trim();
+                    const nm = String(v.name || lbl).replace(/[^A-Za-z0-9_]/g, '') || lbl;
+                    if (lbl && !headerColMap.has(nm.toUpperCase())) {
+                      headerColMap.set(nm.toUpperCase(), { name: nm, label: lbl });
+                    }
+                  } else if (f.type === 'TABLE_COLUMNS' && Array.isArray(v.columns)) {
+                    const tName = String(v.tableName || v.title || v.screen || '');
+                    const isReportOrHeader = /\b(report|alv|list|overview|register|header)\b/i.test(tName);
+                    const targetMap = isReportOrHeader ? headerColMap : itemColMap;
+                    for (const col of v.columns) {
+                      const lbl = String(col || '').trim();
+                      const nm = lbl.replace(/[^A-Za-z0-9_]/g, '') || lbl;
+                      if (lbl && !targetMap.has(nm.toUpperCase())) {
+                        targetMap.set(nm.toUpperCase(), { name: nm, label: lbl });
+                      }
+                    }
+                  }
+                }
+              }
+              const evidenceColMap = new Map<string, { name: string; label: string }>([...headerColMap, ...itemColMap]);
+              const mergedFieldMap = new Map<string, { name: string; label?: string; type?: string; semanticRole?: string }>();
+              for (const ef of evidenceColMap.values()) {
+                mergedFieldMap.set(ef.name.toUpperCase(), ef);
+              }
+              if (evidenceColMap.size === 0) {
+                for (const df of entityFields) {
+                  mergedFieldMap.set(df.name.toUpperCase(), df);
+                }
+              }
+              for (const c of Array.isArray(prefs.visibleColumns) ? prefs.visibleColumns : []) {
+                if (!mergedFieldMap.has(String(c).toUpperCase())) {
+                  mergedFieldMap.set(String(c).toUpperCase(), { name: String(c), label: String(c) });
+                }
+              }
+              const availableFields = Array.from(mergedFieldMap.values());
+              const businessDefaultFields = availableFields.filter(
                 (f) => f.type !== 'sysuuid_x16' && !/^(ADMIN_|KEY$)/i.test(String(f.semanticRole || '')) && !/^(CreatedAt|CreatedBy|LastChanged)/i.test(f.name)
               );
               const selectedCols = Array.isArray(prefs.visibleColumns) && prefs.visibleColumns.length > 0
                 ? prefs.visibleColumns
-                : (businessDefaultFields.length > 0 ? businessDefaultFields : entityFields).slice(0, 6).map((f) => f.name);
+                : (businessDefaultFields.length > 0 ? businessDefaultFields : availableFields).slice(0, 6).map((f) => f.name);
               const customActions = Array.isArray(prefs.customActions) ? prefs.customActions : [];
               const defaultPageTitle = project.sourceTransactionCode ? `Manage ${project.sourceTransactionCode}` : project.projectName;
 
@@ -2421,21 +2579,28 @@ const RequirementsDesignerLegacy: React.FC<RequirementsDesignerProps> = ({
                     </label>
                     <input
                       type="text"
+                      key={prefs.pageTitle || defaultPageTitle}
                       defaultValue={prefs.pageTitle || defaultPageTitle}
                       onBlur={(e) => savePrefs({ pageTitle: e.target.value })}
-                      placeholder="e.g. Purchase Order Release Cockpit"
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          void savePrefs({ pageTitle: (e.target as HTMLInputElement).value });
+                        }
+                      }}
+                      placeholder="e.g. Manage Employees / Gate Pass Cockpit"
                       style={{ width: '100%', padding: '7px 10px', borderRadius: '6px', border: '1px solid #CBD5E1', fontSize: '12.5px', boxSizing: 'border-box' }}
                     />
                   </div>
 
-                  {/* Row 2: Visible Columns Picker */}
-                  {entityFields.length > 0 && (
-                    <div>
-                      <div style={{ fontSize: '12px', fontWeight: 700, color: '#334155', marginBottom: '6px' }}>
-                        Visible Table / Card Columns ({selectedCols.length} selected)
-                      </div>
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
-                        {entityFields.map((f) => {
+                  {/* Row 2: Visible Columns Picker + Add Custom Column */}
+                  <div>
+                    <div style={{ fontSize: '12px', fontWeight: 700, color: '#334155', marginBottom: '6px' }}>
+                      Visible Table / Card Columns ({selectedCols.length} selected)
+                    </div>
+                    {availableFields.length > 0 && (
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '8px' }}>
+                        {availableFields.map((f) => {
                           const active = selectedCols.includes(f.name);
                           return (
                             <button
@@ -2445,7 +2610,7 @@ const RequirementsDesignerLegacy: React.FC<RequirementsDesignerProps> = ({
                                 const nextCols = active
                                   ? selectedCols.filter((c) => c !== f.name)
                                   : [...selectedCols, f.name];
-                                if (nextCols.length > 0) savePrefs({ visibleColumns: nextCols });
+                                if (nextCols.length > 0) void savePrefs({ visibleColumns: nextCols });
                               }}
                               style={{
                                 padding: '4px 10px',
@@ -2463,8 +2628,40 @@ const RequirementsDesignerLegacy: React.FC<RequirementsDesignerProps> = ({
                           );
                         })}
                       </div>
+                    )}
+                    <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                      <input
+                        type="text"
+                        value={customColumnInput}
+                        onChange={(e) => setCustomColumnInput(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            const col = customColumnInput.trim();
+                            if (!col) return;
+                            const nextCols = selectedCols.includes(col) ? selectedCols : [...selectedCols, col];
+                            void savePrefs({ visibleColumns: nextCols });
+                            setCustomColumnInput('');
+                          }
+                        }}
+                        placeholder="Add custom column (e.g. Gate Pass No.)"
+                        style={{ padding: '5px 10px', borderRadius: '6px', border: '1px solid #CBD5E1', fontSize: '12px', width: '240px' }}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const col = customColumnInput.trim();
+                          if (!col) return;
+                          const nextCols = selectedCols.includes(col) ? selectedCols : [...selectedCols, col];
+                          void savePrefs({ visibleColumns: nextCols });
+                          setCustomColumnInput('');
+                        }}
+                        style={{ padding: '5px 12px', borderRadius: '6px', border: 'none', backgroundColor: '#0066FF', color: '#FFFFFF', fontSize: '12px', fontWeight: 600, cursor: 'pointer' }}
+                      >
+                        + Add Column
+                      </button>
                     </div>
-                  )}
+                  </div>
 
                   {/* Row 3: Custom Toolbar / Row Actions */}
                   <div>

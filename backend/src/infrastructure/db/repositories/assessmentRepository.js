@@ -4,6 +4,14 @@ import { resolveRepositoryPool } from '../adapters/sqlDialectHelper.js';
 import crypto from 'node:crypto';
 import { STANDARD_TRANSACTION_CATALOG } from '../../../services/standardTransactionKnowledge.js';
 
+function toIsoTimestamp(val) {
+  if (!val) return null;
+  if (val instanceof Date) return val.toISOString();
+  if (typeof val.toISOString === 'function') return val.toISOString();
+  const parsed = new Date(val);
+  return Number.isNaN(parsed.getTime()) ? String(val) : parsed.toISOString();
+}
+
 export class AssessmentRepository {
   constructor(pool = DatabasePool) {
     this.pool = pool;
@@ -411,7 +419,7 @@ export class AssessmentRepository {
       dimensionResults: dimensions,
       auditEvents: auditRes.rows.map(a => ({
         eventId: a.event_id,
-        timestamp: a.timestamp.toISOString(),
+        timestamp: toIsoTimestamp(a.timestamp),
         actor: a.actor,
         action: a.action,
         details: a.details,
@@ -419,8 +427,8 @@ export class AssessmentRepository {
         integrityHash: a.integrity_hash
       })),
       createdBy: row.created_by,
-      createdAt: row.created_at.toISOString(),
-      updatedAt: row.updated_at.toISOString()
+      createdAt: toIsoTimestamp(row.created_at),
+      updatedAt: toIsoTimestamp(row.updated_at)
     };
     } catch (err) {
       await client.query('ROLLBACK;').catch(() => {});

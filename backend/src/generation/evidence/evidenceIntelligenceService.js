@@ -25,8 +25,56 @@ import {
 } from './providers.js';
 import { EVIDENCE_REVIEW_STATUSES } from './evidenceContract.js';
 import { defaultSecurityAuditLogger, SECURITY_ACTIONS } from '../../infrastructure/security/securityAuditLogger.js';
+import { synthesizeAsIsRequirements } from '../requirements/ruleSpecEngine.js';
 
 export const CONSENT_POLICY_VERSION = '2026-12-01';
+
+/**
+ * Phase 4: Validates whether a Vision-extracted screenshot is an SAP screen
+ * belonging to the project's T-code and meets quality thresholds.
+ */
+export function validateScreenshotMatch(screen, project) {
+  if (!screen || typeof screen !== 'object') {
+    return { verdict: 'WARNING', score: 50, reasons: ['No structured screen metadata returned.'] };
+  }
+  const reasons = [];
+  let score = 100;
+  const isOther = screen.screenType === 'OTHER';
+  const hasSapChrome = Boolean(screen.hasSapTitleBar || screen.hasOkCodeField || screen.hasStatusBar);
+  if (isOther && !hasSapChrome) {
+    return {
+      verdict: 'REJECTED',
+      score: 10,
+      reasons: ['Image does not appear to be an SAP GUI or SAP Fiori screen (missing title bar, OK-code field, and status bar).'],
+      checks: { isSapScreen: false, tcodeMatch: false, qualityOk: false }
+    };
+  }
+  const projectTcode = String(project?.sourceTransactionCode || project?.sourceTcode || project?.tcode || '').trim().toUpperCase();
+  const screenTcode = String(screen.transactionCode || '').trim().toUpperCase();
+  let tcodeMatch = true;
+  if (projectTcode && screenTcode && projectTcode !== screenTcode) {
+    tcodeMatch = false;
+    score -= 60;
+    reasons.push(`Screenshot status bar shows T-code "${screenTcode}" instead of "${projectTcode}". Upload a screenshot belonging to ${projectTcode}.`);
+  }
+  const quality = String(screen.imageQuality || 'GOOD').toUpperCase();
+  const qualityOk = quality === 'GOOD';
+  if (!qualityOk) {
+    score -= 20;
+    reasons.push(`Screenshot image quality flagged as ${quality} (cropped, blurry, or low resolution).`);
+  }
+  if (screen.handwrittenNotes === true) {
+    score -= 5;
+    reasons.push('Handwritten notes or pen markups detected and ignored during extraction.');
+  }
+  const verdict = score < 50 ? 'REJECTED' : reasons.length > 0 ? 'WARNING' : 'ACCEPTED';
+  return {
+    verdict,
+    score: Math.max(0, score),
+    reasons,
+    checks: { isSapScreen: !isOther || hasSapChrome, tcodeMatch, qualityOk }
+  };
+}
 
 export const PROCESSING_STATUSES = Object.freeze({
   NOT_PROCESSED: 'NOT_PROCESSED',
@@ -291,7 +339,18 @@ export class EvidenceIntelligenceService {
       if (vPerm.allowed) {
         try {
           recordProvider(vision, vPerm);
-          const screen = await vision.analyzeImage({ buffer, mimeType: item.mimeType });
+          let screen;
+          try {
+            screen = await vision.analyzeImage({ buffer, mimeType: item.mimeType });
+          } catch (firstErr) {
+            // Single automatic retry after transient timeout/rate-limit
+            await new Promise((r) => setTimeout(r, 600));
+            screen = await vision.analyzeImage({ buffer, mimeType: item.mimeType });
+          }
+          const validation = validateScreenshotMatch(screen, project);
+          if (validation.reasons?.length) {
+            warnings.push(...validation.reasons);
+          }
           const v = findingsFromVision({
             evidenceId,
             providerId: vision.id,
@@ -300,9 +359,13 @@ export class EvidenceIntelligenceService {
             provenance: vision.locality === PROVIDER_LOCALITY.MOCK ? 'MOCK_PROVIDER' : 'EXTERNAL_VISION_AI'
           });
           methods.push(`VISION:${vision.id}`);
-          findings = findings.concat(v.findings);
+          if (validation.verdict !== 'REJECTED') {
+            findings = findings.concat(v.findings);
+          }
           warnings.push(...v.warnings);
-          status = v.findings.length ? PROCESSING_STATUSES.EXTRACTED : PROCESSING_STATUSES.FAILED;
+          status = validation.verdict === 'REJECTED'
+            ? PROCESSING_STATUSES.FAILED
+            : (v.findings.length ? PROCESSING_STATUSES.EXTRACTED : PROCESSING_STATUSES.FAILED);
         } catch (e) {
           warnings.push(`Vision failed: ${e.message}`);
           status = PROCESSING_STATUSES.FAILED;
@@ -413,13 +476,41 @@ export class EvidenceIntelligenceService {
     const project = await this.evidence._getProject(projectId, user);
     const items = this.evidence._register(project).items.filter((i) => ![EVIDENCE_REVIEW_STATUSES.WITHDRAWN, EVIDENCE_REVIEW_STATUSES.REJECTED].includes(i.reviewStatus));
     const results = [];
-    for (const i of items) {
+    for (let idx = 0; idx < items.length; idx++) {
+      const i = items[idx];
+      if (idx > 0) {
+        await new Promise((r) => setTimeout(r, 250));
+      }
       try {
         const r = await this.processEvidence(projectId, i.evidenceId, user);
         results.push({ evidenceId: i.evidenceId, processingStatus: r.processingStatus, findingCount: r.extraction.findings.length });
       } catch (e) {
         results.push({ evidenceId: i.evidenceId, processingStatus: 'FAILED', error: e.message });
       }
+    }
+    try {
+      const updatedProject = await this.evidence._getProject(projectId, user);
+      const allFindings = this.collectFindings(updatedProject);
+      const entityFields = (updatedProject.dataModelSpec?.entities || []).flatMap((e) => e.fields || []);
+      const existingItems = updatedProject.requirementsSpec?.items || [];
+      const { newRequirements, openQuestions } = synthesizeAsIsRequirements(allFindings, entityFields, existingItems);
+      if (newRequirements.length > 0 || openQuestions.length > 0) {
+        const existingQuestions = updatedProject.requirementsSpec?.clarificationQuestions || [];
+        const seenQIds = new Set(existingQuestions.map((q) => q.questionId || q.id));
+        const mergedQuestions = [
+          ...existingQuestions,
+          ...openQuestions.filter((q) => !seenQIds.has(q.questionId || q.id))
+        ];
+        await this.evidence.projectStore.updateProject(projectId, {
+          requirementsSpec: {
+            ...(updatedProject.requirementsSpec || {}),
+            items: [...existingItems, ...newRequirements],
+            clarificationQuestions: mergedQuestions
+          }
+        }, user);
+      }
+    } catch {
+      // Non-fatal: do not fail screenshot scan response if requirement synthesis fails
     }
     return { success: true, projectId, results };
   }
@@ -510,15 +601,56 @@ export class EvidenceIntelligenceService {
 
   // ---------------------------------------------------------- intelligence
 
-  /** All usable findings of a project (rejected findings and evidence excluded). */
+  /** All usable findings of a project (rejected findings and evidence excluded, cross-screen deduplicated). */
   collectFindings(project) {
     const register = this.evidence._register(project);
-    const out = [];
+    const raw = [];
     for (const item of register.items) {
       if ([EVIDENCE_REVIEW_STATUSES.WITHDRAWN, EVIDENCE_REVIEW_STATUSES.REJECTED].includes(item.reviewStatus)) continue;
       for (const f of item.extraction?.findings || []) {
         if (f.reviewStatus === FINDING_REVIEW_STATUSES.REJECTED) continue;
-        out.push({ ...f, effectiveValue: f.correctedValue || f.value, evidenceFilename: item.originalFilename });
+        raw.push({ ...f, effectiveValue: f.correctedValue || f.value, evidenceFilename: item.originalFilename });
+      }
+    }
+    const dedupTypes = new Set([FINDING_TYPES.SCREEN_FIELD, FINDING_TYPES.FIELD_DEFINITION, FINDING_TYPES.ACTION_CANDIDATE, FINDING_TYPES.STATUS_VALUE]);
+    const byKey = new Map();
+    const out = [];
+    for (const f of raw) {
+      if (!dedupTypes.has(f.type)) {
+        out.push(f);
+        continue;
+      }
+      const v = f.effectiveValue || {};
+      const lbl = String(v.label || v.name || v.code || f.text || '').trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+      if (!lbl) {
+        out.push(f);
+        continue;
+      }
+      const bucket = f.type === FINDING_TYPES.SCREEN_FIELD || f.type === FINDING_TYPES.FIELD_DEFINITION ? 'FIELD' : f.type;
+      const k = `${bucket}:${lbl}`;
+      const existing = byKey.get(k);
+      if (!existing) {
+        const idx = out.length;
+        byKey.set(k, { idx, f });
+        out.push(f);
+      } else {
+        const ev = existing.f.effectiveValue || {};
+        const mergedVal = {
+          ...ev,
+          ...(v.mandatory ? { mandatory: true } : {}),
+          ...(v.readonly ? { readonly: true } : {}),
+          ...(v.f4Help ? { f4Help: true } : {}),
+          ...(!ev.sampleValue && v.sampleValue ? { sampleValue: v.sampleValue } : {}),
+          ...(!ev.options?.length && v.options?.length ? { options: v.options } : {})
+        };
+        const preferNew = (f.reviewStatus === 'ACCEPTED' || f.reviewStatus === 'CORRECTED') && existing.f.reviewStatus === 'PROPOSED';
+        if (preferNew) {
+          out[existing.idx] = { ...f, effectiveValue: { ...mergedVal, ...v } };
+          byKey.set(k, { idx: existing.idx, f: out[existing.idx] });
+        } else {
+          out[existing.idx] = { ...existing.f, effectiveValue: mergedVal };
+          byKey.set(k, { idx: existing.idx, f: out[existing.idx] });
+        }
       }
     }
     return out;

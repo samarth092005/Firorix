@@ -86,6 +86,347 @@ export function domainModelToDataModelSpec(domainModelSpec) {
   return { entities, relationships };
 }
 
+function toPascalIdentifier(raw, fallback = 'Field') {
+  const cleaned = String(raw || '')
+    .replace(/[^A-Za-z0-9]+/g, ' ')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+    .join('');
+  if (!cleaned) return fallback;
+  return /^[0-9]/.test(cleaned) ? `F${cleaned}` : cleaned.slice(0, 30);
+}
+
+function inferFieldMetaFromLabel(label, rawMeta = {}, mandatoryHints = '') {
+  const name = toPascalIdentifier(rawMeta.name || label, 'CustomField');
+  const lower = `${label} ${name}`.toLowerCase();
+  const explicitType = String(rawMeta.abapType || rawMeta.type || '').toLowerCase();
+  let type = 'abap.char';
+  let length = Number(rawMeta.length) || 60;
+  let semanticRole = 'GENERAL';
+
+  if (explicitType.includes('int') || /(days|count|age)($|[^a-z])/.test(lower)) {
+    type = 'abap.int4';
+    length = 10;
+    semanticRole = 'GENERAL';
+  } else if (/^(plant|werks|storageloc|storagelocation|lgort|companycode|bukrs|salesorg|vkorg)$/.test(name.toLowerCase())) {
+    type = 'abap.char';
+    length = 4;
+    semanticRole = 'GENERAL';
+  } else if (/^(vendor|supplier|lifnr|customer|kunnr|purchaseorder|ebeln|po|batch|charg)$/.test(name.toLowerCase()) || /\b(vendor|supplier|purchase order|batch)\b/.test(lower)) {
+    type = 'abap.char';
+    length = 10;
+    semanticRole = /vendor|supplier|customer/.test(lower) ? 'BUSINESS_PARTNER' : 'GENERAL';
+  } else if (/^(material|matnr)$/.test(name.toLowerCase()) || /\bmaterial\b/.test(lower)) {
+    type = 'abap.char';
+    length = 40;
+    semanticRole = 'GENERAL';
+  } else if (explicitType.includes('dats') || explicitType === 'date' || /date|dob|birth|joining|returndue|duedate|validfrom|validto/.test(lower)) {
+    type = 'abap.dats';
+    length = 8;
+    semanticRole = 'DATE';
+  } else if (explicitType.includes('tims') || explicitType === 'time') {
+    type = 'abap.tims';
+    length = 6;
+    semanticRole = 'TIME';
+  } else if (explicitType.includes('cuky') || /^(currency|waers)$/.test(name.toLowerCase())) {
+    type = 'abap.cuky';
+    length = 5;
+    semanticRole = 'CURRENCY_KEY';
+  } else if (explicitType.includes('unit') || /^(uom|meins|unit|unitofmeasure)$/.test(name.toLowerCase())) {
+    type = 'abap.unit';
+    length = 3;
+    semanticRole = 'UNIT_KEY';
+  } else if (/serial|vehicle/.test(lower)) {
+    type = 'abap.char';
+    length = Number(rawMeta.length) || (/vehicle/.test(lower) ? 15 : 30);
+    semanticRole = 'GENERAL';
+  } else if (explicitType.includes('quan') || /\b(qty|quantity|weight|gross|tare|net|deduction|acceptedqty)\b|\((kg|to|ea|pcs|mt)\)/i.test(lower)) {
+    type = 'abap.quan';
+    length = 13;
+    semanticRole = 'QUANTITY';
+  } else if (explicitType.includes('dec') || /grade|score|rate|balance|diff|limit|lower|upper|tolerance|pct|percent/.test(lower) || /%/.test(String(label || ''))) {
+    type = 'abap.dec';
+    length = 10;
+  } else if (explicitType.includes('curr') || /amount|salary|price|valuation|value/.test(lower)) {
+    type = 'abap.curr';
+    length = 15;
+    semanticRole = 'AMOUNT';
+  } else if (explicitType.includes('numc') || /(^|[^a-z])(id|number|year|code|no)($|[^a-z])/.test(lower)) {
+    type = 'abap.numc';
+    length = Number(rawMeta.length) || (/year/.test(lower) ? 4 : 10);
+    semanticRole = /(id|no)$/.test(lower) ? 'BUSINESS_KEY' : 'GENERAL';
+  } else if (/status/.test(lower)) {
+    type = 'abap.char';
+    length = 20;
+    semanticRole = 'STATUS';
+  } else if (/email|address|description|institute|degree|title|purpose|reason/.test(lower)) {
+    type = 'abap.char';
+    length = 120;
+  }
+
+  const isKey = Boolean(rawMeta.isKey);
+  const isConditionalField = /closure|reason|comment|remark/.test(lower);
+  const isMandatory =
+    isKey ||
+    Boolean(rawMeta.required || rawMeta.mandatory) ||
+    (!isConditionalField && mandatoryHints.length > 0 && mandatoryHints.includes(lower.replace(/[^a-z0-9]/g, '')));
+
+  return {
+    name,
+    label: String(label || name),
+    type,
+    length,
+    isKey,
+    isMandatory,
+    isReadOnly: Boolean(rawMeta.readonly || rawMeta.controlType === 'display'),
+    semanticRole,
+    provenance: 'EVIDENCE_EXTRACTED'
+  };
+}
+
+function ensureReferenceFields(fields) {
+  const out = [...fields];
+  const hasCurr = out.some((f) => String(f.type || '').toLowerCase() === 'abap.curr');
+  if (hasCurr) {
+    let cuky = out.find((f) => String(f.type || '').toLowerCase() === 'abap.cuky');
+    if (!cuky) {
+      cuky = {
+        name: 'Currency',
+        label: 'Currency',
+        type: 'abap.cuky',
+        length: 5,
+        isKey: false,
+        isMandatory: true,
+        semanticRole: 'CURRENCY_KEY',
+        provenance: 'INFERRED_PATTERN'
+      };
+      out.push(cuky);
+    }
+    for (const f of out) {
+      if (String(f.type || '').toLowerCase() === 'abap.curr' && !f.cukyField) {
+        f.cukyField = cuky.name;
+      }
+    }
+  }
+  const hasQuan = out.some((f) => String(f.type || '').toLowerCase() === 'abap.quan');
+  if (hasQuan) {
+    let unit = out.find((f) => String(f.type || '').toLowerCase() === 'abap.unit');
+    if (!unit) {
+      unit = {
+        name: 'UoM',
+        label: 'Unit of Measure',
+        type: 'abap.unit',
+        length: 3,
+        isKey: false,
+        isMandatory: false,
+        semanticRole: 'UNIT_KEY',
+        provenance: 'INFERRED_PATTERN'
+      };
+      out.push(unit);
+    }
+    for (const f of out) {
+      if (String(f.type || '').toLowerCase() === 'abap.quan' && !f.unitField) {
+        f.unitField = unit.name;
+      }
+    }
+  }
+  return out;
+}
+
+export function buildEvidenceModelFromRegister(evidenceRegister, cleanTcode, confirmedReqs = [], uiColumns = []) {
+  const items = Array.isArray(evidenceRegister?.items) ? evidenceRegister.items : [];
+  const findings = items
+    .flatMap((it) => (it?.extraction?.findings || []).map((f) => ({ ...f, _screenTitle: it?.title || it?.fileName || '' })))
+    .filter((f) => f && f.reviewStatus !== 'REJECTED');
+
+  if (findings.length === 0) return null;
+
+  const mandatoryHints = confirmedReqs
+    .filter((r) => /mandatory|required/i.test(`${r.title || ''} ${r.description || ''}`))
+    .map((r) => `${r.title || ''} ${r.description || ''}`.toLowerCase().replace(/[^a-z0-9]/g, ''))
+    .join(' ');
+
+  const rootName = `Z_I_${cleanTcode}Header`;
+  const rootFieldsMap = new Map();
+  const childTables = [];
+
+  for (const f of findings) {
+    const v = f.correctedValue || f.value || {};
+    if (f.type === 'SCREEN_FIELD' || f.type === 'FIELD_DEFINITION' || f.type === 'FIELD' || f.type === 'FORM_FIELD' || f.type === 'INPUT_FIELD') {
+      const label = v.label || v.name;
+      if (!label) continue;
+      const meta = inferFieldMetaFromLabel(label, v, mandatoryHints);
+      const key = meta.name.toUpperCase();
+      if (!rootFieldsMap.has(key)) {
+        rootFieldsMap.set(key, meta);
+      }
+    } else if (f.type === 'TABLE_COLUMNS' && Array.isArray(v.columns) && v.columns.length > 0) {
+      const rawTableTitle = String(v.tableName || v.title || v.screen || f._screenTitle || '');
+      const isReportTable = /\b(report|alv|list|overview|register|overdue)\b/i.test(rawTableTitle);
+      if (isReportTable) {
+        // ALV/report tables list header records — merge columns into Header instead of creating a bogus child entity
+        for (const col of v.columns) {
+          if (!col || !String(col).trim()) continue;
+          const meta = inferFieldMetaFromLabel(col, {}, mandatoryHints);
+          const key = meta.name.toUpperCase();
+          if (!rootFieldsMap.has(key)) {
+            rootFieldsMap.set(key, meta);
+          }
+        }
+        continue;
+      }
+      const cleanChildSuffix = /qualif/i.test(rawTableTitle)
+        ? 'Qual'
+        : /vehic/i.test(rawTableTitle)
+          ? 'Vehicle'
+          : `Item${childTables.length > 0 ? childTables.length + 1 : ''}`;
+      const childName = `Z_I_${cleanTcode}${cleanChildSuffix}`;
+      const childFieldsMap = new Map();
+      for (const col of v.columns) {
+        if (!col || !String(col).trim()) continue;
+        const meta = inferFieldMetaFromLabel(col, {}, mandatoryHints);
+        const key = meta.name.toUpperCase();
+        if (!childFieldsMap.has(key)) {
+          childFieldsMap.set(key, meta);
+        }
+      }
+      if (childFieldsMap.size > 0) {
+        childTables.push({
+          name: childName,
+          label: cleanChildSuffix === 'Qual' ? 'Qualifications' : `${cleanTcode} Items`,
+          fields: [...childFieldsMap.values()]
+        });
+      }
+    }
+  }
+
+  if (Array.isArray(uiColumns)) {
+    for (const col of uiColumns) {
+      const lbl = String(col || '').trim();
+      if (!lbl) continue;
+      const meta = inferFieldMetaFromLabel(lbl, {}, mandatoryHints);
+      const key = meta.name.toUpperCase();
+      if (!rootFieldsMap.has(key)) {
+        rootFieldsMap.set(key, meta);
+      }
+    }
+  }
+
+  if (rootFieldsMap.size === 0 && childTables.length === 0) return null;
+
+  const rootFields = ensureReferenceFields([...rootFieldsMap.values()]);
+  const hasExplicitKey = rootFields.some((fld) => fld.isKey);
+  if (!hasExplicitKey) {
+    rootFields.unshift({
+      name: `${cleanTcode.slice(0, 14)}UUID`,
+      label: `${cleanTcode} Technical Key`,
+      type: 'sysuuid_x16',
+      length: 16,
+      isKey: true,
+      isMandatory: true,
+      semanticRole: 'KEY',
+      provenance: 'INFERRED_PATTERN'
+    });
+  }
+
+  const tblPrefix = `Z${cleanTcode.replace(/^Z/i, '').slice(0, 11).toUpperCase()}`;
+  const rootEntity = createEntityRecord({
+    name: rootName,
+    label: `${cleanTcode} Header`,
+    entityType: 'ROOT',
+    tableName: `${tblPrefix}_HDR`,
+    fields: rootFields.map((fld) => createFieldRecord(fld))
+  });
+  const entities = [rootEntity];
+
+  const relationships = [];
+  childTables.forEach((ct, idx) => {
+    const childKey = {
+      name: `${ct.name.replace(/^Z_I_/i, '').slice(0, 14)}UUID`,
+      label: 'Item Technical Key',
+      type: 'sysuuid_x16',
+      length: 16,
+      isKey: true,
+      isMandatory: true,
+      semanticRole: 'KEY',
+      provenance: 'INFERRED_PATTERN'
+    };
+    const childName = entities.some((e) => e.name === ct.name) ? `${ct.name}${idx + 1}` : ct.name;
+    const childFields = ensureReferenceFields([childKey, ...ct.fields]);
+    const childEntity = createEntityRecord({
+      name: childName,
+      label: ct.label,
+      entityType: 'CHILD',
+      tableName: `${tblPrefix}_ITM${idx > 0 ? idx + 1 : ''}`.slice(0, 16),
+      fields: childFields.map((fld) => createFieldRecord(fld))
+    });
+    entities.push(childEntity);
+    relationships.push(
+      createRelationshipRecord({
+        name: `_${toPascalIdentifier(ct.label, `Items${idx + 1}`).slice(0, 18)}`,
+        sourceEntityId: rootEntity.entityId,
+        targetEntityId: childEntity.entityId,
+        type: 'COMPOSITION',
+        cardinality: '0..*'
+      })
+    );
+  });
+
+  return {
+    entities,
+    relationships,
+    hasExplicitKey,
+    hasMandatoryField: rootFields.some((f) => !f.isKey && f.isMandatory),
+    hasChildTable: childTables.length > 0
+  };
+}
+
+/**
+ * Converts live S21 ADT DDIC table extractions into canonical entities & relationships
+ * with explicit `source: 'DDIC'` and `provenance: 'LIVE_SAP_S21_ADT_READ'`.
+ */
+export function buildEntitiesFromS21DdicTables(s21Tables = [], cleanTcode = 'APP') {
+  const validTables = (Array.isArray(s21Tables) ? s21Tables : []).filter(
+    (t) => t && t.tableName && Array.isArray(t.fields) && t.fields.length > 0
+  );
+  if (validTables.length === 0) return null;
+
+  const entities = validTables.map((tbl, idx) => {
+    const isRoot = idx === 0;
+    const suffix = isRoot ? '' : `_ITM${idx === 1 ? '' : idx}`;
+    const entityName = `Z_I_${cleanTcode}${suffix}`;
+    return createEntityRecord({
+      name: entityName,
+      label: `${tbl.tableName} (${isRoot ? 'Header' : 'Item'})`,
+      entityType: isRoot ? 'ROOT' : 'CHILD',
+      dataSource: String(tbl.tableName).toUpperCase(),
+      persistenceStrategy: 'EXISTING_TABLE',
+      sourceProvenance: 'LIVE_SAP_S21',
+      fields: tbl.fields.map((fld) =>
+        createFieldRecord({
+          ...fld,
+          sourceFieldReference: `${String(tbl.tableName).toUpperCase()}.${fld.name}`
+        })
+      )
+    });
+  });
+
+  const rootEntity = entities[0];
+  const relationships = entities.slice(1).map((child) =>
+    createRelationshipRecord({
+      name: `_${child.name}`,
+      sourceEntityId: rootEntity.entityId,
+      targetEntityId: child.entityId,
+      relationshipType: 'COMPOSITION',
+      cardinality: '0..*'
+    })
+  );
+
+  return { entities, relationships };
+}
+
 export class DataModelService {
   constructor(options = {}) {
     this.projectStore = options.projectStore || defaultGenerationProjectStore;
@@ -415,7 +756,13 @@ export class DataModelService {
     let entities = [];
     let relationships = [];
 
-    const hasDdicProgram = Boolean(programName);
+    const s21DdicTables = options.s21Tables
+      || assessmentContext.s21Tables
+      || project.discoveryResult?.transaction?.s21Extraction?.tables
+      || [];
+    const s21DdicModel = buildEntitiesFromS21DdicTables(s21DdicTables, cleanTcode);
+
+    const hasDdicProgram = Boolean(programName) || Boolean(s21DdicModel);
     const hasDdicPackage = Boolean(packageName);
 
     if (!hasDdicProgram) {
@@ -482,7 +829,19 @@ export class DataModelService {
       }
     }
 
-    if (reqEntityMap.size > 0) {
+    const evidenceModel = reqEntityMap.size === 0
+      ? buildEvidenceModelFromRegister(
+          project.evidenceRegister,
+          cleanTcode,
+          confirmedReqs,
+          project.requirementsSpec?.uiPreferences?.visibleColumns || []
+        )
+      : null;
+
+    if (s21DdicModel && reqEntityMap.size === 0) {
+      entities = s21DdicModel.entities;
+      relationships = s21DdicModel.relationships;
+    } else if (reqEntityMap.size > 0) {
       const reqEntitiesList = [...reqEntityMap.values()];
       const rootName = reqEntitiesList[0].name;
       entities = reqEntitiesList.map((ent, idx) => {
@@ -513,11 +872,24 @@ export class DataModelService {
           cardinality: '0..*'
         })
       );
+    } else if (evidenceModel) {
+      entities = evidenceModel.entities;
+      relationships = evidenceModel.relationships;
+      if (!evidenceModel.hasExplicitKey) {
+        missingEvidence.push('Primary business key or number-range field was not explicitly marked in uploaded evidence; technical UUID key added — confirm your business key.');
+      }
+      if (!evidenceModel.hasMandatoryField) {
+        missingEvidence.push('No mandatory field rules were explicitly marked on extracted fields; confirm required fields for Create validation.');
+      }
+      if (!evidenceModel.hasChildTable) {
+        missingEvidence.push('No child table was detected in uploaded evidence; confirm whether a single-entity or header-item composition is needed.');
+      }
     } else {
-      // Synthesize domain archetype when no confirmed entity/field requirements exist
+      // Synthesize domain archetype when no confirmed entity/field requirements or screenshot fields exist
+      const reqText = confirmedReqs.map((r) => `${r.title || ''} ${r.description || ''}`).join(' ');
       const archetype = semanticArchetypeEngine.synthesizeArchetype({
         tcode,
-        description: project.projectName || project.description || '',
+        description: `${project.projectName || project.description || ''} ${reqText}`.trim(),
         businessArea: businessDomain,
         targetRelease: project.targetRelease || 'SAP S/4HANA 2023 Private Edition'
       });
@@ -538,6 +910,7 @@ export class DataModelService {
       relationships = (starterModel.relationships || []).map((rel) =>
         createRelationshipRecord(rel)
       );
+      missingEvidence.push('No screenshot fields or explicit field requirements were provided; starter entities were inferred from domain context — review and adjust fields before Build.');
     }
 
     // 1. MASTER_DETAIL (2-Tier Header + Item Composition)

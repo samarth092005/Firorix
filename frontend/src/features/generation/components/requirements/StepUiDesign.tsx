@@ -56,7 +56,7 @@ export function deriveUiFromEvidenceAndRequirements(
   const activeConfirmed = requirements.filter(
     (r) => !r.isSuperseded && (r.status === 'CONFIRMED' || r.status === 'APPROVED')
   );
-  const accepted = findings.filter((f) => f.reviewStatus === 'ACCEPTED' || f.reviewStatus === 'CORRECTED');
+  const usableFindings = findings.filter((f) => f.reviewStatus !== 'REJECTED');
 
   for (const r of activeConfirmed) {
     const fSpec = (r as any).fieldSpec;
@@ -71,7 +71,7 @@ export function deriveUiFromEvidenceAndRequirements(
     }
   }
 
-  for (const f of accepted) {
+  for (const f of usableFindings) {
     const v = (f.correctedValue || f.value || {}) as Record<string, any>;
     if (f.type === 'FIELD_DEFINITION') {
       const lbl = v.label || v.name;
@@ -88,7 +88,7 @@ export function deriveUiFromEvidenceAndRequirements(
     }
   }
 
-  if (!isCustomZTcode && colSet.size === 0) {
+  if (colSet.size === 0) {
     for (const ent of fallbackEntities) {
       if (ent.name) secSet.add(ent.name);
       for (const fld of ent.fields || []) {
@@ -143,6 +143,7 @@ export const StepUiDesign: React.FC<StepUiDesignProps> = ({
     const businessCols = derived.columns.filter((c) => !/(uuid|guid|^doctype$)/i.test(c));
     return (businessCols.length > 0 ? businessCols : derived.columns).slice(0, 6);
   });
+  const [customColumnInput, setCustomColumnInput] = useState('');
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -179,6 +180,19 @@ export const StepUiDesign: React.FC<StepUiDesignProps> = ({
     setVisibleColumns(next);
     void persistPrefs({ visibleColumns: next });
   };
+
+  const handleAddCustomColumn = () => {
+    const col = customColumnInput.trim();
+    if (!col) return;
+    if (!visibleColumns.includes(col)) {
+      const next = [...visibleColumns, col];
+      setVisibleColumns(next);
+      void persistPrefs({ visibleColumns: next });
+    }
+    setCustomColumnInput('');
+  };
+
+  const allColumnOptions = Array.from(new Set([...derived.columns, ...visibleColumns]));
 
   const selectedFloorplanMeta = FLOORPLAN_OPTIONS.find((f) => f.id === floorplan) || FLOORPLAN_OPTIONS[0];
 
@@ -258,18 +272,18 @@ export const StepUiDesign: React.FC<StepUiDesignProps> = ({
           </span>
         </div>
 
-        {/* Columns from accepted files / confirmed requirements */}
+        {/* Columns from accepted files / confirmed requirements + custom columns */}
         <div>
           <div style={{ fontSize: 'var(--req-fs-caption)', fontWeight: 'var(--req-fw-semibold)', color: 'var(--req-text-secondary)', marginBottom: '6px' }}>
-            Visible columns (from your confirmed requirements &amp; files)
+            Visible columns (from your requirements, screenshots &amp; custom fields)
           </div>
-          {derived.columns.length === 0 ? (
-            <div style={{ fontSize: 'var(--req-fs-caption)', color: 'var(--req-text-secondary)' }}>
-              No fields found yet. Confirm field requirements in Step 3 or accept fields in Step 2.
+          {allColumnOptions.length === 0 ? (
+            <div style={{ fontSize: 'var(--req-fs-caption)', color: 'var(--req-text-secondary)', marginBottom: '8px' }}>
+              No fields found yet. Add a custom column below or upload screenshots in Step 1.
             </div>
           ) : (
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
-              {derived.columns.map((col) => {
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '8px' }}>
+              {allColumnOptions.map((col) => {
                 const active = visibleColumns.includes(col);
                 return (
                   <button
@@ -293,6 +307,30 @@ export const StepUiDesign: React.FC<StepUiDesignProps> = ({
               })}
             </div>
           )}
+          <div style={{ display: 'flex', gap: '6px', alignItems: 'center', maxWidth: '380px' }}>
+            <input
+              type="text"
+              value={customColumnInput}
+              onChange={(e) => setCustomColumnInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  handleAddCustomColumn();
+                }
+              }}
+              placeholder="Add custom column (e.g. Employee ID)"
+              style={{ flex: 1, padding: '6px 10px', borderRadius: 'var(--req-radius-input)', border: '1px solid var(--req-border)', fontSize: 'var(--req-fs-caption)' }}
+            />
+            <button
+              type="button"
+              onClick={handleAddCustomColumn}
+              disabled={!customColumnInput.trim()}
+              className="req-v2-chip"
+              style={{ border: '1px solid var(--req-border)', backgroundColor: 'var(--req-bg-card)', cursor: 'pointer' }}
+            >
+              + Add Column
+            </button>
+          </div>
         </div>
 
         {/* Live Preview */}

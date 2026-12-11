@@ -148,6 +148,114 @@ export function parseDdicTableSource(ddlText = '', fallbackName = 'ZTABLE') {
   };
 }
 
+export function extractAbapIncludes(abapSource = '') {
+  const includes = new Set();
+  const lines = String(abapSource || '').split(/\r?\n/);
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim();
+    if (!trimmed || trimmed.startsWith('*') || trimmed.startsWith('"')) continue;
+    const match = trimmed.match(/^INCLUDE\s+([a-zA-Z0-9_\/<>]+)\s*\./i);
+    if (match?.[1]) {
+      includes.add(match[1].toUpperCase());
+    }
+  }
+  return [...includes];
+}
+
+/**
+ * Extracts custom Z/Y table names referenced in ABAP source (TABLES, TYPE/LIKE, SELECT/INSERT/UPDATE/MODIFY/DELETE).
+ */
+export function extractReferencedTables(abapSource = '', { customOnly = true } = {}) {
+  const tables = new Set();
+  const source = String(abapSource || '')
+    .split(/\r?\n/)
+    .filter((l) => {
+      const t = l.trim();
+      return t && !t.startsWith('*') && !t.startsWith('"');
+    })
+    .join('\n');
+
+  const addIfValid = (raw) => {
+    const name = String(raw || '').trim().toUpperCase().replace(/[^A-Z0-9_\/]/g, '');
+    if (!name || name.length < 2) return;
+    if (customOnly && !/^[ZY]/.test(name)) return;
+    tables.add(name);
+  };
+
+  // TABLES: ztable1, ztable2.
+  const tablesBlockRegex = /\bTABLES\s*:?\s*([^.]+)\./gi;
+  let m;
+  while ((m = tablesBlockRegex.exec(source)) !== null) {
+    for (const part of m[1].split(',')) {
+      addIfValid(part.trim().split(/\s+/)[0]);
+    }
+  }
+
+  // SELECT ... FROM ztable / JOIN ztable / INTO TABLE ... / UPDATE ztable / INSERT ztable / MODIFY ztable / DELETE FROM ztable
+  const sqlTableRegex = /\b(?:FROM|JOIN|UPDATE|INSERT\s+INTO|INSERT|MODIFY|DELETE\s+FROM)\s+([ZY][A-Z0-9_\/]{1,29})\b/gi;
+  while ((m = sqlTableRegex.exec(source)) !== null) {
+    addIfValid(m[1]);
+  }
+
+  // DATA ... TYPE/LIKE ztable
+  const typeTableRegex = /\b(?:TYPE|LIKE)\s+(?:STANDARD\s+TABLE\s+OF\s+|TABLE\s+OF\s+)?([ZY][A-Z0-9_\/]{1,29})\b/gi;
+  while ((m = typeTableRegex.exec(source)) !== null) {
+    // Skip obvious structure/type names ending with _TT or TY_ only if desired, keep Z/Y DDIC candidates
+    addIfValid(m[1]);
+  }
+
+  return [...tables];
+}
+
+/**
+ * Parses ADT quickSearch XML response for objectReference entries.
+ */
+export function parseAdtSearchResponse(xmlText = '') {
+  const xml = String(xmlText || '');
+  const refs = [];
+  const refRegex = /<adtcore:objectReference\b([^>]*)\/?>/gi;
+  let match;
+  while ((match = refRegex.exec(xml)) !== null) {
+    const attrs = match[1];
+    const getAttr = (attrName) => {
+      const am = attrs.match(new RegExp(`\\b${attrName}="([^"]*)"`, 'i'));
+      return am ? am[1] : null;
+    };
+    refs.push({
+      uri: getAttr('adtcore:uri'),
+      type: getAttr('adtcore:type'),
+      name: getAttr('adtcore:name'),
+      packageName: getAttr('adtcore:packageName'),
+      description: getAttr('adtcore:description')
+    });
+  }
+  return refs;
+}
+
+/**
+ * Parses ADT Transaction (TRAN) XML metadata into program, screen, package, and auth object.
+ */
+export function parseAdtTransactionXml(xmlText = '', fallbackTcode = '') {
+  const xml = String(xmlText || '');
+  const getAttr = (attrName) => {
+    const m = xml.match(new RegExp(`\\b${attrName}="([^"]*)"`, 'i'));
+    return m ? m[1] : null;
+  };
+  const getTag = (tagName) => {
+    const m = xml.match(new RegExp(`<${tagName}[^>]*>([^<]*)<\\/${tagName}>`, 'i'));
+    return m ? m[1].trim() : null;
+  };
+
+  return {
+    tcode: (getAttr('adtcore:name') || fallbackTcode || '').toUpperCase(),
+    description: getAttr('adtcore:description') || getTag('description') || null,
+    packageName: getAttr('adtcore:packageName') || getTag('packageName') || null,
+    programName: (getAttr('program') || getAttr('pgmna') || getTag('program') || getTag('abapProgram') || '').toUpperCase() || null,
+    screenNumber: getAttr('screen') || getAttr('dynpro') || getTag('screen') || getTag('dynpro') || null,
+    authObject: getAttr('authorizationObject') || getTag('authorizationObject') || null
+  };
+}
+
 export class SapAdtReadAdapter {
   constructor(adapter = btpDestinationAdapter) {
     this.adapter = adapter;
@@ -240,6 +348,208 @@ export class SapAdtReadAdapter {
       path,
       rawSource,
       parsed,
+      provenance: 'LIVE_SAP_S21_ADT_READ'
+    };
+    this.cache.set(cacheKey, result);
+    return result;
+  }
+
+  /**
+   * Searches SAP ADT repository for a Transaction (TRAN) by name via read-only GET.
+   */
+  async searchTransaction(tcode = '') {
+    const clean = String(tcode || '').trim().toUpperCase().replace(/[^A-Z0-9_\/\-]/g, '');
+    if (!clean) {
+      return { success: false, statusCode: 'INVALID_INPUT', errorMessage: 'Transaction code is required.' };
+    }
+    const cacheKey = `TRAN_SEARCH:${clean}`;
+    if (this.cache.has(cacheKey)) {
+      return { ...this.cache.get(cacheKey), fromCache: true };
+    }
+
+    const path = `/sap/bc/adt/repository/informationsystem/search?operation=quickSearch&query=${encodeURIComponent(clean)}&objectType=TRAN`;
+    const response = await this._executeReadOnlyGet(path);
+    if (!response.success) {
+      return {
+        success: false,
+        tcode: clean,
+        statusCode: response.statusCode || 'ADT_TRAN_SEARCH_FAILED',
+        httpStatus: response.httpStatus || 502,
+        errorMessage: response.errorMessage || `Failed to search transaction ${clean}`
+      };
+    }
+
+    const xml = typeof response.data === 'string' ? response.data : String(response.data || '');
+    const refs = parseAdtSearchResponse(xml);
+    const exactMatch = refs.find((r) => String(r.name || '').toUpperCase() === clean) || refs[0] || null;
+    const result = {
+      success: Boolean(exactMatch),
+      tcode: clean,
+      found: Boolean(exactMatch),
+      match: exactMatch,
+      candidates: refs,
+      path,
+      provenance: 'LIVE_SAP_S21_ADT_READ'
+    };
+    this.cache.set(cacheKey, result);
+    return result;
+  }
+
+  /**
+   * Fetches Transaction (TRAN) metadata (program, screen, package, auth object) via read-only ADT GET.
+   */
+  async fetchTransactionMetadata(tcode = '', explicitUri = null) {
+    const clean = String(tcode || '').trim().toUpperCase().replace(/[^A-Z0-9_\/\-]/g, '');
+    if (!clean) {
+      return { success: false, statusCode: 'INVALID_INPUT', errorMessage: 'Transaction code is required.' };
+    }
+    const cacheKey = `TRAN_META:${clean}`;
+    if (this.cache.has(cacheKey)) {
+      return { ...this.cache.get(cacheKey), fromCache: true };
+    }
+
+    let targetUri = explicitUri;
+    let searchMatch = null;
+    if (!targetUri) {
+      const searchRes = await this.searchTransaction(clean);
+      if (!searchRes.success) {
+        return {
+          success: false,
+          tcode: clean,
+          statusCode: searchRes.statusCode || 'TRAN_NOT_FOUND',
+          httpStatus: searchRes.httpStatus || 404,
+          errorMessage: searchRes.errorMessage || `Transaction ${clean} not found in S21.`
+        };
+      }
+      searchMatch = searchRes.match;
+      targetUri = searchMatch?.uri || `/sap/bc/adt/vit/wb/object_type/trant/object_name/${encodeURIComponent(clean.toLowerCase())}`;
+    }
+
+    const response = await this._executeReadOnlyGet(targetUri);
+    if (!response.success) {
+      // Fallback: return what quickSearch already gave us with a warning
+      if (searchMatch) {
+        return {
+          success: true,
+          tcode: clean,
+          metadata: {
+            tcode: clean,
+            description: searchMatch.description || null,
+            packageName: searchMatch.packageName || null,
+            programName: null,
+            screenNumber: null,
+            authObject: null
+          },
+          uri: targetUri,
+          partial: true,
+          warning: response.errorMessage || `Transaction detail XML unavailable at ${targetUri}`,
+          provenance: 'LIVE_SAP_S21_ADT_READ'
+        };
+      }
+      return {
+        success: false,
+        tcode: clean,
+        statusCode: response.statusCode || 'ADT_TRAN_META_FAILED',
+        httpStatus: response.httpStatus || 502,
+        errorMessage: response.errorMessage || `Failed to fetch transaction metadata for ${clean}`
+      };
+    }
+
+    const xml = typeof response.data === 'string' ? response.data : String(response.data || '');
+    const parsed = parseAdtTransactionXml(xml, clean);
+    if (!parsed.description && searchMatch?.description) parsed.description = searchMatch.description;
+    if (!parsed.packageName && searchMatch?.packageName) parsed.packageName = searchMatch.packageName;
+
+    const result = {
+      success: true,
+      tcode: clean,
+      uri: targetUri,
+      metadata: parsed,
+      rawXml: xml,
+      provenance: 'LIVE_SAP_S21_ADT_READ'
+    };
+    this.cache.set(cacheKey, result);
+    return result;
+  }
+
+  /**
+   * Fetches ABAP Program source (/sap/bc/adt/programs/programs/<prog>/source/main) via read-only ADT GET.
+   */
+  async fetchProgramSource(programName = '') {
+    const clean = String(programName || '').trim().toLowerCase().replace(/[^a-z0-9_\/]/g, '');
+    if (!clean) {
+      return { success: false, statusCode: 'INVALID_INPUT', errorMessage: 'Program name is required.' };
+    }
+    const cacheKey = `PROG:${clean}`;
+    if (this.cache.has(cacheKey)) {
+      return { ...this.cache.get(cacheKey), fromCache: true };
+    }
+
+    const path = `/sap/bc/adt/programs/programs/${encodeURIComponent(clean)}/source/main`;
+    const response = await this._executeReadOnlyGet(path);
+    if (!response.success) {
+      return {
+        success: false,
+        objectName: clean.toUpperCase(),
+        statusCode: response.statusCode || 'ADT_PROG_FETCH_FAILED',
+        httpStatus: response.httpStatus || 502,
+        errorMessage: response.errorMessage || `Failed to fetch program source for ${clean}`
+      };
+    }
+
+    const rawSource = typeof response.data === 'string' ? response.data : String(response.data || '');
+    const includes = extractAbapIncludes(rawSource);
+    const referencedTables = extractReferencedTables(rawSource);
+    const result = {
+      success: true,
+      objectType: 'PROG',
+      objectName: clean.toUpperCase(),
+      path,
+      rawSource,
+      lineCount: rawSource ? rawSource.split(/\r?\n/).length : 0,
+      includes,
+      referencedTables,
+      provenance: 'LIVE_SAP_S21_ADT_READ'
+    };
+    this.cache.set(cacheKey, result);
+    return result;
+  }
+
+  /**
+   * Fetches ABAP Include source (/sap/bc/adt/programs/includes/<inc>/source/main) via read-only ADT GET.
+   */
+  async fetchIncludeSource(includeName = '') {
+    const clean = String(includeName || '').trim().toLowerCase().replace(/[^a-z0-9_\/]/g, '');
+    if (!clean) {
+      return { success: false, statusCode: 'INVALID_INPUT', errorMessage: 'Include name is required.' };
+    }
+    const cacheKey = `INCL:${clean}`;
+    if (this.cache.has(cacheKey)) {
+      return { ...this.cache.get(cacheKey), fromCache: true };
+    }
+
+    const path = `/sap/bc/adt/programs/includes/${encodeURIComponent(clean)}/source/main`;
+    const response = await this._executeReadOnlyGet(path);
+    if (!response.success) {
+      return {
+        success: false,
+        objectName: clean.toUpperCase(),
+        statusCode: response.statusCode || 'ADT_INCLUDE_FETCH_FAILED',
+        httpStatus: response.httpStatus || 502,
+        errorMessage: response.errorMessage || `Failed to fetch include source for ${clean}`
+      };
+    }
+
+    const rawSource = typeof response.data === 'string' ? response.data : String(response.data || '');
+    const referencedTables = extractReferencedTables(rawSource);
+    const result = {
+      success: true,
+      objectType: 'INCL',
+      objectName: clean.toUpperCase(),
+      path,
+      rawSource,
+      lineCount: rawSource ? rawSource.split(/\r?\n/).length : 0,
+      referencedTables,
       provenance: 'LIVE_SAP_S21_ADT_READ'
     };
     this.cache.set(cacheKey, result);

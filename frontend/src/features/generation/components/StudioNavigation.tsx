@@ -53,19 +53,19 @@ const STAGES: StageDefinition[] = [
   {
     id: 2,
     title: 'Data Model',
-    subtitle: 'CDS Entities & Types',
+    subtitle: 'Tables & Fields',
     views: ['data-model'],
     defaultView: 'data-model',
     subItems: []
   },
   {
     id: 3,
-    title: 'Architecture & Security',
-    subtitle: 'RAP, Roles & 13-Gate',
+    title: 'App Setup & Access',
+    subtitle: 'Behavior, Roles & Checks',
     views: ['architecture', 'spec-lifecycle', 'application-spec'],
     defaultView: 'architecture',
     subItems: [
-      { id: 'architecture', label: 'Architecture & Gates', icon: ShieldCheck }
+      { id: 'architecture', label: 'Setup & Readiness', icon: ShieldCheck }
     ]
   },
   {
@@ -156,7 +156,13 @@ export const StudioNavigation: React.FC<StudioNavigationProps> = ({
       case 1:
         return Boolean(journey?.canUnlockDataModel);
       case 2:
-        return hasEntities && Boolean(journey?.canUnlockDataModel);
+        return (
+          hasEntities &&
+          Boolean(journey?.canUnlockDataModel) &&
+          (project.dataModelSpec?.status === 'VALIDATED' ||
+            ['DATA_MODEL_VALIDATED', 'APPROVED_FOR_GENERATION', 'READY_FOR_GENERATION', 'GENERATED', 'VALIDATION_COMPLETED', 'EXPORTED'].includes(lifecycle) ||
+            hasArtifacts)
+        );
       case 3:
         return Boolean(project.approvedBy) || lifecycle === 'APPROVED_FOR_GENERATION' || lifecycle === 'READY_FOR_GENERATION' || lifecycle === 'GENERATED' || lifecycle === 'VALIDATION_COMPLETED' || lifecycle === 'EXPORTED';
       case 4:
@@ -184,7 +190,7 @@ export const StudioNavigation: React.FC<StudioNavigationProps> = ({
       case 'architecture':
         return Boolean(project.architectureSpec);
       case 'spec-lifecycle':
-        return isStageCompleted(2);
+        return isStageCompleted(3);
       case 'application-spec':
         return Boolean((project.applicationSpec?.versions as Array<{ status?: string }> | undefined)?.some((v) => v.status === 'APPROVED')) && Boolean(project.applicationDesign?.current);
       case 'abap-generator':
@@ -205,9 +211,9 @@ export const StudioNavigation: React.FC<StudioNavigationProps> = ({
   }
 
   return (
-    <div className="studio-stepper-container" aria-label="Generation Studio 6-Stage Stepper Navigation">
+    <div className="studio-stepper-container" aria-label="Generation Studio 5-Stage Stepper Navigation">
       {/* ========================================================================= */}
-      {/* TIER 1: 6-STAGE PIPELINE STEPPER                                          */}
+      {/* TIER 1: 5-STAGE PIPELINE STEPPER                                          */}
       {/* ========================================================================= */}
       <div className="studio-stage-stepper" role="tablist" aria-label="Generation Pipeline">
         {STAGES.map((stage) => {

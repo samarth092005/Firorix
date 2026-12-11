@@ -254,6 +254,16 @@ export function classifyDomainAndCapabilities(tcode = '', metadata = {}) {
       classificationSource: metadata.description ? 'METADATA_INFERRED' : 'PREFIX_INFERRED'
     };
   }
+  if (
+    /employee|personnel|payroll|timesheet|attendance|\bleave\b|qualification|designation|\bhcm\b|\bhr\b/i.test(combined) ||
+    /^(Z?EMP|Z?HR|Z?HCM|PA[0-9]|PB[0-9]|PT[0-9]|PU[0-9]|CAT)/.test(clean)
+  ) {
+    return {
+      businessDomain: 'Human Capital Management (HCM)',
+      capabilities: /create|maint/i.test(combined) ? ['EMPLOYEE_MANAGEMENT', 'MASTER_DATA_PROCESSING'] : ['EMPLOYEE_MANAGEMENT'],
+      classificationSource: metadata.description ? 'METADATA_INFERRED' : 'PREFIX_INFERRED'
+    };
+  }
   if (/purchas|procurement|vendor|supplier|invoice|\bpo\b/i.test(combined) || /^(ME|MIRO|MR)/.test(clean)) {
     return {
       businessDomain: 'Procurement & Sourcing (MM-PUR)',
@@ -292,7 +302,7 @@ export function classifyDomainAndCapabilities(tcode = '', metadata = {}) {
   }
 
   return {
-    businessDomain: /^[ZY]/i.test(clean) ? 'Custom Customer Extension' : 'Unclassified',
+    businessDomain: /^[ZY]/i.test(clean) ? 'Custom Enterprise Application' : 'Unclassified',
     capabilities: [],
     classificationSource: 'UNCLASSIFIED'
   };

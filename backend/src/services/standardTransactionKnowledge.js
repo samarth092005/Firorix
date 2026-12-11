@@ -58,6 +58,7 @@ export function getSapTechnicalMetadata(tcode) {
   if (/^VL/.test(key)) return { tables: ['LIKP', 'LIPS'], authObjects: ['V_LIKP_VST'], bapi: 'BAPI_OUTB_DELIVERY_CREATE_SLS', c1Api: 'API_OUTBOUND_DELIVERY_SRV', simplificationNote: null };
   if (/^L[TI]\d/.test(key)) return { tables: ['LTAK', 'LTAP', 'LAGP'], authObjects: ['L_LGNUM_LGT'], bapi: 'L_TO_CREATE_SINGLE', c1Api: 'API_WAREHOUSE_ORDER_TASK_2 (EWM)', simplificationNote: 'SAP Note 2269324: LE-WM compatibility scope usage rights ended 2025 (final transition 31 May 2026).' };
   if (/^K[OSB]/.test(key)) return { tables: ['CSKS', 'COEP', 'AUFK'], authObjects: ['K_CCA', 'K_ORDER'], bapi: 'BAPI_COSTCENTER_CREATEMULTIPLE', c1Api: 'I_CostCenterTP', simplificationNote: null };
+  if (/^VT0[123]/.test(key)) return { tables: ['VTTK', 'VTTP'], authObjects: ['V_VTTK_SHT'], bapi: 'BAPI_SHIPMENT_CREATE', c1Api: 'I_ShipmentTP', simplificationNote: 'Transportation Management / Freight Order recommended in S/4HANA; WebGUI tile or Unmanaged RAP on BAPI_SHIPMENT_CREATE.' };
   return null;
 }
 

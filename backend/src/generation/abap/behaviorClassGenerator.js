@@ -11,6 +11,8 @@ import { RAP_PROFILES } from '../architecture/architectureContract.js';
 import { formatCdsViewName } from './cdsViewEntityGenerator.js';
 import { defaultAiArchitectService } from '../../services/ai/aiArchitectService.js';
 import { getSapTechnicalMetadata } from '../../services/standardTransactionKnowledge.js';
+import { resolveRequirementRules, resolveActionLifecycleRules } from '../requirements/ruleSpecEngine.js';
+import { buildAppSpec } from '../spec/appSpecBuilder.js';
 
 function toAbapMethodName(prefix, title) {
   let clean = (title || 'Action')
@@ -25,7 +27,8 @@ function toAbapMethodName(prefix, title) {
 export function generateBehaviorImplementationClass(project, architecture, options = {}) {
   const aiOverrides = options.aiOverrides || {};
   const artifacts = [];
-  const entities = project.dataModelSpec?.entities || [];
+  const appSpec = buildAppSpec(project);
+  const entities = appSpec.entities?.length ? appSpec.entities : (project.dataModelSpec?.entities || []);
   const requirements = project.requirementsSpec?.items || [];
   const rootEntity = entities.find((e) => e.entityType === 'ROOT' || e.isRoot) || entities[0];
   if (!rootEntity) return artifacts;
@@ -34,9 +37,45 @@ export function generateBehaviorImplementationClass(project, architecture, optio
   const rootInterfaceName = formatCdsViewName('ZI_', prefix);
   const className = formatCdsViewName('ZBP_I_', prefix).toUpperCase();
 
-  const confirmedValidations = requirements.filter((r) => r.status === 'CONFIRMED' && r.category === 'VALIDATION');
-  const confirmedDeterminations = requirements.filter((r) => r.status === 'CONFIRMED' && r.category === 'DETERMINATION');
-  const confirmedActions = requirements.filter((r) => r.status === 'CONFIRMED' && r.category === 'ACTION');
+  const confirmedValidations = requirements.filter(
+    (r) =>
+      (r.status === 'CONFIRMED' || r.status === 'APPROVED') &&
+      (String(r.category || '').toUpperCase().includes('VALIDATION') ||
+        Boolean(r.ruleSpec) ||
+        /\b(validate|validation|mandatory field|must not be empty)\b/i.test(r.title || ''))
+  );
+  const hasMandatoryModelFields = (rootEntity?.fields || []).some((f) => f.isMandatory && !f.isKey);
+  const hasExplicitMandatoryVal = confirmedValidations.some((r) => /mandatory|required/i.test(`${r.title || ''} ${r.description || ''}`));
+  if (hasMandatoryModelFields && !hasExplicitMandatoryVal) {
+    confirmedValidations.push({
+      requirementId: 'AUTO-MANDATORY',
+      title: 'MandatoryFields',
+      description: 'Validate mandatory fields before save.'
+    });
+  }
+  const confirmedDeterminations = requirements.filter((r) => (r.status === 'CONFIRMED' || r.status === 'APPROVED') && r.category === 'DETERMINATION');
+  const rawConfirmedActions = requirements.filter((r) => (r.status === 'CONFIRMED' || r.status === 'APPROVED') && r.category === 'ACTION');
+  const seenActionMethods = new Set();
+  const confirmedActions = [];
+  for (const a of rawConfirmedActions) {
+    const m = toAbapMethodName('execute', a.title).toUpperCase();
+    if (!seenActionMethods.has(m)) {
+      seenActionMethods.add(m);
+      confirmedActions.push(a);
+    }
+  }
+  const customUiActions = project.requirementsSpec?.uiPreferences?.customActions || [];
+  for (const actEntry of customUiActions) {
+    const actLabel = typeof actEntry === 'string'
+      ? actEntry
+      : (actEntry?.label || actEntry?.title || actEntry?.name || '');
+    if (!actLabel) continue;
+    const m = toAbapMethodName('execute', actLabel).toUpperCase();
+    if (!seenActionMethods.has(m)) {
+      seenActionMethods.add(m);
+      confirmedActions.push({ requirementId: 'UI-ACTION', title: actLabel });
+    }
+  }
 
   const isUnmanaged = architecture?.selectedProfile === RAP_PROFILES.UNMANAGED_RAP;
 
@@ -48,16 +87,27 @@ export function generateBehaviorImplementationClass(project, architecture, optio
   code += `ENDCLASS.\n\n`;
 
   // Local Handler Definition & Implementation
-  code += `/* ===================================================================== */\n`;
-  code += `/* Local Handler Definition for ${rootEntity.name}                      */\n`;
-  code += `/* ===================================================================== */\n`;
+  code += `" =====================================================================\n`;
+  code += `" Local Handler Definition for ${rootEntity.name}\n`;
+  code += `" =====================================================================\n`;
   code += `CLASS lhc_${rootEntity.name.toLowerCase()} DEFINITION INHERITING FROM cl_abap_behavior_handler.\n`;
+  const actionRules = resolveActionLifecycleRules(project, rootEntity.fields || []);
+  const featureControlledActions = confirmedActions.filter((a) => {
+    const ar = actionRules.find((x) => String(x.actionLabel || '').toLowerCase() === String(a.title || '').toLowerCase());
+    return Boolean(ar && (ar.allowedFrom?.length || ar.blockedFrom?.length));
+  });
+
   code += `  PRIVATE SECTION.\n`;
   code += `    METHODS get_instance_authorizations FOR INSTANCE AUTHORIZATION\n`;
   code += `      IMPORTING keys REQUEST requested_authorizations FOR ${rootEntity.name} RESULT result.\n\n`;
+  if (featureControlledActions.length > 0) {
+    code += `    METHODS get_instance_features FOR INSTANCE FEATURES\n`;
+    code += `      IMPORTING keys REQUEST requested_features FOR ${rootEntity.name} RESULT result.\n\n`;
+    developerCompletionMethods.push('get_instance_features');
+  }
 
   if (isUnmanaged) {
-    code += `    /* UNMANAGED RAP CRUD Operations */\n`;
+    code += `    " UNMANAGED RAP CRUD Operations\n`;
     code += `    METHODS create FOR MODIFY\n`;
     code += `      IMPORTING entities FOR CREATE ${rootEntity.name}.\n\n`;
     code += `    METHODS update FOR MODIFY\n`;
@@ -73,7 +123,7 @@ export function generateBehaviorImplementationClass(project, architecture, optio
 
   for (const v of confirmedValidations) {
     const mName = toAbapMethodName('validate', v.title).toLowerCase();
-    code += `    /* Implements Requirement: ${v.requirementId} */\n`;
+    code += `    " Implements Requirement: ${v.requirementId}\n`;
     code += `    METHODS ${mName} FOR VALIDATE ON SAVE\n`;
     code += `      IMPORTING keys FOR ${rootEntity.name}~${mName}.\n\n`;
     developerCompletionMethods.push(mName);
@@ -81,7 +131,7 @@ export function generateBehaviorImplementationClass(project, architecture, optio
 
   for (const d of confirmedDeterminations) {
     const mName = toAbapMethodName('calculate', d.title).toLowerCase();
-    code += `    /* Implements Requirement: ${d.requirementId} */\n`;
+    code += `    " Implements Requirement: ${d.requirementId}\n`;
     code += `    METHODS ${mName} FOR DETERMINE ON MODIFY\n`;
     code += `      IMPORTING keys FOR ${rootEntity.name}~${mName}.\n\n`;
     developerCompletionMethods.push(mName);
@@ -89,7 +139,7 @@ export function generateBehaviorImplementationClass(project, architecture, optio
 
   for (const a of confirmedActions) {
     const mName = toAbapMethodName('execute', a.title).toLowerCase();
-    code += `    /* Implements Requirement: ${a.requirementId} */\n`;
+    code += `    " Implements Requirement: ${a.requirementId}\n`;
     code += `    METHODS ${mName} FOR MODIFY\n`;
     code += `      IMPORTING keys FOR ACTION ${rootEntity.name}~${mName} RESULT result.\n\n`;
     developerCompletionMethods.push(mName);
@@ -131,16 +181,40 @@ export function generateBehaviorImplementationClass(project, architecture, optio
   code += `    ENDLOOP.\n`;
   code += `  ENDMETHOD.\n\n`;
 
+  if (featureControlledActions.length > 0) {
+    const featStatusField = (rootEntity.fields || []).find((f) => f.semanticRole === 'STATUS' || /status/i.test(f.name || ''))?.name || 'Status';
+    code += `  METHOD get_instance_features.\n`;
+    code += `    READ ENTITIES OF ${rootInterfaceName.toLowerCase()} IN LOCAL MODE\n`;
+    code += `      ENTITY ${rootEntity.name.toLowerCase()}\n`;
+    code += `      FIELDS ( ${featStatusField} ) WITH CORRESPONDING #( keys )\n`;
+    code += `      RESULT DATA(lt_entities).\n\n`;
+    code += `    result = VALUE #( FOR ls_ent IN lt_entities (\n`;
+    code += `      %tky = ls_ent-%tky\n`;
+    for (const fa of featureControlledActions) {
+      const mName = toAbapMethodName('execute', fa.title).toLowerCase();
+      const ar = actionRules.find((x) => String(x.actionLabel || '').toLowerCase() === String(fa.title || '').toLowerCase());
+      if (ar?.allowedFrom?.length) {
+        const conds = ar.allowedFrom.map((s) => `ls_ent-${featStatusField} = '${String(s).replace(/'/g, "''")}'`).join(' OR ');
+        code += `      %action-${mName} = COND #( WHEN ${conds} THEN if_abap_behv=>fc-o-enabled ELSE if_abap_behv=>fc-o-disabled )\n`;
+      } else if (ar?.blockedFrom?.length) {
+        const conds = ar.blockedFrom.map((s) => `ls_ent-${featStatusField} = '${String(s).replace(/'/g, "''")}'`).join(' OR ');
+        code += `      %action-${mName} = COND #( WHEN ${conds} THEN if_abap_behv=>fc-o-disabled ELSE if_abap_behv=>fc-o-enabled )\n`;
+      }
+    }
+    code += `    ) ).\n`;
+    code += `  ENDMETHOD.\n\n`;
+  }
+
   if (isUnmanaged) {
     const sapMeta = getSapTechnicalMetadata(project.sourceTransactionCode);
     const bapiName = sapMeta?.bapi || `BAPI_${prefix.toUpperCase().slice(0, 18)}_CREATE`;
     const c1ApiHint = sapMeta?.c1Api ? ` (Clean Core C1 API: ${sapMeta.c1Api})` : '';
 
     code += `  METHOD create.\n`;
-    code += `    /* =================================================================== */\n`;
-    code += `    /* UNMANAGED RAP BAPI / C1 API INTEGRATION HOOK${c1ApiHint.padEnd(23).slice(0, 23)} */\n`;
-    code += `    /* Target SAP Tables: ${(sapMeta?.tables || ['Standard SAP']).join(', ')} */\n`;
-    code += `    /* =================================================================== */\n`;
+    code += `    " ===================================================================\n`;
+    code += `    " UNMANAGED RAP BAPI / C1 API INTEGRATION HOOK${c1ApiHint.padEnd(23).slice(0, 23)}\n`;
+    code += `    " Target SAP Tables: ${(sapMeta?.tables || ['Standard SAP']).join(', ')}\n`;
+    code += `    " ===================================================================\n`;
     code += `    DATA lt_return TYPE STANDARD TABLE OF bapiret2.\n`;
     code += `    LOOP AT entities ASSIGNING FIELD-SYMBOL(<ls_entity>).\n`;
     code += `      " Map <ls_entity> fields and invoke ${bapiName}${c1ApiHint}\n`;
@@ -194,9 +268,9 @@ export function generateBehaviorImplementationClass(project, architecture, optio
     const errMsg = String(spec.errorMessage || `Validation failed for ${targetField}: ${v.title}`).replace(/'/g, "''").slice(0, 120);
 
     code += `  METHOD ${mName}.\n`;
-    code += `    /* =================================================================== */\n`;
-    code += `    /* REQUIREMENT: ${v.requirementId} - ${v.title}\n`;
-    code += `    /* =================================================================== */\n`;
+    code += `    " ===================================================================\n`;
+    code += `    " REQUIREMENT: ${v.requirementId} - ${v.title}\n`;
+    code += `    " ===================================================================\n`;
     if (aiOverrides[v.requirementId]?.abapBody) {
       code += `    " [Hybrid AI EML]: ${aiOverrides[v.requirementId].notes || 'Synthesized'}\n`;
       code += `${aiOverrides[v.requirementId].abapBody}\n`;
@@ -210,22 +284,116 @@ export function generateBehaviorImplementationClass(project, architecture, optio
     code += `      FAILED DATA(lt_read_failed).\n\n`;
     code += `    LOOP AT lt_entities ASSIGNING FIELD-SYMBOL(<ls_entity>).\n`;
 
-    if (spec.operator === 'MIN_VALUE' || spec.operator === 'POSITIVE' || (!spec.operator && (titleLower.includes('amount') || titleLower.includes('positive') || titleLower.includes('balance')) && amountFieldObj)) {
-      const threshold = Number.isFinite(Number(spec.threshold)) ? Number(spec.threshold) : 0;
-      code += `      IF <ls_entity>-${targetField} <= ${threshold}.\n`;
-    } else if (spec.operator === 'MAX_VALUE' && Number.isFinite(Number(spec.threshold))) {
-      code += `      IF <ls_entity>-${targetField} > ${Number(spec.threshold)}.\n`;
+    const mandatoryNonKeyFields = rootFields.filter((f) => !f.isKey && f.type !== 'sysuuid_x16' && f.isMandatory);
+    const startDateObj = rootFields.find((f) => /^(passdate|startdate|validfrom|createddate|docdate)$/i.test(f.name || ''));
+    const endDateObj = rootFields.find((f) => /^(returndue|expreturndate|enddate|validto|duedate)$/i.test(f.name || ''));
+
+    const resolvedRules = resolveRequirementRules(v, rootFields);
+    const appendErr = (elemField, msg) => {
+      const safeMsg = String(msg || errMsg).replace(/'/g, "''").slice(0, 120);
+      code += `        APPEND VALUE #( %tky = <ls_entity>-%tky ) TO failed-${rootEntity.name.toLowerCase()}.\n`;
+      code += `        APPEND VALUE #( %tky = <ls_entity>-%tky\n`;
+      code += `                        %element-${elemField} = if_abap_behv=>mk-on\n`;
+      code += `                        %msg = new_message_with_text(\n`;
+      code += `                                 severity = if_abap_behv_message=>severity-error\n`;
+      code += `                                 text     = '${safeMsg}' )\n`;
+      code += `                      ) TO reported-${rootEntity.name.toLowerCase()}.\n`;
+    };
+
+    if (resolvedRules.length > 0) {
+      for (const r of resolvedRules) {
+        if (r.ruleType === 'MANDATORY') {
+          for (const mf of r.fields || []) {
+            code += `      IF <ls_entity>-${mf} IS INITIAL.\n`;
+            appendErr(mf, `Mandatory field ${mf} is required.`);
+            code += `      ENDIF.\n`;
+          }
+        } else if (r.ruleType === 'CONDITIONAL_MANDATORY' && r.targetField) {
+          if (r.conditionField) {
+            code += `      IF <ls_entity>-${r.conditionField} = '${String(r.conditionValue || 'Manual').replace(/'/g, "''")}' AND <ls_entity>-${r.targetField} IS INITIAL.\n`;
+          } else {
+            code += `      IF <ls_entity>-${r.targetField} IS INITIAL.\n`;
+          }
+          appendErr(r.targetField, r.errorMessage);
+          code += `      ENDIF.\n`;
+        } else if (r.ruleType === 'POSITIVE_VALUE') {
+          for (const pf of r.fields || []) {
+            code += `      IF <ls_entity>-${pf} <= 0.\n`;
+            appendErr(pf, `${pf} must be greater than 0.`);
+            code += `      ENDIF.\n`;
+          }
+        } else if (r.ruleType === 'CROSS_FIELD_COMPARE' && r.leftField && r.rightField) {
+          const failOp = r.operator === '>' ? '<=' : (r.operator === '>=' ? '<' : (r.operator === '<' ? '>=' : '>'));
+          code += `      IF <ls_entity>-${r.leftField} IS NOT INITIAL AND <ls_entity>-${r.rightField} IS NOT INITIAL AND <ls_entity>-${r.leftField} ${failOp} <ls_entity>-${r.rightField}.\n`;
+          appendErr(r.leftField, r.errorMessage);
+          code += `      ENDIF.\n`;
+        } else if (r.ruleType === 'TOLERANCE_THRESHOLD' && r.field) {
+          code += `      IF abs( <ls_entity>-${r.field} ) > '${r.maxAbsPercent}'.\n`;
+          appendErr(r.field, r.errorMessage);
+          code += `      ENDIF.\n`;
+        } else if (r.ruleType === 'DUPLICATE_CHECK' && r.field) {
+          const tblName = String(rootEntity.tableName || `Z${prefix.slice(0, 10)}_HDR`).toLowerCase();
+          const keyFieldName = rootFields.find((f) => f.isKey)?.name || rootFields[0]?.name || 'id';
+          const closedList = (r.closedStatuses || ['GR Posted', 'Cancelled']).map((s) => `'${String(s).replace(/'/g, "''")}'`).join(', ');
+          code += `      IF <ls_entity>-${r.field} IS NOT INITIAL.\n`;
+          code += `        SELECT SINGLE FROM ${tblName} FIELDS ${r.field}\n`;
+          code += `          WHERE ${r.field} = @<ls_entity>-${r.field}\n`;
+          code += `            AND ${keyFieldName} <> @<ls_entity>-${keyFieldName}\n`;
+          if (r.statusField) {
+            code += `            AND ${r.statusField} NOT IN ( ${closedList} )\n`;
+          }
+          code += `          INTO @DATA(lv_dup_${r.field.toLowerCase()}).\n`;
+          code += `        IF sy-subrc = 0.\n`;
+          appendErr(r.field, r.errorMessage);
+          code += `        ENDIF.\n`;
+          code += `      ENDIF.\n`;
+        } else {
+          code += `      IF <ls_entity>-${targetField} IS INITIAL.\n`;
+          appendErr(targetField, errMsg);
+          code += `      ENDIF.\n`;
+        }
+      }
+    } else if ((titleLower.includes('mandatory') || titleLower.includes('validation')) && mandatoryNonKeyFields.length > 0) {
+      for (const mf of mandatoryNonKeyFields) {
+        code += `      IF <ls_entity>-${mf.name} IS INITIAL.\n`;
+        code += `        APPEND VALUE #( %tky = <ls_entity>-%tky ) TO failed-${rootEntity.name.toLowerCase()}.\n`;
+        code += `        APPEND VALUE #( %tky = <ls_entity>-%tky\n`;
+        code += `                        %element-${mf.name} = if_abap_behv=>mk-on\n`;
+        code += `                        %msg = new_message_with_text(\n`;
+        code += `                                 severity = if_abap_behv_message=>severity-error\n`;
+        code += `                                 text     = 'Mandatory field ${mf.label || mf.name} is required.' )\n`;
+        code += `                      ) TO reported-${rootEntity.name.toLowerCase()}.\n`;
+        code += `      ENDIF.\n`;
+      }
+      if (startDateObj && endDateObj) {
+        code += `      IF <ls_entity>-${endDateObj.name} IS NOT INITIAL AND <ls_entity>-${startDateObj.name} IS NOT INITIAL AND <ls_entity>-${endDateObj.name} < <ls_entity>-${startDateObj.name}.\n`;
+        code += `        APPEND VALUE #( %tky = <ls_entity>-%tky ) TO failed-${rootEntity.name.toLowerCase()}.\n`;
+        code += `        APPEND VALUE #( %tky = <ls_entity>-%tky\n`;
+        code += `                        %element-${endDateObj.name} = if_abap_behv=>mk-on\n`;
+        code += `                        %msg = new_message_with_text(\n`;
+        code += `                                 severity = if_abap_behv_message=>severity-error\n`;
+        code += `                                 text     = '${endDateObj.label || endDateObj.name} cannot be earlier than ${startDateObj.label || startDateObj.name}.' )\n`;
+        code += `                      ) TO reported-${rootEntity.name.toLowerCase()}.\n`;
+        code += `      ENDIF.\n`;
+      }
     } else {
-      code += `      IF <ls_entity>-${targetField} IS INITIAL.\n`;
+      if (spec.operator === 'MIN_VALUE' || spec.operator === 'POSITIVE' || (!spec.operator && (titleLower.includes('amount') || titleLower.includes('positive') || titleLower.includes('balance')) && amountFieldObj)) {
+        const threshold = Number.isFinite(Number(spec.threshold)) ? Number(spec.threshold) : 0;
+        code += `      IF <ls_entity>-${targetField} <= ${threshold}.\n`;
+      } else if (spec.operator === 'MAX_VALUE' && Number.isFinite(Number(spec.threshold))) {
+        code += `      IF <ls_entity>-${targetField} > ${Number(spec.threshold)}.\n`;
+      } else {
+        code += `      IF <ls_entity>-${targetField} IS INITIAL.\n`;
+      }
+      code += `        APPEND VALUE #( %tky = <ls_entity>-%tky ) TO failed-${rootEntity.name.toLowerCase()}.\n`;
+      code += `        APPEND VALUE #( %tky = <ls_entity>-%tky\n`;
+      code += `                        %element-${targetField} = if_abap_behv=>mk-on\n`;
+      code += `                        %msg = new_message_with_text(\n`;
+      code += `                                 severity = if_abap_behv_message=>severity-error\n`;
+      code += `                                 text     = '${errMsg}' )\n`;
+      code += `                      ) TO reported-${rootEntity.name.toLowerCase()}.\n`;
+      code += `      ENDIF.\n`;
     }
-    code += `        APPEND VALUE #( %tky = <ls_entity>-%tky ) TO failed-${rootEntity.name.toLowerCase()}.\n`;
-    code += `        APPEND VALUE #( %tky = <ls_entity>-%tky\n`;
-    code += `                        %element-${targetField} = if_abap_behv=>mk-on\n`;
-    code += `                        %msg = new_message_with_text(\n`;
-    code += `                                 severity = if_abap_behv_message=>severity-error\n`;
-    code += `                                 text     = '${errMsg}' )\n`;
-    code += `                      ) TO reported-${rootEntity.name.toLowerCase()}.\n`;
-    code += `      ENDIF.\n`;
     code += `    ENDLOOP.\n`;
     code += `  ENDMETHOD.\n\n`;
   }
@@ -242,9 +410,9 @@ export function generateBehaviorImplementationClass(project, architecture, optio
     const defaultVal = String(spec.targetValue || (targetField === statusFieldName ? 'DRAFT' : 'INIT')).replace(/'/g, "''");
 
     code += `  METHOD ${mName}.\n`;
-    code += `    /* =================================================================== */\n`;
-    code += `    /* REQUIREMENT: ${d.requirementId} - ${d.title}\n`;
-    code += `    /* =================================================================== */\n`;
+    code += `    " ===================================================================\n`;
+    code += `    " REQUIREMENT: ${d.requirementId} - ${d.title}\n`;
+    code += `    " ===================================================================\n`;
     if (aiOverrides[d.requirementId]?.abapBody) {
       code += `    " [Hybrid AI EML]: ${aiOverrides[d.requirementId].notes || 'Synthesized'}\n`;
       code += `${aiOverrides[d.requirementId].abapBody}\n`;
@@ -255,8 +423,31 @@ export function generateBehaviorImplementationClass(project, architecture, optio
     code += `      ENTITY ${rootEntity.name.toLowerCase()}\n`;
     code += `      ALL FIELDS WITH CORRESPONDING #( keys )\n`;
     code += `      RESULT DATA(lt_entities).\n\n`;
-    if (targetField) {
-      code += `    DATA lt_updates TYPE TABLE FOR UPDATE ${rootInterfaceName.toLowerCase()}//${rootEntity.name.toLowerCase()}.\n`;
+    const calcRules = resolveRequirementRules(d, rootFields).filter((r) => r.ruleType === 'CALCULATION');
+    if (calcRules.length > 0) {
+      const updFields = [...new Set(calcRules.map((r) => r.targetField))];
+      code += `    DATA lt_updates TYPE TABLE FOR UPDATE ${rootInterfaceName.toLowerCase()}\\\\${rootEntity.name.toLowerCase()}.\n`;
+      code += `    LOOP AT lt_entities ASSIGNING FIELD-SYMBOL(<ls_ent>).\n`;
+      code += `      DATA(ls_upd) = VALUE #( BASE CORRESPONDING #( <ls_ent> ) %tky = <ls_ent>-%tky ).\n`;
+      for (const cr of calcRules) {
+        if (cr.formula === 'SUBTRACT') {
+          code += `      ls_upd-${cr.targetField} = <ls_ent>-${cr.leftField} - <ls_ent>-${cr.rightField}.\n`;
+        } else if (cr.formula === 'PERCENT_DIFF') {
+          code += `      IF <ls_ent>-${cr.rightField} > 0.\n`;
+          code += `        ls_upd-${cr.targetField} = ( ( <ls_ent>-${cr.leftField} - <ls_ent>-${cr.rightField} ) / <ls_ent>-${cr.rightField} ) * 100.\n`;
+          code += `      ENDIF.\n`;
+        }
+      }
+      code += `      APPEND ls_upd TO lt_updates.\n`;
+      code += `    ENDLOOP.\n\n`;
+      code += `    IF lt_updates IS NOT INITIAL.\n`;
+      code += `      MODIFY ENTITIES OF ${rootInterfaceName.toLowerCase()} IN LOCAL MODE\n`;
+      code += `        ENTITY ${rootEntity.name.toLowerCase()}\n`;
+      code += `        UPDATE FIELDS ( ${updFields.join(' ')} )\n`;
+      code += `        WITH lt_updates.\n`;
+      code += `    ENDIF.\n`;
+    } else if (targetField) {
+      code += `    DATA lt_updates TYPE TABLE FOR UPDATE ${rootInterfaceName.toLowerCase()}\\\\${rootEntity.name.toLowerCase()}.\n`;
       code += `    LOOP AT lt_entities ASSIGNING FIELD-SYMBOL(<ls_ent>) WHERE ${targetField} IS INITIAL.\n`;
       code += `      APPEND VALUE #( %tky = <ls_ent>-%tky ${targetField} = '${defaultVal}' ) TO lt_updates.\n`;
       code += `    ENDLOOP.\n\n`;
@@ -280,9 +471,9 @@ export function generateBehaviorImplementationClass(project, architecture, optio
       statusFieldName;
 
     code += `  METHOD ${mName}.\n`;
-    code += `    /* =================================================================== */\n`;
-    code += `    /* REQUIREMENT: ${a.requirementId} - ${a.title}\n`;
-    code += `    /* =================================================================== */\n`;
+    code += `    " ===================================================================\n`;
+    code += `    " REQUIREMENT: ${a.requirementId} - ${a.title}\n`;
+    code += `    " ===================================================================\n`;
     if (aiOverrides[a.requirementId]?.abapBody) {
       code += `    " [Hybrid AI EML]: ${aiOverrides[a.requirementId].notes || 'Synthesized'}\n`;
       code += `${aiOverrides[a.requirementId].abapBody}\n`;
@@ -295,21 +486,57 @@ export function generateBehaviorImplementationClass(project, architecture, optio
     code += `      RESULT DATA(lt_entities)\n`;
     code += `      FAILED DATA(lt_failed).\n\n`;
 
-    if (actionStatusField && (spec.targetValue || titleLower.includes('post') || titleLower.includes('approve') || titleLower.includes('reject') || titleLower.includes('release') || titleLower.includes('confirm') || titleLower.includes('complete') || titleLower.includes('resolve') || titleLower.includes('close'))) {
-      const targetStatus = spec.targetValue || (titleLower.includes('reject') ? 'REJECTED'
-        : (titleLower.includes('approve') ? 'APPROVED'
-        : (titleLower.includes('post') ? 'POSTED'
-        : (titleLower.includes('release') ? 'RELEASED'
-        : (titleLower.includes('complete') || titleLower.includes('close') ? 'COMPLETED'
-        : (titleLower.includes('confirm') ? 'CONFIRMED' : 'RESOLVED'))))));
+    const matchedRule = actionRules.find((ar) => String(ar.actionLabel || '').toLowerCase() === titleLower);
+    const actionParams = matchedRule?.parameters || [];
+    if (actionParams.length > 0) {
+      for (const p of actionParams) {
+        if (p.mandatory !== false) {
+          const pName = String(p.name || 'ParamValue').replace(/[^A-Za-z0-9_]/g, '').slice(0, 30);
+          const pLabel = String(p.label || pName).replace(/'/g, "''");
+          code += `    IF keys IS NOT INITIAL AND keys[ 1 ]-%param-${pName} IS INITIAL.\n`;
+          code += `      APPEND VALUE #( %tky = keys[ 1 ]-%tky ) TO failed-${rootEntity.name.toLowerCase()}.\n`;
+          code += `      APPEND VALUE #(\n`;
+          code += `        %tky = keys[ 1 ]-%tky\n`;
+          code += `        %msg = new_message_with_text( severity = if_abap_behv_message=>severity-error text = '${pLabel} is required.' )\n`;
+          code += `      ) TO reported-${rootEntity.name.toLowerCase()}.\n`;
+          code += `      RETURN.\n`;
+          code += `    ENDIF.\n\n`;
+        }
+      }
+    }
+    const resolvedTargetStatus = spec.targetValue || matchedRule?.targetStatus || (
+      titleLower.includes('submit') ? 'PENDING_APPROVAL'
+      : (titleLower.includes('reject') ? 'REJECTED'
+      : (titleLower.includes('approve') ? 'APPROVED'
+      : (titleLower.includes('post') ? 'POSTED'
+      : (titleLower.includes('release') ? 'RELEASED'
+      : (titleLower.includes('close') ? 'CLOSED'
+      : (titleLower.includes('complete') ? 'COMPLETED'
+      : (titleLower.includes('confirm') ? 'CONFIRMED'
+      : (titleLower.includes('cancel') ? 'CANCELLED' : null))))))))
+    );
+
+    if (actionStatusField && resolvedTargetStatus) {
+      const targetStatus = resolvedTargetStatus;
+      const rootFieldMap = new Map((rootEntity.fields || []).map((rf) => [String(rf.name || '').toLowerCase(), rf.name]));
+      const paramFieldUpdates = actionParams
+        .map((p) => {
+          const pName = String(p.name || '').replace(/[^A-Za-z0-9_]/g, '');
+          const matchedRootField = rootFieldMap.get(pName.toLowerCase());
+          return matchedRootField ? { paramName: pName, rootField: matchedRootField } : null;
+        })
+        .filter(Boolean);
+      const updateFieldList = [actionStatusField, ...paramFieldUpdates.map((u) => u.rootField)].join(' ');
 
       code += `    MODIFY ENTITIES OF ${rootInterfaceName.toLowerCase()} IN LOCAL MODE\n`;
       code += `      ENTITY ${rootEntity.name.toLowerCase()}\n`;
-      code += `      UPDATE FIELDS ( ${actionStatusField} LastChangedAt )\n`;
+      code += `      UPDATE FIELDS ( ${updateFieldList} )\n`;
       code += `      WITH VALUE #( FOR ls_ent IN lt_entities (\n`;
       code += `        %tky = ls_ent-%tky\n`;
       code += `        ${actionStatusField} = '${String(targetStatus).replace(/'/g, "''")}'\n`;
-      code += `        LastChangedAt = cl_abap_context_info=>get_system_time( )\n`;
+      for (const u of paramFieldUpdates) {
+        code += `        ${u.rootField} = COND #( WHEN keys IS NOT INITIAL AND keys[ 1 ]-%param-${u.paramName} IS NOT INITIAL THEN keys[ 1 ]-%param-${u.paramName} ELSE ls_ent-${u.rootField} )\n`;
+      }
       code += `      ) )\n`;
       code += `      FAILED DATA(lt_mod_failed)\n`;
       code += `      REPORTED DATA(lt_mod_reported).\n\n`;
@@ -330,9 +557,9 @@ export function generateBehaviorImplementationClass(project, architecture, optio
   code += `ENDCLASS.\n`;
 
   // Local ABAP Unit Test Class (FOR TESTING)
-  code += `\n/* ===================================================================== */\n`;
-  code += `/* Local ABAP Unit Test Class for ${rootInterfaceName}                   */\n`;
-  code += `/* ===================================================================== */\n`;
+  code += `\n" =====================================================================\n`;
+  code += `" Local ABAP Unit Test Class for ${rootInterfaceName}\n`;
+  code += `" =====================================================================\n`;
   code += `CLASS ltc_${rootEntity.name.toLowerCase()} DEFINITION FINAL FOR TESTING\n`;
   code += `  DURATION SHORT\n`;
   code += `  RISK LEVEL HARMLESS.\n`;
@@ -362,9 +589,9 @@ export function generateBehaviorImplementationClass(project, architecture, optio
   code += `ENDCLASS.\n`;
 
   if (isUnmanaged) {
-    code += `\n/* ===================================================================== */\n`;
-    code += `/* Local Saver Definition for Unmanaged RAP                              */\n`;
-    code += `/* ===================================================================== */\n`;
+    code += `\n" =====================================================================\n`;
+    code += `" Local Saver Definition for Unmanaged RAP\n`;
+    code += `" =====================================================================\n`;
     code += `CLASS lsc_${rootEntity.name.toLowerCase()} DEFINITION INHERITING FROM cl_abap_behavior_saver.\n`;
     code += `  PROTECTED SECTION.\n`;
     code += `    METHODS finalize REDEFINITION.\n`;
@@ -381,10 +608,10 @@ export function generateBehaviorImplementationClass(project, architecture, optio
     code += `    " HANDOVER STATUS: SCAFFOLD GENERATED - DOMAIN LOGIC EXTENSION REQUIRED\n`;
     code += `  ENDMETHOD.\n\n`;
     code += `  METHOD save.\n`;
-    code += `    /* =================================================================== */\n`;
-    code += `    /* WARNING: UNMANAGED_RAP requires developer database commit logic     */\n`;
-    code += `    /* EXTENSION_HOOK: Execute BAPI commit or transactional commit         */\n`;
-    code += `    /* =================================================================== */\n`;
+    code += `    " ===================================================================\n`;
+    code += `    " WARNING: UNMANAGED_RAP requires developer database commit logic\n`;
+    code += `    " EXTENSION_HOOK: Execute BAPI commit or transactional commit\n`;
+    code += `    " ===================================================================\n`;
     code += `    " HANDOVER STATUS: SCAFFOLD GENERATED - DOMAIN LOGIC EXTENSION REQUIRED\n`;
     code += `    " UNMANAGED_RAP requires developer database commit logic via BAPI or COMMIT WORK.\n`;
     code += `  ENDMETHOD.\n\n`;

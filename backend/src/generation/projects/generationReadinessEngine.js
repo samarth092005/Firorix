@@ -138,7 +138,9 @@ export class GenerationReadinessEngine {
       id: 'GATE_03_REQUIREMENTS_DEFINED',
       name: 'Requirements Defined & Confirmed',
       passed: gate3Passed,
-      details: gate3Details
+      details: gate3Details,
+      location: { view: 'requirements' },
+      explanation: gate3Passed ? null : 'All MUST_HAVE requirements must be confirmed before building.'
     });
 
     // Gate 4: Acceptance Criteria Present
@@ -172,7 +174,9 @@ export class GenerationReadinessEngine {
       id: 'GATE_06_DATA_MODEL_VALID',
       name: 'Data Model Specification',
       passed: dataModelValid,
-      details: isAddAndConfigure ? 'Standard CDS entities referenced.' : (dataModelValid ? `${entities.length} entity/entities with validated ROOT defined.` : 'Requires at least one ROOT business object entity.')
+      details: isAddAndConfigure ? 'Standard CDS entities referenced.' : (dataModelValid ? `${entities.length} entity/entities with validated ROOT defined.` : 'Requires at least one ROOT business object entity.'),
+      location: { view: 'data-model' },
+      explanation: dataModelValid ? null : 'At least one ROOT CDS entity is required in the Data Model.'
     });
     if (!dataModelValid) blockingReasons.push('Data model requires at least one ROOT CDS business object entity.');
 
@@ -222,21 +226,34 @@ export class GenerationReadinessEngine {
         /AUTH|ROLE|SECURITY/i.test(r.requirementId || '')
     );
     const isCustomEvidence = project.generationMode === 'CUSTOM_EVIDENCE' || project.origin === 'STANDALONE';
+    const dclFieldName = sec.dclField || sec.dclFilterField || null;
+    const rootEntObj = entities.find((e) => e.entityType === 'ROOT' || e.isRoot) || entities[0];
+    const dclFieldMissingInModel = Boolean(
+      dclFieldName &&
+      rootEntObj &&
+      !(rootEntObj.fields || []).some((f) => String(f.name || '').toLowerCase() === String(dclFieldName).toLowerCase())
+    );
     const secDefined = Boolean(
       sec.authModel ||
       sec.authorizationStrategy ||
       sec.authObject ||
-      (Array.isArray(sec.roles) && sec.roles.length > 0) ||
-      hasConfirmedAuthReq ||
-      (isCustomEvidence && arch.selectedProfile)
+      dclFieldName ||
+      (Array.isArray(sec.roles) && sec.roles.length > 0)
     );
     checks.push({
       id: 'GATE_10_SECURITY_ARCHITECTURE',
       name: 'Security & Authorizations Model',
       passed: secDefined,
-      details: secDefined ? 'DCL access control and authorization roles documented.' : 'Security requirements undefined.'
+      details: secDefined
+        ? (dclFieldMissingInModel
+            ? `Roles/Auth configured, but DCL filter field "${dclFieldName}" is not on ${rootEntObj?.name || 'root entity'} (DCL will fall back to ACTVT).`
+            : 'DCL access control and authorization roles documented.')
+        : 'Specify at least one PFCG role, auth object, or DCL filter field in Security & Authorizations.',
+      location: { view: 'architecture', card: 'security' },
+      explanation: secDefined ? null : 'SAP Clean Core RAP requires PFCG roles / authorization object / DCL access control.',
+      ...(!secDefined ? { autoFix: { action: 'APPLY_RECOMMENDED_ROLES', label: 'Apply Recommended Roles' } } : {})
     });
-    if (!secDefined) warnings.push('Security model should specify authorization objects and DCL rules.');
+    if (!secDefined) blockingReasons.push('Security & Authorizations Gate: specify roles, auth object, or DCL filter field before Build.');
 
     // Gate 11: Traceability Checks Passed
     const fieldNamesInModel = new Set(
@@ -306,7 +323,9 @@ export class GenerationReadinessEngine {
       id: 'GATE_13_NO_BLOCKING_ERRORS',
       name: 'Validation Consistency Gate',
       passed: noBlockingErrors,
-      details: noBlockingErrors ? 'Zero blocking validation errors detected.' : `${blockingReasons.length} blocking error(s) present.`
+      details: noBlockingErrors ? 'Zero blocking validation errors detected.' : `${blockingReasons.length} blocking error(s) present.`,
+      location: { view: !secDefined ? 'architecture' : (!gate3Passed ? 'requirements' : 'data-model'), card: !secDefined ? 'security' : undefined },
+      explanation: noBlockingErrors ? null : blockingReasons.join(' ')
     });
 
     // Calculate explainable mathematical percentage (each gate = 1/13th)
@@ -344,7 +363,7 @@ export class GenerationReadinessEngine {
       return blocking.map(b => `Resolve blocking item: ${b}`);
     }
     if (status === SPEC_READINESS_STATUSES.READY_FOR_APPROVAL) {
-      return ['All 13 validation gates passed. Submit specification for Lead Architect approval.'];
+      return ['All 13 validation gates passed. Ready for Full-Stack Build & Generation.'];
     }
     return ['Complete remaining requirement and data model specifications before requesting review.'];
   }

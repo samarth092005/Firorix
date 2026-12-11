@@ -15,23 +15,30 @@
  * - Live bidirectional communication with mock OData V4 engine
  */
 
+import { resolveProjectRuleSpecs } from '../requirements/ruleSpecEngine.js';
+import { buildAppSpec } from '../spec/appSpecBuilder.js';
+
 export function buildInteractiveFioriPreviewHtml(project, serviceBasePath = '') {
-  const rootEntity = project.dataModelSpec?.entities?.find((e) => e.entityType === 'ROOT' || e.isRoot) || project.dataModelSpec?.entities?.[0];
+  const appSpec = buildAppSpec(project);
+  const { rules: resolvedRuleSpecs, actionRules: resolvedActionRules } = resolveProjectRuleSpecs(project);
+  const specEntities = appSpec.entities?.length ? appSpec.entities : (project.dataModelSpec?.entities || []);
+  const rootEntity = specEntities.find((e) => e.entityType === 'ROOT' || e.isRoot) || specEntities[0];
   const rootEntityName = rootEntity?.name || 'CUSTOM';
   const entityTitle = rootEntity?.businessName || rootEntityName;
-  const appTitle = project.projectName || `${entityTitle} Application`;
+  const uiPrefs = project.requirementsSpec?.uiPreferences || {};
+  const appTitle = uiPrefs.pageTitle || project.projectName || `${entityTitle} Application`;
   const tcode = (project.sourceTransactionCode || 'CUSTOM').toUpperCase();
   const allFields = rootEntity?.fields || [];
-  const uiPrefs = project.requirementsSpec?.uiPreferences || {};
   const floorplan = String(uiPrefs.floorplan || 'LIST_REPORT_OBJECT_PAGE').toUpperCase();
   const renamedLabels = uiPrefs.renamedLabels || {};
-  const visibleCols = Array.isArray(uiPrefs.visibleColumns) && uiPrefs.visibleColumns.length > 0
-    ? allFields.filter((f) => uiPrefs.visibleColumns.includes(f.name))
-    : allFields;
-  const fields = (visibleCols.length > 0 ? visibleCols : allFields).map((f) => ({
+  const allFormFields = allFields.map((f) => ({
     ...f,
     label: renamedLabels[f.name] || f.label || f.name
   }));
+  const visibleCols = Array.isArray(uiPrefs.visibleColumns) && uiPrefs.visibleColumns.length > 0
+    ? allFormFields.filter((f) => uiPrefs.visibleColumns.includes(f.name))
+    : allFormFields;
+  const fields = visibleCols.length > 0 ? visibleCols : allFormFields;
   const keyField = fields.find((f) => f.isKey) || allFields.find((f) => f.isKey) || fields[0] || { name: 'ID', label: 'ID' };
   const childEntities = (project.dataModelSpec?.entities || []).filter((e) => e.entityId !== rootEntity?.entityId);
   const relationships = project.dataModelSpec?.relationships || [];
@@ -50,7 +57,8 @@ export function buildInteractiveFioriPreviewHtml(project, serviceBasePath = '') 
     .map((act) => {
       const label = typeof act === 'string' ? act : (act?.label || act?.title || 'Custom Action');
       const safe = escapeAttr(label);
-      return `<button class="fiori-btn fiori-btn-primary" onclick="showToast('Executed: ${safe.replace(/'/g, "\\'")}')">${safe}</button>`;
+      const jsSafe = safe.replace(/'/g, "\\'");
+      return `<button class="fiori-btn fiori-btn-primary" onclick="executeCustomUiAction('${jsSafe}')">${safe}</button>`;
     })
     .join('\n          ');
 
@@ -58,6 +66,7 @@ export function buildInteractiveFioriPreviewHtml(project, serviceBasePath = '') 
   const baseUri = serviceBasePath || `/sap/opu/odata4/sap/zui_${prefix.toLowerCase()}/srvd/sap/zui_${prefix.toLowerCase()}/0001`;
 
   const fieldsJson = JSON.stringify(fields);
+  const allFormFieldsJson = JSON.stringify(allFormFields);
   const childEntitiesJson = JSON.stringify(childEntities);
   const relationshipsJson = JSON.stringify(relationships);
 
@@ -882,7 +891,7 @@ export function buildInteractiveFioriPreviewHtml(project, serviceBasePath = '') 
       <div class="fiori-page-title-row">
         <div class="fiori-title-group">
           <h1>
-            <span>${entityTitle}</span>
+            <span>${appTitle}</span>
             <span class="fiori-status-pill fiori-status-positive" style="font-size: 11px;">Clean Core RAP</span>
           </h1>
           <p>Managed ABAP RESTful Application Programming Model (RAP) • SAP S/4HANA 2023</p>
@@ -1225,13 +1234,17 @@ export function buildInteractiveFioriPreviewHtml(project, serviceBasePath = '') 
     const KEY_FIELD_NAME = "${keyField.name}";
     const FLOORPLAN = "${floorplan}";
     const FIELDS = ${fieldsJson};
+    const ALL_FIELDS = ${allFormFieldsJson};
     const CHILD_ENTITIES = ${childEntitiesJson};
     const RELATIONSHIPS = ${relationshipsJson};
+    const RULE_SPECS = ${JSON.stringify(resolvedRuleSpecs)};
+    const ACTION_RULES = ${JSON.stringify(resolvedActionRules)};
     let currentWizardStep = 1;
 
     let items = [];
     let selectedKeys = new Set();
     let currentObject = null;
+    let currentDetailKey = null;
     let currentViewMode = 'TABLE';
     let sortColumn = null;
     let sortAscending = true;
@@ -1353,7 +1366,14 @@ export function buildInteractiveFioriPreviewHtml(project, serviceBasePath = '') 
       try {
         const url = query ? \`\${SERVICE_BASE}/\${ROOT_ENTITY}?\${query}\` : \`\${SERVICE_BASE}/\${ROOT_ENTITY}?$count=true&$top=50\`;
         const res = await fetch(url);
-        if (!res.ok) throw new Error('HTTP ' + res.status);
+        if (!res.ok) {
+          let errMsg = 'HTTP ' + res.status;
+          try {
+            const errJson = await res.json();
+            errMsg = errJson?.error?.message || errJson?.message || errMsg;
+          } catch {}
+          throw new Error(errMsg);
+        }
         const data = await res.json();
         items = data.value || [];
         selectedKeys.clear();
@@ -1529,7 +1549,14 @@ export function buildInteractiveFioriPreviewHtml(project, serviceBasePath = '') 
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload)
         });
-        if (!res.ok) throw new Error('HTTP ' + res.status);
+        if (!res.ok) {
+          let errMsg = 'HTTP ' + res.status;
+          try {
+            const errJson = await res.json();
+            errMsg = errJson?.error?.message || errJson?.message || errMsg;
+          } catch {}
+          throw new Error(errMsg);
+        }
         const done = document.getElementById('wizardDoneBanner');
         if (done) done.style.display = 'block';
         showToast('Record submitted via Guided Wizard!');
@@ -1671,11 +1698,12 @@ export function buildInteractiveFioriPreviewHtml(project, serviceBasePath = '') 
     // Open Object Page
     function openObjectPage(item) {
       currentObject = item;
+      const keyVal = item[KEY_FIELD_NAME] || '';
+      currentDetailKey = keyVal || null;
       document.getElementById('listView').style.display = 'none';
       document.getElementById('objectView').style.display = 'flex';
       switchObjectTab('GENERAL');
 
-      const keyVal = item[KEY_FIELD_NAME] || '';
       document.getElementById('objHeaderTitle').textContent = keyVal;
       document.getElementById('objHeaderSubtitle').textContent = (item.description || item.Description || 'SAP S/4HANA Business Object Record');
 
@@ -1711,6 +1739,7 @@ export function buildInteractiveFioriPreviewHtml(project, serviceBasePath = '') 
       document.getElementById('objectView').style.display = 'none';
       document.getElementById('listView').style.display = 'block';
       currentObject = null;
+      currentDetailKey = null;
     }
 
     // Load Child Entities
@@ -1880,20 +1909,46 @@ export function buildInteractiveFioriPreviewHtml(project, serviceBasePath = '') 
       }
     }
 
-    // Create Modal
+    function recomputePreviewCalcs() {
+      const calcRules = RULE_SPECS.filter(r => r.ruleType === 'CALCULATION');
+      for (const cr of calcRules) {
+        const targetEl = document.getElementById('create_' + cr.targetField);
+        const leftEl = document.getElementById('create_' + cr.leftField);
+        const rightEl = document.getElementById('create_' + cr.rightField);
+        if (!targetEl || !leftEl || !rightEl) continue;
+        const lv = parseFloat(String(leftEl.value || '').replace(/,/g, ''));
+        const rv = parseFloat(String(rightEl.value || '').replace(/,/g, ''));
+        if (Number.isNaN(lv) || Number.isNaN(rv)) continue;
+        if (cr.formula === 'SUBTRACT') {
+          targetEl.value = String(lv - rv);
+        } else if (cr.formula === 'PERCENT_DIFF' && rv > 0) {
+          targetEl.value = (((lv - rv) / rv) * 100).toFixed(2);
+        }
+      }
+    }
+
+    // Create Modal (renders ALL business & mandatory fields, not just table columns)
     function openCreateDialog() {
       const body = document.getElementById('createFormBody');
       body.innerHTML = '';
-      FIELDS.forEach(f => {
+      const calcTargets = new Set(RULE_SPECS.filter(r => r.ruleType === 'CALCULATION' && r.readOnly).map(r => r.targetField));
+      const mandatoryRuleFields = new Set(RULE_SPECS.filter(r => r.ruleType === 'MANDATORY').flatMap(r => r.fields || []));
+      ALL_FIELDS.forEach(f => {
         const fname = f.name.toLowerCase();
-        if (fname.includes('client') || fname.endsWith('uuid') || ['createdat', 'createdby', 'lastchangedat', 'locallastchangedat'].includes(fname)) return;
-        const isReq = Boolean(f.isMandatory || f.mandatory || f.isNullable === false || f.isKey);
-        const defaultVal = fname.includes('currency') ? 'INR' : '';
+        if (fname.includes('client') || fname.endsWith('uuid') || ['createdat', 'createdby', 'lastchangedat', 'lastchangedby', 'locallastchangedat'].includes(fname)) return;
+        const isReq = Boolean(f.isMandatory || f.mandatory || f.isNullable === false || f.isKey || mandatoryRuleFields.has(f.name));
+        const isReadOnly = calcTargets.has(f.name);
+        const defaultVal = (String(f.type || '').toLowerCase() === 'abap.cuky' || fname.includes('currency')) ? 'INR' : '';
+        const inputType = String(f.type || '').toLowerCase() === 'abap.dats' ? 'date' : 'text';
         const grp = document.createElement('div');
         grp.className = 'fiori-field';
-        grp.innerHTML = '<label for="create_' + f.name + '">' + (f.label || f.name) + (isReq ? ' <span style="color:#DC2626">*</span>' : '') + '</label>' +
-          '<input type="text" id="create_' + f.name + '" class="fiori-input" value="' + defaultVal + '" placeholder="Enter ' + (f.label || f.name) + '" />';
+        grp.innerHTML = '<label for="create_' + f.name + '">' + (f.label || f.name) + (isReq ? ' <span style="color:#DC2626">*</span>' : '') + (isReadOnly ? ' <span style="color:#64748B;font-size:11px">(Calculated)</span>' : '') + '</label>' +
+          '<input type="' + inputType + '" id="create_' + f.name + '" class="fiori-input" value="' + defaultVal + '"' + (isReadOnly ? ' readonly style="background:#F1F5F9;cursor:not-allowed;"' : '') + ' placeholder="Enter ' + (f.label || f.name) + '" />';
         body.appendChild(grp);
+        const inp = grp.querySelector('input');
+        if (inp && !isReadOnly) {
+          inp.addEventListener('input', recomputePreviewCalcs);
+        }
       });
       document.getElementById('createDialog').style.display = 'flex';
     }
@@ -1902,9 +1957,121 @@ export function buildInteractiveFioriPreviewHtml(project, serviceBasePath = '') 
       document.getElementById('createDialog').style.display = 'none';
     }
 
+    async function executeCustomUiAction(actionLabel) {
+      const lower = String(actionLabel || '').toLowerCase();
+      const matchedActionRule = ACTION_RULES.find(ar => String(ar.actionLabel || '').toLowerCase() === lower);
+      const targetStatus = matchedActionRule?.targetStatus || (
+        lower.includes('submit') ? 'Pending Approval'
+        : lower.includes('approv') ? 'Approved'
+        : lower.includes('reject') ? 'Rejected'
+        : lower.includes('close') ? 'Closed'
+        : lower.includes('out') ? 'Gate Out'
+        : lower.includes('in') ? 'Gate In'
+        : 'Processed'
+      );
+      const statusField = ALL_FIELDS.find(f => f.semanticRole === 'STATUS' || /^(status|approvalstatus)$/i.test(f.name));
+      const targetKeys = currentDetailKey
+        ? [currentDetailKey]
+        : (selectedKeys.size > 0
+            ? Array.from(selectedKeys)
+            : Array.from(document.querySelectorAll('#tableBody input[type="checkbox"]:checked'))
+                .map(cb => cb.getAttribute('data-key') || cb.value || '')
+                .filter(Boolean));
+      if (targetKeys.length === 0) {
+        showToast('Select at least one record first to run: ' + actionLabel);
+        return;
+      }
+      if (!statusField) {
+        showToast('Executed: ' + actionLabel);
+        return;
+      }
+      let updatedCount = 0;
+      for (const targetKey of targetKeys) {
+        const rec = items.find(it => String(it[KEY_FIELD_NAME]) === String(targetKey));
+        const curStatus = rec ? String(rec[statusField.name] || 'Draft') : 'Draft';
+        const curNorm = curStatus.toLowerCase();
+        if (matchedActionRule?.allowedFrom?.length) {
+          const allowed = matchedActionRule.allowedFrom.map(s => String(s).toLowerCase());
+          if (!allowed.includes(curNorm)) {
+            showToast(matchedActionRule.blockedMessage || ('Action ' + actionLabel + ' not allowed from ' + curStatus));
+            continue;
+          }
+        }
+        if (matchedActionRule?.blockedFrom?.length) {
+          const blocked = matchedActionRule.blockedFrom.map(s => String(s).toLowerCase());
+          if (blocked.includes(curNorm)) {
+            showToast(matchedActionRule.blockedMessage || ('Action ' + actionLabel + ' is blocked from ' + curStatus));
+            continue;
+          }
+        }
+        if (matchedActionRule?.qcField && rec) {
+          const qcVal = String(rec[matchedActionRule.qcField] || '').toLowerCase();
+          if (qcVal.includes('reject')) {
+            showToast('Cannot Post Goods Receipt when QC Decision is Rejected.');
+            continue;
+          }
+        }
+        if (lower.includes('submit') && curNorm !== 'draft') {
+          showToast('Cannot Submit: record ' + targetKey + ' is ' + curStatus + ' (only Draft can be submitted).');
+          continue;
+        }
+        if (lower.includes('close') && curNorm === 'draft') {
+          showToast('Cannot Close Pass from Draft (' + targetKey + '). Submit for Approval first.');
+          continue;
+        }
+        if (lower.includes('close') && curNorm === 'closed') {
+          showToast('Record ' + targetKey + ' is already Closed.');
+          continue;
+        }
+        const patch = {};
+        patch[statusField.name] = targetStatus;
+        if (matchedActionRule?.promptFields?.length && typeof window.prompt === 'function') {
+          let missingPrompt = false;
+          for (const pf of matchedActionRule.promptFields) {
+            const ans = window.prompt('Enter ' + pf + ' for ' + actionLabel + ' (' + targetKey + '):');
+            if (!ans || !ans.trim()) {
+              showToast(pf + ' is required for ' + actionLabel + '.');
+              missingPrompt = true;
+              break;
+            }
+            patch[pf] = ans.trim();
+          }
+          if (missingPrompt) continue;
+        }
+        if (lower.includes('close') && rec && Number(rec.BalanceQty || 0) > 0 && !rec.ClosureReason) {
+          const reasonField = ALL_FIELDS.find(f => /closurereason|reason/i.test(f.name));
+          const reason = typeof window.prompt === 'function'
+            ? window.prompt('Open balance detected on ' + targetKey + '. Enter Closure Reason:')
+            : 'Closed by user';
+          if (!reason || !reason.trim()) {
+            showToast('Closure Reason is required when closing with open balance.');
+            continue;
+          }
+          if (reasonField) patch[reasonField.name] = reason.trim();
+        }
+        try {
+          const res = await fetch(\`\${SERVICE_BASE}/\${ROOT_ENTITY}('\${encodeURIComponent(targetKey)}')\`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(patch)
+          });
+          if (res.ok) updatedCount++;
+        } catch {}
+      }
+      if (updatedCount > 0) {
+        showToast(actionLabel + ' → Status updated to ' + targetStatus + (updatedCount > 1 ? ' (' + updatedCount + ' records)' : ''));
+        await loadData();
+        if (currentDetailKey) {
+          const refreshed = items.find(it => String(it[KEY_FIELD_NAME]) === String(currentDetailKey));
+          if (refreshed) openObjectPage(refreshed);
+        }
+      }
+    }
+
     async function submitCreate() {
+      recomputePreviewCalcs();
       const payload = {};
-      FIELDS.forEach(f => {
+      ALL_FIELDS.forEach(f => {
         if (f.name.toLowerCase().includes('client')) return;
         const el = document.getElementById('create_' + f.name);
         if (el && el.value.trim()) {
@@ -1914,13 +2081,80 @@ export function buildInteractiveFioriPreviewHtml(project, serviceBasePath = '') 
         }
       });
 
+      // Enforce unified RULE_SPECS before POST
+      for (const r of RULE_SPECS) {
+        if (r.ruleType === 'MANDATORY') {
+          for (const mf of r.fields || []) {
+            if (payload[mf] === undefined || String(payload[mf]).trim() === '') {
+              const el = document.getElementById('create_' + mf);
+              if (el) el.style.borderColor = '#DC2626';
+              showToast('Validation Error (' + mf + '): Mandatory field is required.');
+              return;
+            }
+          }
+        } else if (r.ruleType === 'CONDITIONAL_MANDATORY' && r.targetField) {
+          const condMet = !r.conditionField || String(payload[r.conditionField] || '').toLowerCase().includes(String(r.conditionValue || '').toLowerCase());
+          if (condMet && !payload[r.targetField]) {
+            showToast('Validation Error (' + r.targetField + '): ' + (r.errorMessage || 'Required field missing.'));
+            return;
+          }
+        } else if (r.ruleType === 'POSITIVE_VALUE') {
+          for (const pf of r.fields || []) {
+            if (payload[pf] !== undefined && Number(String(payload[pf]).replace(/,/g, '')) <= 0) {
+              showToast('Validation Error (' + pf + '): Must be greater than 0.');
+              return;
+            }
+          }
+        } else if (r.ruleType === 'CROSS_FIELD_COMPARE' && r.leftField && r.rightField) {
+          const lv = payload[r.leftField];
+          const rv = payload[r.rightField];
+          if (lv !== undefined && rv !== undefined) {
+            const ln = Number(String(lv).replace(/,/g, ''));
+            const rn = Number(String(rv).replace(/,/g, ''));
+            const cmpLeft = (!Number.isNaN(ln) && !Number.isNaN(rn)) ? ln : String(lv);
+            const cmpRight = (!Number.isNaN(ln) && !Number.isNaN(rn)) ? rn : String(rv);
+            const ok = r.operator === '>' ? cmpLeft > cmpRight
+              : r.operator === '>=' ? cmpLeft >= cmpRight
+              : r.operator === '<' ? cmpLeft < cmpRight
+              : cmpLeft <= cmpRight;
+            if (!ok) {
+              showToast('Validation Error (' + r.leftField + '): ' + (r.errorMessage || (r.leftField + ' must be ' + r.operator + ' ' + r.rightField)));
+              return;
+            }
+          }
+        } else if (r.ruleType === 'DUPLICATE_CHECK' && r.field && payload[r.field]) {
+          const valNorm = String(payload[r.field]).trim().toLowerCase();
+          const closedSet = new Set((r.closedStatuses || ['GR Posted', 'Cancelled', 'Closed']).map(s => String(s).toLowerCase()));
+          const dup = items.find(it =>
+            String(it[r.field] || '').trim().toLowerCase() === valNorm &&
+            !closedSet.has(String(it[r.statusField || 'Status'] || 'Draft').toLowerCase())
+          );
+          if (dup) {
+            showToast('Validation Error (' + r.field + '): ' + (r.errorMessage || 'Duplicate open record exists.'));
+            return;
+          }
+        } else if (r.ruleType === 'TOLERANCE_THRESHOLD' && r.field && payload[r.field] !== undefined) {
+          const diffVal = Math.abs(Number(String(payload[r.field]).replace(/,/g, '')));
+          if (!Number.isNaN(diffVal) && diffVal > Number(r.maxAbsPercent || 0.5)) {
+            payload[r.statusField || 'Status'] = r.exceptionStatus || 'Exception';
+          }
+        }
+      }
+
       try {
         const res = await fetch(\`\${SERVICE_BASE}/\${ROOT_ENTITY}\`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload)
         });
-        if (!res.ok) throw new Error('HTTP ' + res.status);
+        if (!res.ok) {
+          let errMsg = 'HTTP ' + res.status;
+          try {
+            const errJson = await res.json();
+            errMsg = errJson?.error?.message || errJson?.message || errMsg;
+          } catch {}
+          throw new Error(errMsg);
+        }
         showToast('Record created successfully.');
         closeCreateDialog();
         loadData();

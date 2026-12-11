@@ -819,19 +819,12 @@ export const DiscoveryVerificationModal: React.FC<DiscoveryVerificationModalProp
                     <span>Open Existing App in Generation Studio</span>
                     <ArrowRight size={15} />
                   </button>
-                ) : (
-                  /* No Standard App -> Proceed to Modernization & Custom Build */
+                ) : !tcodeExists ? (
                   <button
                     type="button"
-                    disabled={isProceeding}
                     onClick={() => {
-                      if (isProceeding) return;
                       onClose();
-                      if (onProceedToAssessment) {
-                        onProceedToAssessment('MODERNIZATION_DECISION');
-                      } else {
-                        navigate(`/assessment-results?tcode=${encodeURIComponent(tcode)}&tab=MODERNIZATION_DECISION`);
-                      }
+                      if (onResetSearch) onResetSearch();
                     }}
                     style={{
                       display: 'inline-flex',
@@ -839,18 +832,80 @@ export const DiscoveryVerificationModal: React.FC<DiscoveryVerificationModalProp
                       gap: '8px',
                       padding: '8px 18px',
                       borderRadius: '6px',
-                      border: 'none',
-                      backgroundColor: isProceeding ? '#93C5FD' : '#0066FF',
-                      color: '#FFFFFF',
+                      border: '1px solid #DC2626',
+                      backgroundColor: '#FEF2F2',
+                      color: '#B91C1C',
                       fontSize: '13px',
                       fontWeight: 700,
-                      cursor: isProceeding ? 'wait' : 'pointer',
-                      boxShadow: '0 2px 4px rgba(0, 102, 255, 0.25)'
+                      cursor: 'pointer'
                     }}
                   >
-                    <span>{isProceeding ? 'Opening Assessment...' : 'Proceed to Modernization & Build'}</span>
-                    <ArrowRight size={15} />
+                    <XCircle size={15} />
+                    <span>Not Found in S21 — Try Another T-Code</span>
                   </button>
+                ) : (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                    {isWebGui && (
+                      <button
+                        type="button"
+                        disabled={isProceeding}
+                        onClick={() => {
+                          if (isProceeding) return;
+                          onClose();
+                          if (onProceedToAssessment) {
+                            onProceedToAssessment('RECOMMENDATIONS');
+                          } else {
+                            navigate(`/assessment-results?tcode=${encodeURIComponent(tcode)}&tab=RECOMMENDATIONS`);
+                          }
+                        }}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '6px',
+                          padding: '8px 14px',
+                          borderRadius: '6px',
+                          border: '1px solid #0284C7',
+                          backgroundColor: '#F0F9FF',
+                          color: '#0369A1',
+                          fontSize: '12.5px',
+                          fontWeight: 700,
+                          cursor: 'pointer'
+                        }}
+                      >
+                        <span>Deploy as WebGUI Tile (Quick Win)</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={isProceeding}
+                      onClick={() => {
+                        if (isProceeding) return;
+                        onClose();
+                        if (onProceedToAssessment) {
+                          onProceedToAssessment('MODERNIZATION_DECISION');
+                        } else {
+                          navigate(`/assessment-results?tcode=${encodeURIComponent(tcode)}&tab=MODERNIZATION_DECISION`);
+                        }
+                      }}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '8px',
+                        padding: '8px 18px',
+                        borderRadius: '6px',
+                        border: 'none',
+                        backgroundColor: isProceeding ? '#93C5FD' : '#0066FF',
+                        color: '#FFFFFF',
+                        fontSize: '13px',
+                        fontWeight: 700,
+                        cursor: isProceeding ? 'wait' : 'pointer',
+                        boxShadow: '0 2px 4px rgba(0, 102, 255, 0.25)'
+                      }}
+                    >
+                      <span>{isProceeding ? 'Opening Assessment...' : (isWebGui ? 'Build Fiori App (Unmanaged RAP)' : 'Proceed to Modernization & Build')}</span>
+                      <ArrowRight size={15} />
+                    </button>
+                  </div>
                 )}
               </div>
             </div>

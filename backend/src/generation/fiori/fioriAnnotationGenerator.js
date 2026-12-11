@@ -8,6 +8,7 @@
 import { createFioriArtifact, FIORI_ARTIFACT_TYPES } from './fioriArtifactContract.js';
 import { sanitizeActionName } from '../validation/inputGuardrails.js';
 import { formatCdsViewName, formatChildCdsViewName } from '../abap/cdsViewEntityGenerator.js';
+import { buildAppSpec } from '../spec/appSpecBuilder.js';
 
 export function generateFioriAnnotationsXml(project, architecture, uiConfig = {}) {
   const entities = project.dataModelSpec?.entities || [];
@@ -131,9 +132,19 @@ export function generateFioriAnnotationsXml(project, architecture, uiConfig = {}
   xml += `        <Annotation Term="UI.LineItem">\n`;
   xml += `          <Collection>\n`;
   const isCustomZ = project.generationMode === 'CUSTOM_EVIDENCE' || /^[ZY]/i.test(String(project.sourceTransactionCode || ''));
-  for (const act of [...confirmedActions, ...extraActions.map((a) => ({ title: a.label || a }))]) {
+  const resolvedActions = [];
+  const seenActionNames = new Set();
+  for (const act of [
+    ...confirmedActions,
+    ...extraActions.map((a) => ({
+      title: typeof a === 'string' ? a : (a?.label || a?.title || a?.name || 'Action')
+    }))
+  ]) {
     const cleanTitle = String(act.title || 'Action').replace(/^(action|validation|determination)\s*:\s*/i, '').replace(/[^a-zA-Z0-9]/g, '');
     const actionName = isCustomZ ? sanitizeActionName(act.title) : `execute${cleanTitle}`.slice(0, 30);
+    if (!actionName || seenActionNames.has(actionName.toUpperCase())) continue;
+    seenActionNames.add(actionName.toUpperCase());
+    resolvedActions.push({ label: act.title, actionName });
     xml += `            <Record Type="UI.DataFieldForAction">\n`;
     xml += `              <PropertyValue Property="Label" String="${act.title}"/>\n`;
     xml += `              <PropertyValue Property="Action" String="${serviceName}.${actionName}"/>\n`;
@@ -158,6 +169,20 @@ export function generateFioriAnnotationsXml(project, architecture, uiConfig = {}
   }
   xml += `          </Collection>\n`;
   xml += `        </Annotation>\n\n`;
+
+  // UI.Identification (Object Page header actions for Fiori Elements)
+  if (resolvedActions.length > 0) {
+    xml += `        <Annotation Term="UI.Identification">\n`;
+    xml += `          <Collection>\n`;
+    for (const act of resolvedActions) {
+      xml += `            <Record Type="UI.DataFieldForAction">\n`;
+      xml += `              <PropertyValue Property="Label" String="${act.label}"/>\n`;
+      xml += `              <PropertyValue Property="Action" String="${serviceName}.${act.actionName}"/>\n`;
+      xml += `            </Record>\n`;
+    }
+    xml += `          </Collection>\n`;
+    xml += `        </Annotation>\n\n`;
+  }
 
   // Enterprise Object Page KPI DataPoints
   const amountKpiField = fields.find((f) => f.type === 'abap.curr' || f.semanticRole === 'AMOUNT' || /amount|total|value|price/i.test(f.name || ''));
@@ -204,24 +229,39 @@ export function generateFioriAnnotationsXml(project, architecture, uiConfig = {}
   xml += `          </Collection>\n`;
   xml += `        </Annotation>\n\n`;
 
-  // Multi-Section Object Page UI.Facets
+  // Multi-Section Object Page UI.Facets (driven by appSpec.sections when available)
+  const appSpec = buildAppSpec(project);
+  const specSections = (appSpec?.sections || []).filter((s) => Array.isArray(s.fields) && s.fields.length > 0);
   const finDateFields = fields.filter((f) => f.type === 'abap.curr' || f.type === 'abap.cuky' || f.type === 'abap.quan' || f.type === 'abap.unit' || f.type === 'abap.dats' || /amount|curr|date|price|qty|quantity/i.test(f.name || ''));
   const finSet = new Set(finDateFields.map((f) => f.name));
   const headerOrgFields = fields.filter((f) => !finSet.has(f.name));
 
   xml += `        <Annotation Term="UI.Facets">\n`;
   xml += `          <Collection>\n`;
-  xml += `            <Record Type="UI.ReferenceFacet">\n`;
-  xml += `              <PropertyValue Property="ID" String="HeaderOrgFacet"/>\n`;
-  xml += `              <PropertyValue Property="Label" String="Header &amp; Organization"/>\n`;
-  xml += `              <PropertyValue Property="Target" AnnotationPath="@UI.FieldGroup#HeaderOrg"/>\n`;
-  xml += `            </Record>\n`;
-  if (finDateFields.length > 0) {
+  if (specSections.length > 1) {
+    for (let sIdx = 0; sIdx < specSections.length; sIdx++) {
+      const sec = specSections[sIdx];
+      const qual = String(sec.id || `Section${sIdx + 1}`).replace(/[^A-Za-z0-9]/g, '') || `Section${sIdx + 1}`;
+      const secLabel = String(sec.label || sec.id || `Section ${sIdx + 1}`).replace(/&/g, '&amp;');
+      xml += `            <Record Type="UI.ReferenceFacet">\n`;
+      xml += `              <PropertyValue Property="ID" String="${qual}Facet"/>\n`;
+      xml += `              <PropertyValue Property="Label" String="${secLabel}"/>\n`;
+      xml += `              <PropertyValue Property="Target" AnnotationPath="@UI.FieldGroup#${qual}"/>\n`;
+      xml += `            </Record>\n`;
+    }
+  } else {
     xml += `            <Record Type="UI.ReferenceFacet">\n`;
-    xml += `              <PropertyValue Property="ID" String="FinancialsDatesFacet"/>\n`;
-    xml += `              <PropertyValue Property="Label" String="Financials &amp; Dates"/>\n`;
-    xml += `              <PropertyValue Property="Target" AnnotationPath="@UI.FieldGroup#FinancialsDates"/>\n`;
+    xml += `              <PropertyValue Property="ID" String="HeaderOrgFacet"/>\n`;
+    xml += `              <PropertyValue Property="Label" String="Header &amp; Organization"/>\n`;
+    xml += `              <PropertyValue Property="Target" AnnotationPath="@UI.FieldGroup#HeaderOrg"/>\n`;
     xml += `            </Record>\n`;
+    if (finDateFields.length > 0) {
+      xml += `            <Record Type="UI.ReferenceFacet">\n`;
+      xml += `              <PropertyValue Property="ID" String="FinancialsDatesFacet"/>\n`;
+      xml += `              <PropertyValue Property="Label" String="Financials &amp; Dates"/>\n`;
+      xml += `              <PropertyValue Property="Target" AnnotationPath="@UI.FieldGroup#FinancialsDates"/>\n`;
+      xml += `            </Record>\n`;
+    }
   }
   for (const child of childEntities) {
     const compRel = relationships.find((r) => r.sourceEntityId === rootEntity.entityId && r.targetEntityId === child.entityId);
@@ -259,7 +299,16 @@ export function generateFioriAnnotationsXml(project, architecture, uiConfig = {}
   };
 
   xml += emitFieldGroup('HeaderOrg', headerOrgFields.length > 0 ? headerOrgFields : fields);
-  if (finDateFields.length > 0) {
+  if (specSections.length > 1) {
+    const fieldByName = new Map(fields.map((f) => [f.name, f]));
+    for (let sIdx = 0; sIdx < specSections.length; sIdx++) {
+      const sec = specSections[sIdx];
+      const qual = String(sec.id || `Section${sIdx + 1}`).replace(/[^A-Za-z0-9]/g, '') || `Section${sIdx + 1}`;
+      if (qual === 'HeaderOrg') continue;
+      const grpFields = sec.fields.map((fn) => fieldByName.get(fn) || { name: fn, label: fn });
+      xml += emitFieldGroup(qual, grpFields);
+    }
+  } else if (finDateFields.length > 0) {
     xml += emitFieldGroup('FinancialsDates', finDateFields);
   }
   xml += emitFieldGroup('AdminAudit', [

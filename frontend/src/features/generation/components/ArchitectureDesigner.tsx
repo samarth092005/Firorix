@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useImperativeHandle } from 'react';
 import {
   Cpu,
   ShieldCheck,
@@ -14,6 +14,10 @@ import {
 } from 'lucide-react';
 import { GenerationProject, ArchitectureSpec, StudioInternalView } from '../types';
 import { frontendGenerationProjectService } from '../services/generationProjectService';
+
+export interface ArchitectureDesignerHandle {
+  saveArchitecture: () => Promise<boolean>;
+}
 
 interface ArchitectureDesignerProps {
   project: GenerationProject;
@@ -99,11 +103,11 @@ function formatStrategyLabel(code?: string): { label: string; detail: string } {
   }
 }
 
-export const ArchitectureDesigner: React.FC<ArchitectureDesignerProps> = ({
+export const ArchitectureDesigner = React.forwardRef<ArchitectureDesignerHandle, ArchitectureDesignerProps>(({
   project,
   onProjectUpdated,
   onNavigateView
-}) => {
+}, ref) => {
   const [architecture, setArchitecture] = useState<ArchitectureSpec | null>(project.architectureSpec || null);
   const [isLoading, setIsLoading] = useState<boolean>(!project.architectureSpec || !project.architectureSpec.selectedProfile);
   const [isSaving, setIsSaving] = useState<boolean>(false);
@@ -186,8 +190,8 @@ export const ArchitectureDesigner: React.FC<ArchitectureDesignerProps> = ({
     }
   };
 
-  const handleSave = async () => {
-    if (!architecture) return;
+  const handleSave = async (): Promise<boolean> => {
+    if (!architecture) return false;
     setIsSaving(true);
     setError(null);
     setSuccessMsg(null);
@@ -218,12 +222,18 @@ export const ArchitectureDesigner: React.FC<ArchitectureDesignerProps> = ({
       setSuccessMsg('Architecture saved and runtime strategies synchronized.');
       const updatedProject = await frontendGenerationProjectService.getProject(project.projectId);
       onProjectUpdated(updatedProject);
+      return true;
     } catch (err: any) {
       setError(err.message || 'Failed to save architecture');
+      return false;
     } finally {
       setIsSaving(false);
     }
   };
+
+  useImperativeHandle(ref, () => ({
+    saveArchitecture: handleSave
+  }));
 
   const isCapProject = (project as any).targetArchitecture === 'CAP' || (project as any).targetArchitecture === 'SAP_CAP';
   const capSlug = (project.sourceTransactionCode || 'app').toLowerCase().replace(/[^a-z0-9]/g, '') || 'app';
@@ -355,9 +365,7 @@ export const ArchitectureDesigner: React.FC<ArchitectureDesignerProps> = ({
             type="button"
             disabled={isSaving}
             onClick={async () => {
-              if (isDirty) {
-                await handleSave();
-              }
+              await handleSave();
               onNavigateView('spec-lifecycle');
             }}
             style={{
@@ -691,8 +699,33 @@ export const ArchitectureDesigner: React.FC<ArchitectureDesignerProps> = ({
                 )}
 
                 <div style={{ marginTop: '14px', paddingTop: '12px', borderTop: '1px solid #E2E8F0' }}>
-                  <div style={{ fontSize: '12px', fontWeight: 700, color: '#334155', marginBottom: '8px' }}>
-                    Security &amp; Authorizations (Gate 10)
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px', flexWrap: 'wrap', gap: '8px' }}>
+                    <div style={{ fontSize: '12px', fontWeight: 700, color: '#334155' }}>
+                      Security &amp; Authorizations (Gate 10)
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const tSlug = (project.sourceTransactionCode || 'APP').replace(/[^A-Za-z0-9_]/g, '').toUpperCase().replace(/^Z+/, '');
+                        const prefix = `Z_${tSlug}`.slice(0, 14);
+                        setSecurityRoles(`${prefix}_USER, ${prefix}_ADMIN`);
+                        setAuthObject(prefix.slice(0, 10));
+                        setDclField(dclField || 'Plant');
+                        setIsDirty(true);
+                      }}
+                      style={{
+                        padding: '4px 10px',
+                        borderRadius: '6px',
+                        border: '1px solid #BFDBFE',
+                        backgroundColor: '#EFF6FF',
+                        color: '#1D4ED8',
+                        fontSize: '11.5px',
+                        fontWeight: 600,
+                        cursor: 'pointer'
+                      }}
+                    >
+                      Use Recommended Roles
+                    </button>
                   </div>
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '8px' }}>
                     <input
@@ -910,4 +943,4 @@ export const ArchitectureDesigner: React.FC<ArchitectureDesignerProps> = ({
       </div>
     </div>
   );
-};
+});
