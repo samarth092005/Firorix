@@ -127,63 +127,6 @@ export const AssessmentResultsPage: React.FC = () => {
           target = records.find((r) => r.tcode.toUpperCase() === tcodeQuery.toUpperCase()) || null;
         }
 
-        if (!target && tcodeQuery) {
-          const cleanTcode = tcodeQuery.toUpperCase().trim();
-          const knownPrograms: Record<string, { program: string; package: string; description: string; role: string; area: string }> = {
-            MIGO: { program: 'SAPLMIGO', package: 'MB', description: 'Goods Movement', role: 'SAP_BR_WAREHOUSE_CLERK', area: 'Materials Management (MM)' },
-            ME21N: { program: 'SAPLMEGUI', package: 'ME', description: 'Create Purchase Order', role: 'SAP_BR_PURCHASER', area: 'Sourcing & Procurement' },
-            ME51N: { program: 'SAPLMEGUI', package: 'ME', description: 'Create Purchase Requisition', role: 'SAP_BR_EMPLOYEE_PROCUREMENT', area: 'Materials Management — Purchasing (MM-PUR)' },
-            VA01: { program: 'SAPMV45A', package: 'VA', description: 'Create Sales Order', role: 'SAP_BR_INTERNAL_SALES_REP', area: 'Sales & Distribution' },
-            VL01N: { program: 'SAPMV50A', package: 'VL', description: 'Create Outbound Delivery with Order Reference', role: 'SAP_BR_SHIPPING_SPECIALIST', area: 'Sales and Distribution — Shipping (SD-SHP)' },
-            LT01: { program: 'SAPML03T', package: 'LVS', description: 'Create Transfer Order', role: 'SAP_BR_WAREHOUSE_CLERK', area: 'Warehouse Management (LE-WM)' },
-            FB01: { program: 'SAPMF05A', package: 'FBAS', description: 'Post Document', role: 'SAP_BR_GL_ACCOUNTANT', area: 'Financial Accounting' },
-            FB50: { program: 'SAPMF05A', package: 'FBAS', description: 'Enter G/L Account Document', role: 'SAP_BR_GL_ACCOUNTANT', area: 'Financial Accounting' },
-            'F-53': { program: 'SAPMF05A', package: 'FBAS', description: 'Post Outgoing Payments - For Suppliers', role: 'SAP_BR_AP_ACCOUNTANT', area: 'Financial Accounting' },
-            'F-28': { program: 'SAPMF05A', package: 'FBAS', description: 'Post Incoming Payments - For Customers', role: 'SAP_BR_AR_ACCOUNTANT', area: 'Financial Accounting' },
-            ST22: { program: 'SAPMS380', package: 'SABP', description: 'ABAP Dump Analysis (ABAP Runtime Errors)', role: 'SAP_BR_ADMINISTRATOR', area: 'SAP Basis & Diagnostics' },
-            BP: { program: 'SAPLBUS_LOCATOR', package: 'BUPA', description: 'Maintain Business Partner', role: 'SAP_BR_MASTER_DATA_SPECIALIST', area: 'Cross-Application' },
-            MIRO: { program: 'SAPLMR1M', package: 'MRM', description: 'Enter Incoming Invoice', role: 'SAP_BR_AP_ACCOUNTANT', area: 'Materials Management — Invoice Verification (MM-IV)' }
-          };
-          const known = knownPrograms[cleanTcode];
-          try {
-            target = await assessmentService.createAssessment({
-              tcode: cleanTcode,
-              description: known?.description || `Transaction ${cleanTcode}`,
-              systemId: 'S21',
-              client: '200',
-              targetRelease: 'SAP S/4HANA 2023 Private Edition',
-              programName: known?.program || (cleanTcode.startsWith('Z') ? 'PENDING_INTAKE' : 'Not verified'),
-              packageName: known?.package || (cleanTcode.startsWith('Z') ? 'CUSTOM_INTAKE' : 'Not verified'),
-              businessArea: known?.area || (cleanTcode.startsWith('Z') ? 'Custom Extension' : 'Not verified'),
-              classification: (cleanTcode.startsWith('Z') || cleanTcode.startsWith('Y')) ? 'CUSTOM' : 'STANDARD',
-              status: 'IN_PROGRESS',
-              businessContext: {
-                businessProcess: known?.area || 'Not verified',
-                primaryScenario: `Operational execution of ${cleanTcode}`,
-                selectedRequirements: ['Real-time dictionary validation', 'Authorization check'],
-                expectedFunctionality: ['Screen navigation', 'Data persistence'],
-                assessmentObjective: `Evaluate modern Fiori alternative or Clean Core RAP feasibility for ${cleanTcode} in S21.`,
-                businessCriticality: 'HIGH'
-              },
-              applicationRequirements: {
-                relevantBusinessRole: known?.role || '',
-                knownODataService: '',
-                requiredFunctionality: ['Standard Transaction Processing'],
-                knownLimitations: 'None documented for baseline',
-                targetReleaseProfile: 'SAP S/4HANA 2023 Private Edition',
-                isUserProvidedUnverified: false
-              },
-              discoveryMetadata: {
-                programName: known?.program || 'Not verified',
-                packageName: known?.package || 'Not verified',
-                sourceClassification: (cleanTcode.startsWith('Z') || cleanTcode.startsWith('Y')) ? 'CUSTOM' : 'STANDARD'
-              } as any
-            });
-          } catch (autoErr) {
-            console.warn('[AssessmentResultsPage] Note creating on-demand assessment:', autoErr);
-          }
-        }
-
         if (!target && !targetId && !tcodeQuery && records.length > 0) {
           target = records[0];
         }
@@ -382,168 +325,52 @@ export const AssessmentResultsPage: React.FC = () => {
     { key: 'MODERNIZATION_DECISION' as const, label: '3. Modernization Decision', icon: Sparkles }
   ], []);
 
+  const s21Extraction = (assessment as any)?.discoveryMetadata?.s21Extraction || null;
+
   const fitGapRows = useMemo(() => {
     if (!assessment) return [];
 
     const cleanTcode = assessment.tcode.toUpperCase();
 
-    // 1. Case B: NO Standard App in Catalogue -> 100% Functional Gap (Custom Clean Core RAP Build)
+    // 1. No Standard Fiori App in Catalogue -> S21 Code & DDIC-driven Fit-Gap
     if (candidates.length === 0) {
-      const displayProg = assessment.programName && assessment.programName !== 'PENDING_VERIFICATION' ? assessment.programName : 'Classic SAP GUI Screen';
-      return [
-        {
-          requirementId: 'REQ-RAP-01',
-          requirementTitle: 'Screen Modernization & Interaction',
-          coverageStatus: 'NOT_SUPPORTED' as const,
-          gapExplanation: `${displayProg} (Screen ${assessment.screenNumber || '0100'}) requires modernizing into a responsive Fiori List Report and Object Page.`,
-          evidence: `No standard Fiori successor in catalog`
-        },
-        {
-          requirementId: 'REQ-RAP-02',
-          requirementTitle: 'Selection Parameters & Filtering',
-          coverageStatus: 'NOT_SUPPORTED' as const,
-          gapExplanation: `Legacy selection-screen parameters will transition to a Fiori Filter Bar with standard value helps.`,
-          evidence: `Mapped to Fiori Filter & Selection fields`
-        },
-        {
-          requirementId: 'REQ-RAP-03',
-          requirementTitle: 'Transactional Processing & Business Logic',
-          coverageStatus: 'NOT_SUPPORTED' as const,
-          gapExplanation: `Classic transaction save & validation flow transitions to a Clean Core managed behavior with draft support.`,
-          evidence: `Upgrade-safe Clean Core business logic`
-        },
-        {
-          requirementId: 'REQ-RAP-04',
-          requirementTitle: 'Authorization & Security Enforcement',
-          coverageStatus: 'SUPPORTED' as const,
-          gapExplanation: `Existing SAP transaction and data authorization checks map to role-based access in the new Fiori app.`,
-          evidence: `Standard SAP authorization model preserved`
-        },
-        {
-          requirementId: 'REQ-RAP-05',
-          requirementTitle: 'Data Model & Projections',
-          coverageStatus: 'NOT_SUPPORTED' as const,
-          gapExplanation: `Classic list/table output transitions to Clean Core CDS entities with OData V4 search and table columns.`,
-          evidence: `Clean Core CDS View Entity projection`
-        }
-      ];
-    }
+      const s21Reqs: any[] = Array.isArray(s21Extraction?.requirementCandidates)
+        ? s21Extraction.requirementCandidates
+        : [];
+      const s21Tables: any[] = Array.isArray(s21Extraction?.tables)
+        ? s21Extraction.tables
+        : [];
 
-    // 3. Case A: Domain-Specific Requirements for Standard Fiori Apps
-    if (cleanTcode === 'F-53' || cleanTcode === 'F-28') {
-      return [
-        {
-          requirementId: 'REQ-FIN-01',
-          requirementTitle: 'Open Item Selection & Business Partner Clearing',
-          coverageStatus: 'SUPPORTED' as const,
-          gapExplanation: `Standard application ${candidates[0].appId} (${candidates[0].appName}) supports multi-partner open-item selection, payment method filters, and cash discount processing.`,
-          evidence: `Verified in FAL 2023 FPS02 functional scope for ${candidates[0].appId}`
-        },
-        {
-          requirementId: 'REQ-FIN-02',
-          requirementTitle: 'Bank Account Clearing & Payment Method Determination',
-          coverageStatus: 'SUPPORTED' as const,
-          gapExplanation: 'Native bank account assignment and payment block override matches classic FBAS Dynpro processing.',
-          evidence: 'Backend service header payment entity'
-        },
-        {
-          requirementId: 'REQ-FIN-03',
-          requirementTitle: 'Foreign Currency & Real-Time Exchange Difference',
-          coverageStatus: 'SUPPORTED' as const,
-          gapExplanation: 'Real-time exchange rate calculation adheres to S4CORE 108 currency ledger settings.',
-          evidence: 'SAP S/4HANA Outgoing/Incoming Payment Currency Engine'
-        },
-        {
-          requirementId: 'REQ-FIN-04',
-          requirementTitle: 'Partial Payment & Residual Item Handling',
-          coverageStatus: 'SUPPORTED' as const,
-          gapExplanation: 'Full support for split open-item clearing and difference posting with customizable reason codes.',
-          evidence: 'Item-level clearing projections'
-        },
-        {
-          requirementId: 'REQ-FIN-05',
-          requirementTitle: 'Document Output Management & Forms',
-          coverageStatus: 'PARTIALLY_SUPPORTED' as const,
-          gapExplanation: 'Modern PDF forms via SAP Output Management replace legacy Dynpro spool output.',
-          evidence: 'Simplification Item: Output Management for Financials'
+      if (s21Reqs.length > 0 || s21Tables.length > 0) {
+        const rows = s21Reqs.map((r, idx) => ({
+          requirementId: r.id || `S21-REQ-${idx + 1}`,
+          requirementTitle: r.title || `S21 Rule ${idx + 1}`,
+          coverageStatus: r.ruleKind === 'RAP_AUTHORIZATION' ? ('SUPPORTED' as const) : ('NOT_SUPPORTED' as const),
+          gapExplanation: r.description || `Extracted from S21 ABAP source (${r.sourceRef || 'verified'}).`,
+          evidence: r.sourceRef ? `Verified from S21 code (${r.sourceRef})` : 'Verified from S21 ABAP source'
+        }));
+        if (s21Tables.length > 0) {
+          rows.push({
+            requirementId: 'S21-DDIC-01',
+            requirementTitle: `Persistence Data Model (${s21Tables.map((t) => t.tableName).join(', ')})`,
+            coverageStatus: 'NOT_SUPPORTED' as const,
+            gapExplanation: `Extracted ${s21Tables.length} SAP DDIC table(s) from S21 for Clean Core CDS View Entity generation.`,
+            evidence: `S21 DDIC Tables: ${s21Tables.map((t) => t.tableName).join(', ')}`
+          });
         }
-      ];
-    }
+        return rows;
+      }
 
-    if (cleanTcode === 'ME51N' || cleanTcode === 'ME52N' || cleanTcode === 'ME53N') {
+      const displayProg = assessment.programName && assessment.programName !== 'PENDING_VERIFICATION' && assessment.programName !== 'PENDING_INTAKE'
+        ? assessment.programName
+        : 'Classic SAP Transaction';
       return [
         {
-          requirementId: 'REQ-PR-01',
-          requirementTitle: 'Purchase Requisition Header & Item Entry (EBAN)',
-          coverageStatus: 'SUPPORTED' as const,
-          gapExplanation: `Standard application ${candidates[0].appId} (${candidates[0].appName}) supports PR item creation, material/service assignment, and delivery date scheduling.`,
-          evidence: `FAL Procurement Scope for ${candidates[0].appId}`
-        },
-        {
-          requirementId: 'REQ-PR-02',
-          requirementTitle: 'Account Assignment (EBKN) & Cost Center Allocation',
-          coverageStatus: 'SUPPORTED' as const,
-          gapExplanation: 'Supports cost center, WBS element, and G/L account assignment per requisition item.',
-          evidence: 'MMPUR_REQ_SSP_MAINTAIN_SRV / MM_PUR_PR_PROFNL_MAINTAIN_SRV'
-        },
-        {
-          requirementId: 'REQ-PR-03',
-          requirementTitle: 'Source of Supply Determination & Catalog Items',
-          coverageStatus: 'SUPPORTED' as const,
-          gapExplanation: 'Automatic source determination from contracts, info records, and self-service catalogs.',
-          evidence: 'SAP S/4HANA Purchasing Source Determination'
-        },
-        {
-          requirementId: 'REQ-PR-04',
-          requirementTitle: 'Flexible Workflow for Requisition Approval',
-          coverageStatus: 'SUPPORTED' as const,
-          gapExplanation: 'Configurable item/overall release workflow replacing classic M_BANF_* release strategies.',
-          evidence: 'Flexible Workflow for Purchase Requisitions'
-        }
-      ];
-    }
-
-    if (cleanTcode === 'MIRO' || cleanTcode === 'MIR7') {
-      return [
-        {
-          requirementId: 'REQ-IV-01',
-          requirementTitle: '3-Way Match (PO, Goods Receipt & Supplier Invoice)',
-          coverageStatus: 'SUPPORTED' as const,
-          gapExplanation: `Standard application ${candidates[0].appId} (${candidates[0].appName}) validates invoice items against PO quantities and GR postings.`,
-          evidence: `FAL MM-IV Scope for ${candidates[0].appId}`
-        },
-        {
-          requirementId: 'REQ-IV-02',
-          requirementTitle: 'Price/Quantity Variance & Tolerance Checks',
-          coverageStatus: 'SUPPORTED' as const,
-          gapExplanation: 'Supports automatic blocking/variance tolerances and unplanned delivery costs.',
-          evidence: 'MM-IV Tolerance & Blocking Engine'
-        },
-        {
-          requirementId: 'REQ-IV-03',
-          requirementTitle: 'Tax Code Calculation & Withholding Tax',
-          coverageStatus: 'SUPPORTED' as const,
-          gapExplanation: 'Real-time tax calculation, balance check, and credit memo/subsequent debit handling.',
-          evidence: 'S/4HANA Invoice Tax & Balance Engine'
-        }
-      ];
-    }
-
-    if (cleanTcode === 'VL01N' || cleanTcode === 'VL02N' || cleanTcode === 'VL03N') {
-      return [
-        {
-          requirementId: 'REQ-SHP-01',
-          requirementTitle: 'Outbound Delivery Creation from Sales Order',
-          coverageStatus: 'SUPPORTED' as const,
-          gapExplanation: `Standard application ${candidates[0].appId} (${candidates[0].appName}) handles delivery due list, route, and shipping point assignment.`,
-          evidence: `FAL SD-SHP Scope for ${candidates[0].appId}`
-        },
-        {
-          requirementId: 'REQ-SHP-02',
-          requirementTitle: 'Picking, Packing & Post Goods Issue (PGI)',
-          coverageStatus: 'SUPPORTED' as const,
-          gapExplanation: 'Integrated picking status, warehouse transfer, and PGI execution.',
-          evidence: 'LE-SHP Delivery & PGI Services'
+          requirementId: 'REQ-BUILD-01',
+          requirementTitle: `Custom Fiori Application Required (${assessment.tcode})`,
+          coverageStatus: 'NOT_SUPPORTED' as const,
+          gapExplanation: `No standard SAP Fiori successor covers ${assessment.tcode} (${displayProg}, Package ${assessment.packageName || 'N/A'}). Functional requirements and data model will be configured in Generation Studio.`,
+          evidence: 'SAP Fiori Apps Reference Library (0 matching apps)'
         }
       ];
     }
@@ -567,106 +394,7 @@ export const AssessmentResultsPage: React.FC = () => {
       ];
     }
 
-    if (cleanTcode.startsWith('ME') || cleanTcode.includes('PURCH')) {
-      return [
-        {
-          requirementId: 'REQ-MM-01',
-          requirementTitle: 'Purchase Order Header & Supplier Master Integration',
-          coverageStatus: 'SUPPORTED' as const,
-          gapExplanation: `Standard application ${candidates[0].appId} provides comprehensive supplier master selection, purchasing organization defaults, and currency derivation.`,
-          evidence: `FAL 2023 Procurement Scope for ${candidates[0].appId}`
-        },
-        {
-          requirementId: 'REQ-MM-02',
-          requirementTitle: 'Line Item Management & Condition Pricing',
-          coverageStatus: 'SUPPORTED' as const,
-          gapExplanation: 'Multi-item entry with automatic condition contract pricing and account assignment derivation.',
-          evidence: 'MM_PURCHASE_ORDER_PROCESS_SRV'
-        },
-        {
-          requirementId: 'REQ-MM-03',
-          requirementTitle: 'Flexible Workflow & Approval Multi-Tier Release',
-          coverageStatus: 'SUPPORTED' as const,
-          gapExplanation: 'Native integration with S/4HANA Flexible Workflow replacing classic release strategies.',
-          evidence: 'SAP_BR_PURCHASER workflow agent determination'
-        },
-        {
-          requirementId: 'REQ-MM-04',
-          requirementTitle: 'Purchase Order Output & Electronic Dispatch',
-          coverageStatus: 'SUPPORTED' as const,
-          gapExplanation: 'Modern XML/PDF output dispatch via SAP S/4HANA Output Control.',
-          evidence: 'BRFplus output rules verified'
-        }
-      ];
-    }
-
-    if (cleanTcode.startsWith('VA') || cleanTcode.includes('SALES')) {
-      return [
-        {
-          requirementId: 'REQ-SD-01',
-          requirementTitle: 'Sales Order Header & Sold-To Party Validation',
-          coverageStatus: 'SUPPORTED' as const,
-          gapExplanation: `Standard application ${candidates[0].appId} (${candidates[0].appName}) supports customer master search, sales area determination, and credit checks.`,
-          evidence: `FAL 2023 Sales & Distribution Scope for ${candidates[0].appId}`
-        },
-        {
-          requirementId: 'REQ-SD-02',
-          requirementTitle: 'Advanced Available-to-Promise (aATP) & Scheduling',
-          coverageStatus: 'SUPPORTED' as const,
-          gapExplanation: 'Real-time stock reservation and delivery date confirmation using S/4HANA aATP engine.',
-          evidence: 'SD_F1873_SO_MANAGE_SRV item scheduling'
-        },
-        {
-          requirementId: 'REQ-SD-03',
-          requirementTitle: 'Pricing Procedure Determination & Discounting',
-          coverageStatus: 'SUPPORTED' as const,
-          gapExplanation: 'Full condition technique execution with automatic tax and discount calculations.',
-          evidence: 'PRICING_COMMUNICATION pricing engine'
-        },
-        {
-          requirementId: 'REQ-SD-04',
-          requirementTitle: 'Delivery & Billing Block Management',
-          coverageStatus: 'SUPPORTED' as const,
-          gapExplanation: 'Granular header and item status blocks with audit logging.',
-          evidence: 'Sales order lifecycle status entity'
-        }
-      ];
-    }
-
-    if (cleanTcode.startsWith('FB') || cleanTcode === 'FS00') {
-      return [
-        {
-          requirementId: 'REQ-GL-01',
-          requirementTitle: 'General Ledger Document Entry & Validation',
-          coverageStatus: 'SUPPORTED' as const,
-          gapExplanation: `Standard application ${candidates[0].appId} (${candidates[0].appName}) provides real-time balance checks, document splitting, and universal journal posting.`,
-          evidence: `FAL 2023 Finance Scope for ${candidates[0].appId}`
-        },
-        {
-          requirementId: 'REQ-GL-02',
-          requirementTitle: 'Multi-Currency & Parallel Ledger Accounting',
-          coverageStatus: 'SUPPORTED' as const,
-          gapExplanation: 'Compliant with Universal Journal (ACDOCA) multi-currency and non-leading ledger postings.',
-          evidence: 'FAR_MANAGE_JOURNAL_ENTRIES_SRV'
-        },
-        {
-          requirementId: 'REQ-GL-03',
-          requirementTitle: 'Tax Code Determination & Cost Object Assignment',
-          coverageStatus: 'SUPPORTED' as const,
-          gapExplanation: 'Automated VAT/sales tax calculations with CO-PA profitability segment derivations.',
-          evidence: 'Tax calculation engine & controlling validation'
-        },
-        {
-          requirementId: 'REQ-GL-04',
-          requirementTitle: 'Document Reversal & Clearing History',
-          coverageStatus: 'SUPPORTED' as const,
-          gapExplanation: 'Full audit-compliant reversal with reason codes and negative posting support.',
-          evidence: 'S/4HANA ACDOCA document reversal protocol'
-        }
-      ];
-    }
-
-    // 4. General Fallback for any other standard T-Code
+    // 2. Standard Fiori App Matched
     return [
       {
         requirementId: 'REQ-01',
@@ -699,7 +427,7 @@ export const AssessmentResultsPage: React.FC = () => {
         evidence: `Package: ${assessment.packageName || 'STANDARD'} (${assessment.softwareComponent || 'S4CORE'})`
       }
     ];
-  }, [assessment, candidates, compatibility]);
+  }, [assessment, candidates, compatibility, s21Extraction]);
 
   if (isLoading) {
     return <LoadingState message="Compiling SAP dictionary evidence and Fiori catalogue evaluation..." />;
@@ -1246,18 +974,34 @@ export const AssessmentResultsPage: React.FC = () => {
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '10px', fontSize: '12px' }}>
                 <div style={{ padding: '10px 14px', backgroundColor: '#F8FAFC', borderRadius: '6px', border: '1px solid #E2E8F0' }}>
                   <span style={{ fontSize: '10.5px', fontWeight: 700, color: '#64748B', textTransform: 'uppercase' }}>1. Data Model</span>
-                  <div style={{ fontWeight: 700, color: '#0F172A', marginTop: '2px' }}>Clean Core CDS Entities</div>
-                  <div style={{ fontSize: '11px', color: '#64748B' }}>Header &amp; line-item tables with standard SAP value helps</div>
+                  <div style={{ fontWeight: 700, color: '#0F172A', marginTop: '2px' }}>
+                    {s21Extraction?.tables?.length
+                      ? `CDS Entities (${s21Extraction.tables.map((t: any) => t.tableName).slice(0, 3).join(', ')})`
+                      : `Clean Core CDS Entities (${assessment.tcode})`}
+                  </div>
+                  <div style={{ fontSize: '11px', color: '#64748B' }}>
+                    {s21Extraction?.tables?.length
+                      ? `${s21Extraction.tables.length} S21 DDIC table(s) extracted for RAP modeling`
+                      : 'Entity & field structure finalized in Generation Studio'}
+                  </div>
                 </div>
                 <div style={{ padding: '10px 14px', backgroundColor: '#F8FAFC', borderRadius: '6px', border: '1px solid #E2E8F0' }}>
                   <span style={{ fontSize: '10.5px', fontWeight: 700, color: '#64748B', textTransform: 'uppercase' }}>2. Business Rules</span>
-                  <div style={{ fontWeight: 700, color: '#0F172A', marginTop: '2px' }}>Validations &amp; Drafts</div>
-                  <div style={{ fontSize: '11px', color: '#64748B' }}>Save/draft handling, approvals, and field checks</div>
+                  <div style={{ fontWeight: 700, color: '#0F172A', marginTop: '2px' }}>
+                    {s21Extraction?.requirementCandidates?.length
+                      ? `${s21Extraction.requirementCandidates.length} S21 Code Rules Detected`
+                      : 'Actions, Validations & Determinations'}
+                  </div>
+                  <div style={{ fontSize: '11px', color: '#64748B' }}>
+                    {s21Extraction?.requirementCandidates?.length
+                      ? 'Extracted from S21 ABAP source + user-confirmed rules'
+                      : 'Defined from requirements & screenshots in Generation Studio'}
+                  </div>
                 </div>
                 <div style={{ padding: '10px 14px', backgroundColor: '#F8FAFC', borderRadius: '6px', border: '1px solid #E2E8F0' }}>
                   <span style={{ fontSize: '10.5px', fontWeight: 700, color: '#64748B', textTransform: 'uppercase' }}>3. Fiori UI &amp; Screens</span>
-                  <div style={{ fontWeight: 700, color: '#0F172A', marginTop: '2px' }}>List Report &amp; Object Page</div>
-                  <div style={{ fontSize: '11px', color: '#64748B' }}>Responsive SAP Horizon UI with live preview</div>
+                  <div style={{ fontWeight: 700, color: '#0F172A', marginTop: '2px' }}>SAP Fiori Elements UI</div>
+                  <div style={{ fontSize: '11px', color: '#64748B' }}>Responsive SAP Horizon UI with interactive live preview</div>
                 </div>
                 <div style={{ padding: '10px 14px', backgroundColor: '#F8FAFC', borderRadius: '6px', border: '1px solid #E2E8F0' }}>
                   <span style={{ fontSize: '10.5px', fontWeight: 700, color: '#64748B', textTransform: 'uppercase' }}>4. Handover Package</span>

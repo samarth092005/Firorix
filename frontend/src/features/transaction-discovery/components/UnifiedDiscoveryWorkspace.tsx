@@ -454,7 +454,8 @@ export const UnifiedDiscoveryWorkspace: React.FC<UnifiedDiscoveryWorkspaceProps>
                 standardTransactionAnalysis:
                   mcpPipelineResult?.standardTransactionAnalysis ||
                   (existing as any).discoveryMetadata?.standardTransactionAnalysis ||
-                  null
+                  null,
+                ...((metadata as any).s21Extraction ? { s21Extraction: (metadata as any).s21Extraction } : {})
               }
             });
           } catch (syncErr) {
@@ -564,7 +565,8 @@ export const UnifiedDiscoveryWorkspace: React.FC<UnifiedDiscoveryWorkspaceProps>
             classification: metadata.classification || (cleanTcode.startsWith('Z') ? 'CUSTOM' : 'STANDARD'),
             originalSystem: metadata.originalSystem || 'SAP',
             softwareComponent: metadata.softwareComponent || 'S4CORE 108',
-            standardTransactionAnalysis: mcpPipelineResult?.standardTransactionAnalysis || null
+            standardTransactionAnalysis: mcpPipelineResult?.standardTransactionAnalysis || null,
+            ...((metadata as any).s21Extraction ? { s21Extraction: (metadata as any).s21Extraction } : {})
           },
           catalogueReference: selectedCandidate
         });
