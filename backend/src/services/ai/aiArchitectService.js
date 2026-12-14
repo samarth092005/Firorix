@@ -179,41 +179,55 @@ export class AiArchitectService {
     const key = this.resolveApiKey(apiKey);
     if (!key) return null;
 
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-    try {
-      const url = `${GEMINI_ENDPOINT}/${encodeURIComponent(GEMINI_MODEL)}:generateContent?key=${encodeURIComponent(key)}`;
-      const body = {
-        ...(systemInstruction ? { systemInstruction: { parts: [{ text: systemInstruction }] } } : {}),
-        contents: [{ role: 'user', parts }],
-        generationConfig: {
-          responseMimeType: 'application/json',
-          temperature: 0.2,
-          maxOutputTokens: 4096,
-          thinkingConfig: { thinkingBudget: 0 }
-        }
-      };
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-        signal: controller.signal
-      });
-      if (!res.ok) {
-        const errTxt = await res.text().catch(() => '');
-        console.warn(`[AiArchitectService] Gemini HTTP ${res.status}: ${errTxt.slice(0, 200)}`);
-        return null;
+    const candidateModels = Array.from(new Set([GEMINI_MODEL, 'gemini-2.5-flash-lite', 'gemini-2.0-flash']));
+    const body = {
+      ...(systemInstruction ? { systemInstruction: { parts: [{ text: systemInstruction }] } } : {}),
+      contents: [{ role: 'user', parts }],
+      generationConfig: {
+        responseMimeType: 'application/json',
+        temperature: 0.2,
+        maxOutputTokens: 4096,
+        thinkingConfig: { thinkingBudget: 0 }
       }
-      const data = await res.json();
-      const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-      if (!text) return null;
-      return JSON.parse(text);
-    } catch (err) {
-      console.warn('[AiArchitectService] Gemini call skipped/failed:', err?.message || err);
-      return null;
-    } finally {
-      clearTimeout(timer);
+    };
+
+    for (let attempt = 0; attempt < candidateModels.length; attempt++) {
+      const model = candidateModels[attempt];
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        const url = `${GEMINI_ENDPOINT}/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`;
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+          signal: controller.signal
+        });
+        if (!res.ok) {
+          const errTxt = await res.text().catch(() => '');
+          console.warn(`[AiArchitectService] Gemini (${model}) HTTP ${res.status}: ${errTxt.slice(0, 200)}`);
+          if ((res.status === 503 || res.status === 429 || res.status >= 500) && attempt < candidateModels.length - 1) {
+            await new Promise((r) => setTimeout(r, 700));
+            continue;
+          }
+          return null;
+        }
+        const data = await res.json();
+        const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+        if (!text) return null;
+        return JSON.parse(text);
+      } catch (err) {
+        console.warn(`[AiArchitectService] Gemini (${model}) call skipped/failed:`, err?.message || err);
+        if (attempt < candidateModels.length - 1) {
+          await new Promise((r) => setTimeout(r, 500));
+          continue;
+        }
+        return null;
+      } finally {
+        clearTimeout(timer);
+      }
     }
+    return null;
   }
 
   /**
