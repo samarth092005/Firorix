@@ -153,6 +153,20 @@ function sanitizeFields(rawFields = [], entityName = 'Header') {
     });
   }
 
+  // Ensure UnitOfMeasure exists if any abap.quan field is present
+  if (fields.some((f) => f.type === 'abap.quan') && !seen.has('unitofmeasure')) {
+    fields.push({
+      fieldId: 'FLD-AI-UnitOfMeasure',
+      name: 'UnitOfMeasure',
+      label: 'Unit of Measure',
+      type: 'abap.unit',
+      length: 3,
+      isKey: false,
+      isMandatory: true,
+      semanticRole: 'UNIT_OF_MEASURE'
+    });
+  }
+
   return fields.slice(0, 14);
 }
 
