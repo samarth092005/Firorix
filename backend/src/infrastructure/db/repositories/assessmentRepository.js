@@ -137,7 +137,27 @@ export class AssessmentRepository {
             packageName: assessment.packageName || assessment.discoveryMetadata?.packageName || null,
             screenNumber: assessment.screenNumber || assessment.discoveryMetadata?.screenNumber || null,
             softwareComponent: assessment.softwareComponent || assessment.discoveryMetadata?.softwareComponent || null,
-            originalSystem: assessment.originalSystem || assessment.discoveryMetadata?.originalSystem || null
+            originalSystem: assessment.originalSystem || assessment.discoveryMetadata?.originalSystem || null,
+            s21Extraction: (() => {
+              const rawExt = assessment.discoveryMetadata?.s21Extraction || assessment.s21Extraction || null;
+              if (!rawExt || !rawExt.success) return null;
+              return {
+                success: true,
+                tcode: rawExt.tcode,
+                status: rawExt.status,
+                provenance: rawExt.provenance,
+                transaction: rawExt.transaction || null,
+                referencedTableNames: rawExt.referencedTableNames || [],
+                tables: (rawExt.tables || []).map((t) => ({
+                  tableName: t.tableName,
+                  fields: t.fields || [],
+                  provenance: t.provenance
+                })),
+                analysis: rawExt.analysis || null,
+                requirementCandidates: rawExt.requirementCandidates || [],
+                warnings: rawExt.warnings || []
+              };
+            })()
           }
         }),
         assessment.createdBy || 'admin',
@@ -428,7 +448,16 @@ export class AssessmentRepository {
       })),
       createdBy: row.created_by,
       createdAt: toIsoTimestamp(row.created_at),
-      updatedAt: toIsoTimestamp(row.updated_at)
+      updatedAt: toIsoTimestamp(row.updated_at),
+      discoveryMetadata: {
+        ...savedMeta,
+        programName: resolvedProgram,
+        packageName: resolvedPackage,
+        screenNumber: resolvedScreen,
+        softwareComponent: resolvedComponent,
+        originalSystem: savedMeta.originalSystem || 'SAP',
+        s21Extraction: savedMeta.s21Extraction || null
+      }
     };
     } catch (err) {
       await client.query('ROLLBACK;').catch(() => {});

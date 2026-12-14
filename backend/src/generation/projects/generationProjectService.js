@@ -28,6 +28,7 @@ import { defaultRequirementsIntelligenceEngine } from '../requirements/requireme
 import { defaultRequirementsService } from '../requirements/requirementsService.js';
 import { defaultCryptographicSignatureService } from '../../infrastructure/security/cryptographicSignatureService.js';
 import { authService, USER_ROLES } from '../../services/authService.js';
+import { S21ExtractorService } from '../../services/s21ExtractorService.js';
 
 export class GenerationProjectService {
   constructor(options = {}) {
@@ -423,22 +424,45 @@ export class GenerationProjectService {
         ]
       : initialRequirements;
 
+    let s21Extraction = assessment.discoveryMetadata?.s21Extraction || assessment.s21Extraction || null;
+    if (!s21Extraction?.success && /^[ZY]/i.test(sourceTCode) && payload.skipS21Extraction !== true) {
+      s21Extraction = await new S21ExtractorService().extractCustomTcode(sourceTCode).catch(() => null);
+    }
+
+    const parsedAbap = s21Extraction?.success
+      ? {
+          programName: s21Extraction.transaction?.programName || technicalEvidenceSummary.programName,
+          packageName: s21Extraction.transaction?.packageName || technicalEvidenceSummary.packageName,
+          tables: s21Extraction.referencedTableNames || [],
+          ddicTables: s21Extraction.tables || [],
+          authObjects: s21Extraction.transaction?.authObject ? [s21Extraction.transaction.authObject] : [],
+          analysis: s21Extraction.analysis || null,
+          requirementCandidates: s21Extraction.requirementCandidates || []
+        }
+      : null;
+
+    const hasCustomIntake = Boolean(effectiveBusinessContextText || effectiveScreenshotBase64 || parsedAbap);
+
     const sourceIntelligence =
       assessment.discoveryMetadata?.intelligence ||
       defaultTransactionIntelligenceEngine.buildIntelligenceSpec({
         tcode: sourceTCode,
         discoveryResult: {
           tcode: sourceTCode,
-          exists: Boolean(technicalEvidenceSummary.programName || STANDARD_TRANSACTION_CATALOG[sourceTCode]),
-          programName: technicalEvidenceSummary.programName,
-          packageName: technicalEvidenceSummary.packageName,
-          description: cleanDesc
+          exists: Boolean(technicalEvidenceSummary.programName || s21Extraction?.success || STANDARD_TRANSACTION_CATALOG[sourceTCode]),
+          programName: parsedAbap?.programName || technicalEvidenceSummary.programName,
+          packageName: parsedAbap?.packageName || technicalEvidenceSummary.packageName,
+          description: s21Extraction?.transaction?.description || cleanDesc
         },
         candidates: evaluatedCandidates,
-        customIntake: effectiveBusinessContextText || effectiveScreenshotBase64
+        customIntake: hasCustomIntake
           ? {
+              provided: true,
               description: effectiveBusinessContextText || cleanDesc,
-              hasScreenshot: Boolean(effectiveScreenshotBase64)
+              hasScreenshot: Boolean(effectiveScreenshotBase64),
+              parsedAbap,
+              ddicTables: s21Extraction?.tables || [],
+              s21Requirements: s21Extraction?.requirementCandidates || []
             }
           : null
       });
@@ -450,13 +474,25 @@ export class GenerationProjectService {
         tcode: sourceTCode,
         description: cleanDesc,
         businessProcess: businessDomain,
-        primaryScenario: effectiveBusinessContextText
+        primaryScenario: effectiveBusinessContextText,
+        ddicTables: s21Extraction?.tables || [],
+        screenshotFindings: evidenceFindings
       },
       userContext
     });
 
+    const hasRealS21OrScreenshotReqs =
+      (Array.isArray(s21Extraction?.requirementCandidates) && s21Extraction.requirementCandidates.length > 0) ||
+      evidenceFindings.length > 0;
+    const baseEffectiveRequirements = hasRealS21OrScreenshotReqs && /^[ZY]/i.test(sourceTCode)
+      ? [
+          ...(aiBlueprint?.requirements || []),
+          ...initialRequirements.filter((r) => r.sourceType === 'FIT_GAP_FINDING')
+        ]
+      : effectiveRequirements;
+
     const mergedReqItems = defaultRequirementsService.safeMergeRegeneratedRequirements(
-      effectiveRequirements,
+      baseEffectiveRequirements,
       intelBundle.requirements,
       sourceIntelligence
     );

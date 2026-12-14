@@ -237,22 +237,40 @@ export function parseAdtSearchResponse(xmlText = '') {
  */
 export function parseAdtTransactionXml(xmlText = '', fallbackTcode = '') {
   const xml = String(xmlText || '');
+  // Extract root element attributes (skip XML declaration <?xml ...?>)
+  const rootMatch = xml.match(/<(?!\?|!)(?:[a-zA-Z0-9_]+:)?(?:abapTransaction|transaction|[a-zA-Z0-9_]+)\b([^>]*)>/i);
+  const rootAttrs = rootMatch ? rootMatch[1] : '';
+
+  const getRootAttr = (attrName) => {
+    const m = rootAttrs.match(new RegExp(`(?:^|\\s)${attrName}="([^"]*)"`, 'i'));
+    return m ? m[1].trim() : null;
+  };
   const getAttr = (attrName) => {
-    const m = xml.match(new RegExp(`\\b${attrName}="([^"]*)"`, 'i'));
-    return m ? m[1] : null;
+    const rootVal = getRootAttr(attrName);
+    if (rootVal) return rootVal;
+    const m = xml.match(new RegExp(`(?:^|\\s)${attrName}="([^"]*)"`, 'i'));
+    return m ? m[1].trim() : null;
   };
   const getTag = (tagName) => {
-    const m = xml.match(new RegExp(`<${tagName}[^>]*>([^<]*)<\\/${tagName}>`, 'i'));
+    const m = xml.match(new RegExp(`<(?:[a-zA-Z0-9_]+:)?${tagName}[^>]*>([^<]*)<\\/(?:[a-zA-Z0-9_]+:)?${tagName}>`, 'i'));
     return m ? m[1].trim() : null;
   };
 
+  const rawProgram = getRootAttr('program')
+    || getRootAttr('pgmna')
+    || getRootAttr('abapProgram')
+    || getTag('program')
+    || getTag('abapProgram')
+    || getTag('pgmna')
+    || '';
+
   return {
-    tcode: (getAttr('adtcore:name') || fallbackTcode || '').toUpperCase(),
-    description: getAttr('adtcore:description') || getTag('description') || null,
-    packageName: getAttr('adtcore:packageName') || getTag('packageName') || null,
-    programName: (getAttr('program') || getAttr('pgmna') || getTag('program') || getTag('abapProgram') || '').toUpperCase() || null,
-    screenNumber: getAttr('screen') || getAttr('dynpro') || getTag('screen') || getTag('dynpro') || null,
-    authObject: getAttr('authorizationObject') || getTag('authorizationObject') || null
+    tcode: (getRootAttr('adtcore:name') || fallbackTcode || '').toUpperCase(),
+    description: getRootAttr('adtcore:description') || getTag('description') || null,
+    packageName: getRootAttr('adtcore:packageName') || getAttr('adtcore:packageName') || getTag('packageName') || null,
+    programName: rawProgram.toUpperCase() || null,
+    screenNumber: getRootAttr('screen') || getRootAttr('dynpro') || getTag('screen') || getTag('dynpro') || null,
+    authObject: getRootAttr('authorizationObject') || getTag('authorizationObject') || null
   };
 }
 
@@ -381,7 +399,7 @@ export class SapAdtReadAdapter {
 
     const xml = typeof response.data === 'string' ? response.data : String(response.data || '');
     const refs = parseAdtSearchResponse(xml);
-    const exactMatch = refs.find((r) => String(r.name || '').toUpperCase() === clean) || refs[0] || null;
+    const exactMatch = refs.find((r) => String(r.name || '').trim().toUpperCase() === clean) || null;
     const result = {
       success: Boolean(exactMatch),
       tcode: clean,
@@ -391,7 +409,9 @@ export class SapAdtReadAdapter {
       path,
       provenance: 'LIVE_SAP_S21_ADT_READ'
     };
-    this.cache.set(cacheKey, result);
+    if (result.success) {
+      this.cache.set(cacheKey, result);
+    }
     return result;
   }
 
@@ -468,7 +488,9 @@ export class SapAdtReadAdapter {
       rawXml: xml,
       provenance: 'LIVE_SAP_S21_ADT_READ'
     };
-    this.cache.set(cacheKey, result);
+    if (result.success && !result.partial && parsed.programName) {
+      this.cache.set(cacheKey, result);
+    }
     return result;
   }
 

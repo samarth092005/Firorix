@@ -40,11 +40,17 @@ export class RequirementsIntelligenceEngine {
       intel.customIntake?.provided
     );
     const parsedAbap = intel.customIntake?.parsedAbap || null;
+    const s21Reqs = Array.isArray(intel.customIntake?.s21Requirements)
+      ? intel.customIntake.s21Requirements
+      : (Array.isArray(parsedAbap?.requirementCandidates) ? parsedAbap.requirementCandidates : []);
+    const screenshotFindings = Array.isArray(customerContext.screenshotFindings)
+      ? customerContext.screenshotFindings
+      : (Array.isArray(intel.customIntake?.screenshotFindings) ? intel.customIntake.screenshotFindings : []);
     const ddicTables = intel.customIntake?.ddicTables || customerContext.ddicTables || [];
 
-    const baseEvidenceClass = isVerified
+    const baseEvidenceClass = isVerified || s21Reqs.length > 0
       ? EVIDENCE_CLASSIFICATIONS.VERIFIED
-      : hasCustomerDocs || parsedAbap || ddicTables.length > 0
+      : hasCustomerDocs || parsedAbap || ddicTables.length > 0 || screenshotFindings.length > 0
         ? EVIDENCE_CLASSIFICATIONS.CUSTOMER_PROVIDED
         : EVIDENCE_CLASSIFICATIONS.UNKNOWN;
 
@@ -86,10 +92,136 @@ export class RequirementsIntelligenceEngine {
       );
     }
 
-    // 3. Candidate Requirements (never invent unsupported features when insufficient evidence)
+    // 3. Candidate Requirements (prefer S21 ABAP code + screenshot findings; template only as fallback)
     const requirements = [];
 
-    if (isCustom && !isVerified && !hasCustomerDocs && !parsedAbap && ddicTables.length === 0) {
+    if (s21Reqs.length > 0 || screenshotFindings.length > 0) {
+      const ruleKindToCategory = {
+        RAP_VALIDATION: REQUIREMENT_CATEGORIES.VALIDATION,
+        RAP_DETERMINATION: REQUIREMENT_CATEGORIES.DETERMINATION,
+        RAP_ACTION: REQUIREMENT_CATEGORIES.ACTION,
+        RAP_AUTHORIZATION: REQUIREMENT_CATEGORIES.AUTHORIZATION,
+        RAP_READ_ONLY_ALV: REQUIREMENT_CATEGORIES.REPORTING,
+        RAP_BAPI_CALL: REQUIREMENT_CATEGORIES.INTEGRATION,
+        RAP_CHILD_ENTITY: REQUIREMENT_CATEGORIES.TABLE
+      };
+      const ruleKindToType = {
+        RAP_AUTHORIZATION: REQUIREMENT_TYPES.SECURITY,
+        RAP_READ_ONLY_ALV: REQUIREMENT_TYPES.REPORTING,
+        RAP_BAPI_CALL: REQUIREMENT_TYPES.INTEGRATION
+      };
+
+      s21Reqs.forEach((cand, idx) => {
+        requirements.push(
+          createRequirementRecord(
+            {
+              projectId,
+              requirementId: cand.id || `REQ-${tcode}-S21-${idx + 1}`,
+              title: cand.title || `S21 Rule ${idx + 1}`,
+              description: `${cand.description || cand.title} (Verified from S21 code)`,
+              requirementType: ruleKindToType[cand.ruleKind] || REQUIREMENT_TYPES.FUNCTIONAL,
+              category: ruleKindToCategory[cand.ruleKind] || REQUIREMENT_CATEGORIES.BUSINESS_RULE,
+              priority: REQUIREMENT_PRIORITIES.MUST_HAVE,
+              status: REQUIREMENT_STATUSES.DRAFT,
+              sourceType: REQUIREMENT_SOURCE_TYPES.TRANSACTION_INTELLIGENCE,
+              sourceTransaction: tcode,
+              evidenceClassification: EVIDENCE_CLASSIFICATIONS.VERIFIED,
+              confidence: CONFIDENCE_LEVELS.HIGH,
+              assumptions: [],
+              relatedCapabilities: capabilities,
+              relatedEvidenceReferences: [
+                cand.sourceRef ? `Verified from S21 code (${cand.sourceRef})` : 'Verified from S21 code',
+                ...evidenceRefs
+              ],
+              acceptanceCriteria: [
+                `Behavior matches S21 ABAP source${cand.sourceRef ? ` at ${cand.sourceRef}` : ''}.`
+              ]
+            },
+            userContext
+          )
+        );
+      });
+
+      let ssIdx = 1;
+      for (const f of screenshotFindings) {
+        const v = f?.correctedValue || f?.value || {};
+        if (f?.type === 'ACTION_CANDIDATE' || f?.type === 'BUTTON') {
+          const label = String(v.label || v.actionName || '').trim();
+          if (!label) continue;
+          requirements.push(
+            createRequirementRecord(
+              {
+                projectId,
+                requirementId: `REQ-${tcode}-SS-ACT-${ssIdx++}`,
+                title: `Action: ${label}`,
+                description: `Support UI action "${label}"${v.screen ? ` on screen ${v.screen}` : ''} (From screenshot).`,
+                requirementType: REQUIREMENT_TYPES.FUNCTIONAL,
+                category: REQUIREMENT_CATEGORIES.ACTION,
+                priority: REQUIREMENT_PRIORITIES.MUST_HAVE,
+                status: REQUIREMENT_STATUSES.DRAFT,
+                sourceType: REQUIREMENT_SOURCE_TYPES.TRANSACTION_INTELLIGENCE,
+                sourceTransaction: tcode,
+                evidenceClassification: EVIDENCE_CLASSIFICATIONS.CUSTOMER_PROVIDED,
+                confidence: CONFIDENCE_LEVELS.MEDIUM,
+                relatedEvidenceReferences: ['From screenshot'],
+                acceptanceCriteria: [`Action "${label}" is executable in the Fiori UI.`]
+              },
+              userContext
+            )
+          );
+        } else if (f?.type === 'FIELD_DEFINITION' || f?.type === 'SCREEN_FIELD' || f?.type === 'FIELD') {
+          const fieldLabel = String(v.label || v.name || '').trim();
+          if (!fieldLabel) continue;
+          if (v.required === true || v.mandatory === true) {
+            requirements.push(
+              createRequirementRecord(
+                {
+                  projectId,
+                  requirementId: `REQ-${tcode}-SS-VAL-${ssIdx++}`,
+                  title: `Mandatory Check: ${fieldLabel}`,
+                  description: `Validate that "${fieldLabel}" is populated before save/submit (From screenshot).`,
+                  requirementType: REQUIREMENT_TYPES.FUNCTIONAL,
+                  category: REQUIREMENT_CATEGORIES.VALIDATION,
+                  priority: REQUIREMENT_PRIORITIES.MUST_HAVE,
+                  status: REQUIREMENT_STATUSES.DRAFT,
+                  sourceType: REQUIREMENT_SOURCE_TYPES.TRANSACTION_INTELLIGENCE,
+                  sourceTransaction: tcode,
+                  evidenceClassification: EVIDENCE_CLASSIFICATIONS.CUSTOMER_PROVIDED,
+                  confidence: CONFIDENCE_LEVELS.MEDIUM,
+                  relatedEvidenceReferences: ['From screenshot'],
+                  acceptanceCriteria: [`Saving without "${fieldLabel}" raises a clear validation error.`]
+                },
+                userContext
+              )
+            );
+          } else if (v.calculated === true || (v.readOnly === true && v.formula)) {
+            requirements.push(
+              createRequirementRecord(
+                {
+                  projectId,
+                  requirementId: `REQ-${tcode}-SS-CALC-${ssIdx++}`,
+                  title: `Calculation: ${fieldLabel}`,
+                  description: `Compute read-only field "${fieldLabel}"${v.formula ? ` (${v.formula})` : ''} via RAP determination (From screenshot).`,
+                  requirementType: REQUIREMENT_TYPES.FUNCTIONAL,
+                  category: REQUIREMENT_CATEGORIES.CALCULATION,
+                  priority: REQUIREMENT_PRIORITIES.MUST_HAVE,
+                  status: REQUIREMENT_STATUSES.DRAFT,
+                  sourceType: REQUIREMENT_SOURCE_TYPES.TRANSACTION_INTELLIGENCE,
+                  sourceTransaction: tcode,
+                  evidenceClassification: EVIDENCE_CLASSIFICATIONS.CUSTOMER_PROVIDED,
+                  confidence: CONFIDENCE_LEVELS.MEDIUM,
+                  relatedEvidenceReferences: ['From screenshot'],
+                  acceptanceCriteria: [`"${fieldLabel}" is read-only on UI and automatically calculated.`]
+                },
+                userContext
+              )
+            );
+          }
+        }
+      }
+    }
+
+    if (requirements.length === 0 && isCustom && !isVerified && !hasCustomerDocs && !parsedAbap && ddicTables.length === 0) {
       // Insufficient information for Z*/Y*: do NOT invent domain requirements from T-code name!
       requirements.push(
         createRequirementRecord(
@@ -115,7 +247,7 @@ export class RequirementsIntelligenceEngine {
           userContext
         )
       );
-    } else {
+    } else if (requirements.length === 0) {
       const supportsWrite =
         capabilities.includes('DOCUMENT_CREATE') ||
         capabilities.includes('DOCUMENT_UPDATE') ||
