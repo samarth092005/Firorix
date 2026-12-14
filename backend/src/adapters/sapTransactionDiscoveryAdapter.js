@@ -1041,10 +1041,14 @@ export class SapTransactionDiscoveryAdapter {
     const authMetadata = this.authProvider.resolveAuthorizations(tcode);
     const standardRef = STANDARD_SAP_TRANSACTION_REGISTRY[tcode];
 
-    // 7b. For custom Z/Y t-codes when ADT is accessible & transaction exists, extract live program, includes & Z-tables
+    // 7b. For custom Z/Y t-codes OR standard t-codes without correlated Gateway/Fiori services, extract live program, includes & DDIC tables
     let s21Extraction = null;
-    if (isAdtAccessible && adtTx?.found && /^[ZY]/.test(tcode)) {
-      s21Extraction = await this.s21Extractor.extractCustomTcode(tcode, { programName: adtTx.program || undefined }).catch(() => null);
+    const isCustomTcode = /^[ZY]/.test(tcode);
+    if (isAdtAccessible && adtTx?.found && (isCustomTcode || correlatedServices.length === 0)) {
+      s21Extraction = await this.s21Extractor.extractCustomTcode(tcode, {
+        programName: adtTx.program || undefined,
+        customOnly: isCustomTcode
+      }).catch(() => null);
       if (s21Extraction?.success) {
         if (s21Extraction.transaction?.programName) {
           repoMetadata.program = s21Extraction.transaction.programName;

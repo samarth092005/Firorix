@@ -36,6 +36,7 @@ export class S21ExtractorService {
 
     const maxIncludes = Number.isInteger(options.maxIncludes) ? options.maxIncludes : 15;
     const maxTables = Number.isInteger(options.maxTables) ? options.maxTables : 10;
+    const customOnly = typeof options.customOnly === 'boolean' ? options.customOnly : /^[ZY]/.test(cleanTcode);
     const warnings = [];
 
     // Step 1: Transaction metadata via ADT quickSearch + TRAN XML
@@ -69,7 +70,7 @@ export class S21ExtractorService {
     const tableCandidates = new Set();
 
     if (programName) {
-      const progRes = await this.adtAdapter.fetchProgramSource(programName);
+      const progRes = await this.adtAdapter.fetchProgramSource(programName, { customOnly });
       if (!progRes.success) {
         warnings.push(`Program ${programName} source unavailable: ${progRes.errorMessage}`);
       } else {
@@ -84,12 +85,12 @@ export class S21ExtractorService {
 
         const includes = [];
         for (const incName of includeNames) {
-          const incRes = await this.adtAdapter.fetchIncludeSource(incName);
+          const incRes = await this.adtAdapter.fetchIncludeSource(incName, { customOnly });
           if (!incRes.success) {
             warnings.push(`Include ${incName} unavailable: ${incRes.errorMessage}`);
             continue;
           }
-          for (const tbl of incRes.referencedTables || extractReferencedTables(incRes.rawSource)) {
+          for (const tbl of incRes.referencedTables || extractReferencedTables(incRes.rawSource, { customOnly })) {
             tableCandidates.add(tbl);
           }
           includes.push({

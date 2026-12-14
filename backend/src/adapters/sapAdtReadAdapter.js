@@ -162,8 +162,16 @@ export function extractAbapIncludes(abapSource = '') {
   return [...includes];
 }
 
+const ABAP_NON_TABLE_KEYWORDS = new Set([
+  'TABLE', 'SCREEN', 'MEMORY', 'DATABASE', 'SHARED', 'STRING', 'XSTRING', 'CHAR', 'NUMC', 'DEC',
+  'INT1', 'INT2', 'INT4', 'INT8', 'FLTP', 'FLOAT', 'PACKED', 'DATS', 'TIMS', 'UTCLONG', 'CURR',
+  'QUAN', 'CUKY', 'UNIT', 'ABAP_BOOL', 'FLAG', 'BOOLE_D', 'XFELD', 'SY', 'SYST', 'SPACE', 'LINE',
+  'VALUE', 'REF', 'DATA', 'ANY', 'OBJECT', 'STANDARD', 'SORTED', 'HASHED', 'INDEX', 'HEADER',
+  'INTO', 'WHERE', 'AND', 'OR', 'NOT', 'SINGLE', 'UP', 'ENDSELECT', 'CORRESPONDING', 'FIELDS'
+]);
+
 /**
- * Extracts custom Z/Y table names referenced in ABAP source (TABLES, TYPE/LIKE, SELECT/INSERT/UPDATE/MODIFY/DELETE).
+ * Extracts custom Z/Y (or all when customOnly=false) table names referenced in ABAP source.
  */
 export function extractReferencedTables(abapSource = '', { customOnly = true } = {}) {
   const tables = new Set();
@@ -178,11 +186,12 @@ export function extractReferencedTables(abapSource = '', { customOnly = true } =
   const addIfValid = (raw) => {
     const name = String(raw || '').trim().toUpperCase().replace(/[^A-Z0-9_\/]/g, '');
     if (!name || name.length < 2) return;
+    if (ABAP_NON_TABLE_KEYWORDS.has(name)) return;
     if (customOnly && !/^[ZY]/.test(name)) return;
     tables.add(name);
   };
 
-  // TABLES: ztable1, ztable2.
+  // TABLES: table1, table2.
   const tablesBlockRegex = /\bTABLES\s*:?\s*([^.]+)\./gi;
   let m;
   while ((m = tablesBlockRegex.exec(source)) !== null) {
@@ -191,16 +200,15 @@ export function extractReferencedTables(abapSource = '', { customOnly = true } =
     }
   }
 
-  // SELECT ... FROM ztable / JOIN ztable / INTO TABLE ... / UPDATE ztable / INSERT ztable / MODIFY ztable / DELETE FROM ztable
-  const sqlTableRegex = /\b(?:FROM|JOIN|UPDATE|INSERT\s+INTO|INSERT|MODIFY|DELETE\s+FROM)\s+([ZY][A-Z0-9_\/]{1,29})\b/gi;
+  // SELECT ... FROM table / JOIN table / UPDATE table / INSERT table / MODIFY table / DELETE FROM table
+  const sqlTableRegex = /\b(?:FROM|JOIN|UPDATE|INSERT\s+INTO|INSERT|MODIFY|DELETE\s+FROM)\s+([A-Z][A-Z0-9_\/]{1,29})\b/gi;
   while ((m = sqlTableRegex.exec(source)) !== null) {
     addIfValid(m[1]);
   }
 
-  // DATA ... TYPE/LIKE ztable
-  const typeTableRegex = /\b(?:TYPE|LIKE)\s+(?:STANDARD\s+TABLE\s+OF\s+|TABLE\s+OF\s+)?([ZY][A-Z0-9_\/]{1,29})\b/gi;
+  // DATA ... TYPE/LIKE table
+  const typeTableRegex = /\b(?:TYPE|LIKE)\s+(?:STANDARD\s+TABLE\s+OF\s+|TABLE\s+OF\s+)?([A-Z][A-Z0-9_\/]{1,29})\b/gi;
   while ((m = typeTableRegex.exec(source)) !== null) {
-    // Skip obvious structure/type names ending with _TT or TY_ only if desired, keep Z/Y DDIC candidates
     addIfValid(m[1]);
   }
 
@@ -497,12 +505,13 @@ export class SapAdtReadAdapter {
   /**
    * Fetches ABAP Program source (/sap/bc/adt/programs/programs/<prog>/source/main) via read-only ADT GET.
    */
-  async fetchProgramSource(programName = '') {
+  async fetchProgramSource(programName = '', options = {}) {
     const clean = String(programName || '').trim().toLowerCase().replace(/[^a-z0-9_\/]/g, '');
     if (!clean) {
       return { success: false, statusCode: 'INVALID_INPUT', errorMessage: 'Program name is required.' };
     }
-    const cacheKey = `PROG:${clean}`;
+    const customOnly = options.customOnly !== false;
+    const cacheKey = `PROG:${clean}:${customOnly ? 'ZY' : 'ALL'}`;
     if (this.cache.has(cacheKey)) {
       return { ...this.cache.get(cacheKey), fromCache: true };
     }
@@ -521,7 +530,7 @@ export class SapAdtReadAdapter {
 
     const rawSource = typeof response.data === 'string' ? response.data : String(response.data || '');
     const includes = extractAbapIncludes(rawSource);
-    const referencedTables = extractReferencedTables(rawSource);
+    const referencedTables = extractReferencedTables(rawSource, { customOnly });
     const result = {
       success: true,
       objectType: 'PROG',
@@ -540,12 +549,13 @@ export class SapAdtReadAdapter {
   /**
    * Fetches ABAP Include source (/sap/bc/adt/programs/includes/<inc>/source/main) via read-only ADT GET.
    */
-  async fetchIncludeSource(includeName = '') {
+  async fetchIncludeSource(includeName = '', options = {}) {
     const clean = String(includeName || '').trim().toLowerCase().replace(/[^a-z0-9_\/]/g, '');
     if (!clean) {
       return { success: false, statusCode: 'INVALID_INPUT', errorMessage: 'Include name is required.' };
     }
-    const cacheKey = `INCL:${clean}`;
+    const customOnly = options.customOnly !== false;
+    const cacheKey = `INCL:${clean}:${customOnly ? 'ZY' : 'ALL'}`;
     if (this.cache.has(cacheKey)) {
       return { ...this.cache.get(cacheKey), fromCache: true };
     }
@@ -563,7 +573,7 @@ export class SapAdtReadAdapter {
     }
 
     const rawSource = typeof response.data === 'string' ? response.data : String(response.data || '');
-    const referencedTables = extractReferencedTables(rawSource);
+    const referencedTables = extractReferencedTables(rawSource, { customOnly });
     const result = {
       success: true,
       objectType: 'INCL',

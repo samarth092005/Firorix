@@ -29,6 +29,7 @@ import { defaultRequirementsService } from '../requirements/requirementsService.
 import { defaultCryptographicSignatureService } from '../../infrastructure/security/cryptographicSignatureService.js';
 import { authService, USER_ROLES } from '../../services/authService.js';
 import { S21ExtractorService } from '../../services/s21ExtractorService.js';
+import { buildEntitiesFromS21DdicTables } from '../datamodel/dataModelService.js';
 
 export class GenerationProjectService {
   constructor(options = {}) {
@@ -424,9 +425,10 @@ export class GenerationProjectService {
         ]
       : initialRequirements;
 
+    const isCustomOrStd = /^[ZY]/i.test(sourceTCode);
     let s21Extraction = assessment.discoveryMetadata?.s21Extraction || assessment.s21Extraction || null;
-    if (!s21Extraction?.success && /^[ZY]/i.test(sourceTCode) && payload.skipS21Extraction !== true) {
-      s21Extraction = await new S21ExtractorService().extractCustomTcode(sourceTCode).catch(() => null);
+    if (!s21Extraction?.success && payload.skipS21Extraction !== true) {
+      s21Extraction = await new S21ExtractorService().extractCustomTcode(sourceTCode, { customOnly: isCustomOrStd }).catch(() => null);
     }
 
     const parsedAbap = s21Extraction?.success
@@ -484,7 +486,7 @@ export class GenerationProjectService {
     const hasRealS21OrScreenshotReqs =
       (Array.isArray(s21Extraction?.requirementCandidates) && s21Extraction.requirementCandidates.length > 0) ||
       evidenceFindings.length > 0;
-    const baseEffectiveRequirements = hasRealS21OrScreenshotReqs && /^[ZY]/i.test(sourceTCode)
+    const baseEffectiveRequirements = hasRealS21OrScreenshotReqs
       ? [
           ...(aiBlueprint?.requirements || []),
           ...initialRequirements.filter((r) => r.sourceType === 'FIT_GAP_FINDING')
@@ -544,7 +546,21 @@ export class GenerationProjectService {
           aiPowered: true,
           status: 'IN_PROGRESS'
         }
-      : archetype.starterDataModel;
+      : (() => {
+          const s21DdicModel = s21Extraction?.tables?.length
+            ? buildEntitiesFromS21DdicTables(s21Extraction.tables, cleanTcode)
+            : null;
+          if (s21DdicModel?.entities?.length > 0) {
+            return {
+              specVersion: 1,
+              entities: s21DdicModel.entities,
+              relationships: s21DdicModel.relationships || [],
+              s21Powered: true,
+              status: 'IN_PROGRESS'
+            };
+          }
+          return archetype.starterDataModel;
+        })();
 
     const starterArchitecture = {
       ...archetype.starterArchitecture,
@@ -618,9 +634,17 @@ export class GenerationProjectService {
       assessmentContext: {
         handoffId: effectiveHandoffId,
         businessDomain,
-        programName: technicalEvidenceSummary.programName,
-        packageName: technicalEvidenceSummary.packageName,
+        programName: parsedAbap?.programName || technicalEvidenceSummary.programName,
+        packageName: parsedAbap?.packageName || technicalEvidenceSummary.packageName,
         softwareComponent: technicalEvidenceSummary.softwareComponent,
+        s21Tables: s21Extraction?.tables || [],
+        s21Extraction: s21Extraction?.success ? {
+          tcode: s21Extraction.tcode,
+          transaction: s21Extraction.transaction,
+          referencedTableNames: s21Extraction.referencedTableNames,
+          analysis: s21Extraction.analysis,
+          requirementCandidates: s21Extraction.requirementCandidates
+        } : null,
         identifiedGaps,
         evaluatedCandidates,
         fitGapFindings: assessment.dimensionResults || null,
