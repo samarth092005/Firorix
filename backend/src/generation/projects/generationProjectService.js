@@ -497,16 +497,25 @@ export class GenerationProjectService {
     const hasRealS21OrScreenshotReqs =
       (Array.isArray(s21Extraction?.requirementCandidates) && s21Extraction.requirementCandidates.length > 0) ||
       evidenceFindings.length > 0;
-    const baseEffectiveRequirements = hasRealS21OrScreenshotReqs
-      ? [
-          ...(aiBlueprint?.requirements || []),
-          ...initialRequirements.filter((r) => r.sourceType === 'FIT_GAP_FINDING')
-        ]
-      : effectiveRequirements;
+    const useAiBlueprintAsIncoming =
+      Boolean(aiBlueprint?.requirements?.length) &&
+      !hasRealS21OrScreenshotReqs &&
+      effectiveDdicTables.length === 0;
+    const baseEffectiveRequirements = useAiBlueprintAsIncoming
+      ? initialRequirements.filter((r) => r.sourceType === 'FIT_GAP_FINDING')
+      : hasRealS21OrScreenshotReqs
+        ? [
+            ...(aiBlueprint?.requirements || []),
+            ...initialRequirements.filter((r) => r.sourceType === 'FIT_GAP_FINDING')
+          ]
+        : effectiveRequirements;
+    const incomingRequirementsForMerge = useAiBlueprintAsIncoming
+      ? aiBlueprint.requirements
+      : intelBundle.requirements;
 
     const mergedReqItems = defaultRequirementsService.safeMergeRegeneratedRequirements(
       baseEffectiveRequirements,
-      intelBundle.requirements,
+      incomingRequirementsForMerge,
       sourceIntelligence
     );
     const reqSummary = defaultRequirementsService.computeRequirementsSummary(
