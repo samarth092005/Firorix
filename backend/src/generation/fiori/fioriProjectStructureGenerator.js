@@ -163,14 +163,30 @@ export function generateFioriProjectScaffolding(project, architecture, uiConfig 
     onerror="window.handleUi5BootstrapError && window.handleUi5BootstrapError()"
   ></script>
   <script>
+    window.__fiorifyCdnTried = false;
     window.handleUi5BootstrapError = function() {
+      if (!window.__fiorifyCdnTried) {
+        window.__fiorifyCdnTried = true;
+        var s = document.createElement('script');
+        s.id = 'sap-ui-bootstrap-cdn';
+        s.src = 'https://ui5.sap.com/1.120.0/resources/sap-ui-core.js';
+        s.setAttribute('data-sap-ui-theme', 'sap_horizon');
+        s.setAttribute('data-sap-ui-resourceroots', '{ "${appId}": "./" }');
+        s.setAttribute('data-sap-ui-oninit', 'module:sap/ui/core/ComponentSupport');
+        s.setAttribute('data-sap-ui-compatVersion', 'edge');
+        s.setAttribute('data-sap-ui-async', 'true');
+        s.setAttribute('data-sap-ui-preload', 'async');
+        s.onerror = function() { setTimeout(showCdnFallback, 100); };
+        document.head.appendChild(s);
+        return;
+      }
       setTimeout(showCdnFallback, 100);
     };
     setTimeout(function() {
       if (!window.sap || !window.sap.ui) {
-        showCdnFallback();
+        window.handleUi5BootstrapError();
       }
-    }, 7000);
+    }, 5000);
     function showCdnFallback() {
       if (!window.__fiorifyFallbackLoaded) {
         window.__fiorifyFallbackLoaded = true;

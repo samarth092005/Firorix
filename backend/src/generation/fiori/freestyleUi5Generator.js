@@ -76,6 +76,29 @@ export function generateFreestyleUi5Artifacts(project, architecture, uiConfig = 
   const exportPrefix = cleanName.replace(/^Z_I_/i, '').replace(/^ZI_/i, '');
 
   const customActionsList = Array.isArray(uiPrefs.customActions) ? uiPrefs.customActions : [];
+  const isApprovalApp =
+    /approve|reject|approval|inspection|qa32|qa01/i.test(`${project.sourceTransactionCode || ''} ${appTitle} ${customActionsList.map((a) => a?.label || a || '').join(' ')}`) &&
+    !/workplace|production order|gl data|ledger|stock|inventory/i.test(`${appTitle}`);
+  const sampleRows = Array.isArray(project.dataModelSpec?.sampleMockRows) ? project.dataModelSpec.sampleMockRows : [];
+  const dynamicPlants = Array.from(new Set(
+    sampleRows.map((r) => plantField && r?.[plantField]).filter(Boolean).map(String)
+  ));
+  const plantFilterItems = (dynamicPlants.length > 0 ? dynamicPlants : ['1000', '1010', '1100', '1710', '2000'])
+    .slice(0, 8)
+    .map((p) => `                <core:Item key="${escapeXml(p)}" text="${escapeXml(p)}" />`)
+    .join('\n');
+  const rowActionsXml = isApprovalApp
+    ? `                  <Button text="Approve" type="Accept" press=".onApproveRow" class="sapUiTinyMarginEnd" />\n                  <Button text="Reject" type="Reject" press=".onRejectRow" />`
+    : customActionsList.length > 0
+      ? `                  <Button text="${escapeXml(typeof customActionsList[0] === 'string' ? customActionsList[0] : (customActionsList[0]?.label || customActionsList[0]?.title || 'Details'))}" type="Emphasized" press=".onCustomAction_0" />`
+      : `                  <Button text="Details" type="Transparent" icon="sap-icon://detail-view" press=".onItemPress" />`;
+  const kpiCompletedLabel = isApprovalApp ? 'Approved / OK' : 'Active / Completed';
+  const kpiPendingLabel = isApprovalApp ? 'Pending Action' : 'Open / In Progress';
+  const kpiRejectedLabel = isApprovalApp ? 'Rejected / NOK' : 'Exceptions';
+  const kpiProgressLabel = isApprovalApp ? 'Approval Completion' : 'Completion Rate';
+  const tabCompletedLabel = isApprovalApp ? 'Approved' : 'Completed';
+  const tabPendingLabel = isApprovalApp ? 'Pending' : 'In Progress';
+  const tabRejectedLabel = isApprovalApp ? 'Rejected' : 'Exceptions';
   const customActionButtonsXml = customActionsList
     .map((act, idx) => {
       const label = typeof act === 'string' ? act : (act?.label || act?.title || `Action ${idx + 1}`);
@@ -101,7 +124,7 @@ export function generateFreestyleUi5Artifacts(project, architecture, uiConfig = 
     .map((f) => {
       const isStatus = f.semanticRole === 'STATUS' || /status|result|decision|state/i.test(f.name || '');
       if (isStatus) {
-        return `                  <ObjectStatus text="{${f.name}}" state="{= \${${f.name}} === 'APPROVED' || \${${f.name}} === 'COMPLETED' || \${${f.name}} === 'OK' || \${${f.name}} === 'PASS' ? 'Success' : (\${${f.name}} === 'REJECTED' || \${${f.name}} === 'NOK' || \${${f.name}} === 'FAIL' || \${${f.name}} === 'ERROR' ? 'Error' : (\${${f.name}} === 'DRAFT' ? 'None' : 'Warning')) }" />`;
+        return `                  <ObjectStatus text="{${f.name}}" state="{= \${${f.name}} === 'APPROVED' || \${${f.name}} === 'COMPLETED' || \${${f.name}} === 'OK' || \${${f.name}} === 'PASS' || \${${f.name}} === 'REL' || \${${f.name}} === 'RELEASED' || \${${f.name}} === 'TECO' || \${${f.name}} === 'CNF' || \${${f.name}} === 'ACTIVE' || \${${f.name}} === 'PROCESSED' ? 'Success' : (\${${f.name}} === 'REJECTED' || \${${f.name}} === 'NOK' || \${${f.name}} === 'FAIL' || \${${f.name}} === 'ERROR' || \${${f.name}} === 'BLOCKED' || \${${f.name}} === 'CANCELLED' ? 'Error' : (\${${f.name}} === 'DRAFT' || \${${f.name}} === 'CRTD' ? 'None' : 'Warning')) }" />`;
       }
       return `                  <Text text="{${f.name}}" />`;
     })
@@ -190,8 +213,8 @@ export function generateFreestyleUi5Artifacts(project, architecture, uiConfig = 
         <f:snappedContent>
           <HBox alignItems="Center" class="sapUiTinyMarginEnd">
             <ObjectStatus title="Total" text="{kpi>/total}" state="Information" class="sapUiSmallMarginEnd" />
-            <ObjectStatus title="Approved" text="{kpi>/approved}" state="Success" class="sapUiSmallMarginEnd" />
-            <ObjectStatus title="Pending" text="{kpi>/pending}" state="Warning" />
+            <ObjectStatus title="${tabCompletedLabel}" text="{kpi>/approved}" state="Success" class="sapUiSmallMarginEnd" />
+            <ObjectStatus title="${tabPendingLabel}" text="{kpi>/pending}" state="Warning" />
           </HBox>
         </f:snappedContent>
         <f:actions>
@@ -213,20 +236,16 @@ export function generateFreestyleUi5Artifacts(project, architecture, uiConfig = 
               <Label text="Status" />
               <Select id="statusFilterSelect" selectedKey="all" change=".onFilterBarChange" width="11rem">
                 <core:Item key="all" text="All Statuses" />
-                <core:Item key="pending" text="Pending / Draft" />
-                <core:Item key="approved" text="Approved / OK" />
-                <core:Item key="rejected" text="Rejected / NOK" />
+                <core:Item key="pending" text="${tabPendingLabel}" />
+                <core:Item key="approved" text="${tabCompletedLabel}" />
+                <core:Item key="rejected" text="${tabRejectedLabel}" />
               </Select>
             </VBox>
 ${plantField ? `            <VBox class="sapUiSmallMarginEnd sapUiTinyMarginBottom">
               <Label text="Plant" />
               <Select id="plantFilterSelect" selectedKey="all" change=".onFilterBarChange" width="9rem">
                 <core:Item key="all" text="All Plants" />
-                <core:Item key="1000" text="1000" />
-                <core:Item key="1100" text="1100" />
-                <core:Item key="2000" text="2000" />
-                <core:Item key="3000" text="3000" />
-                <core:Item key="1710" text="1710" />
+${plantFilterItems}
               </Select>
             </VBox>` : ''}
             <HBox class="sapUiTinyMarginBottom">
@@ -239,18 +258,18 @@ ${plantField ? `            <VBox class="sapUiSmallMarginEnd sapUiTinyMarginBott
             <GenericTile header="Total Records" subheader="${entityLabel}" class="sapUiTinyMarginEnd sapUiTinyMarginBottom" press=".onFilterQuickAll">
               <TileContent><NumericContent value="{kpi>/total}" valueColor="Neutral" /></TileContent>
             </GenericTile>
-            <GenericTile header="Approved / OK" subheader="Completed" class="sapUiTinyMarginEnd sapUiTinyMarginBottom" press=".onFilterQuickApproved">
+            <GenericTile header="${kpiCompletedLabel}" subheader="Completed" class="sapUiTinyMarginEnd sapUiTinyMarginBottom" press=".onFilterQuickApproved">
               <TileContent><NumericContent value="{kpi>/approved}" indicator="Up" valueColor="Good" /></TileContent>
             </GenericTile>
-            <GenericTile header="Pending Action" subheader="Needs Review" class="sapUiTinyMarginEnd sapUiTinyMarginBottom" press=".onFilterQuickPending">
+            <GenericTile header="${kpiPendingLabel}" subheader="Active Queue" class="sapUiTinyMarginEnd sapUiTinyMarginBottom" press=".onFilterQuickPending">
               <TileContent><NumericContent value="{kpi>/pending}" valueColor="Critical" /></TileContent>
             </GenericTile>
-            <GenericTile header="Rejected / NOK" subheader="Exceptions" class="sapUiTinyMarginEnd sapUiTinyMarginBottom" press=".onFilterQuickRejected">
+            <GenericTile header="${kpiRejectedLabel}" subheader="Attention" class="sapUiTinyMarginEnd sapUiTinyMarginBottom" press=".onFilterQuickRejected">
               <TileContent><NumericContent value="{kpi>/rejected}" valueColor="Error" /></TileContent>
             </GenericTile>
             <VBox width="14rem" class="sapUiSmallMarginBegin sapUiTinyMarginBottom">
-              <Label text="Approval Completion ({kpi>/completionPct}%)" />
-              <ProgressIndicator percentValue="{kpi>/completionPct}" displayValue="{kpi>/completionPct}% Approved" state="{= \${kpi>/completionPct} >= 60 ? 'Success' : 'Warning' }" />
+              <Label text="${kpiProgressLabel} ({kpi>/completionPct}%)" />
+              <ProgressIndicator percentValue="{kpi>/completionPct}" displayValue="{kpi>/completionPct}% ${tabCompletedLabel}" state="{= \${kpi>/completionPct} >= 60 ? 'Success' : 'Warning' }" />
             </VBox>
           </HBox>
         </VBox>
@@ -262,9 +281,9 @@ ${plantField ? `            <VBox class="sapUiSmallMarginEnd sapUiTinyMarginBott
         <IconTabBar id="worklistTabs" select=".onFilterWorklist" expandable="false" class="sapUiNoContentPadding">
           <items>
             <IconTabFilter key="all" text="All ({kpi>/total})" icon="sap-icon://list" />
-            <IconTabFilter key="pending" text="Pending ({kpi>/pending})" icon="sap-icon://pending" iconColor="Critical" />
-            <IconTabFilter key="approved" text="Approved ({kpi>/approved})" icon="sap-icon://accept" iconColor="Positive" />
-            <IconTabFilter key="rejected" text="Rejected ({kpi>/rejected})" icon="sap-icon://decline" iconColor="Negative" />
+            <IconTabFilter key="pending" text="${tabPendingLabel} ({kpi>/pending})" icon="sap-icon://pending" iconColor="Critical" />
+            <IconTabFilter key="approved" text="${tabCompletedLabel} ({kpi>/approved})" icon="sap-icon://accept" iconColor="Positive" />
+            <IconTabFilter key="rejected" text="${tabRejectedLabel} ({kpi>/rejected})" icon="sap-icon://decline" iconColor="Negative" />
           </items>
         </IconTabBar>
 
@@ -273,8 +292,7 @@ ${plantField ? `            <VBox class="sapUiSmallMarginEnd sapUiTinyMarginBott
             <OverflowToolbar>
               <Title text="${entityLabel} ({kpi>/total})" level="H3" />
               <ToolbarSpacer />
-${customActionButtonsXml ? `${customActionButtonsXml}\n` : ''}              <Button id="bulkApproveBtn" text="Bulk Approve" type="Accept" icon="sap-icon://accept" enabled="false" press=".onBulkApprove" />
-              <Button id="bulkDeleteBtn" text="Delete" type="Reject" icon="sap-icon://delete" enabled="false" press=".onDeleteSelected" />
+${customActionButtonsXml ? `${customActionButtonsXml}\n` : ''}${isApprovalApp ? `              <Button id="bulkApproveBtn" text="Bulk Approve" type="Accept" icon="sap-icon://accept" enabled="false" press=".onBulkApprove" />\n` : ''}              <Button id="bulkDeleteBtn" text="Delete" type="Reject" icon="sap-icon://delete" enabled="false" press=".onDeleteSelected" />
               <Button text="Export CSV" icon="sap-icon://excel-attachment" press=".onExportCsv" />
             </OverflowToolbar>
           </headerToolbar>
@@ -287,8 +305,7 @@ ${columnsXml}
               <cells>
 ${cellsXml}
                 <HBox justifyContent="End">
-                  <Button text="Approve" type="Accept" press=".onApproveRow" class="sapUiTinyMarginEnd" />
-                  <Button text="Reject" type="Reject" press=".onRejectRow" />
+${rowActionsXml}
                 </HBox>
               </cells>
             </ColumnListItem>
@@ -529,9 +546,9 @@ ${childCellsXml}
           var approved = 0, pending = 0, rejected = 0;
           rows.forEach(function (row) {
             var st = String(STATUS_FIELD ? (row[STATUS_FIELD] || "") : (row.Status || row.ApprovalStatus || row.OverallResult || "")).toUpperCase();
-            if (st === "APPROVED" || st === "COMPLETED" || st === "OK" || st === "PASS") {
+            if (st === "APPROVED" || st === "COMPLETED" || st === "OK" || st === "PASS" || st === "REL" || st === "RELEASED" || st === "TECO" || st === "CNF" || st === "ACTIVE" || st === "PROCESSED") {
               approved++;
-            } else if (st === "REJECTED" || st === "NOK" || st === "FAIL" || st === "ERROR") {
+            } else if (st === "REJECTED" || st === "NOK" || st === "FAIL" || st === "ERROR" || st === "BLOCKED" || st === "CANCELLED" || st === "CLSD") {
               rejected++;
             } else {
               pending++;
@@ -633,7 +650,10 @@ ${childCellsXml}
               new Filter(STATUS_FIELD, FilterOperator.EQ, "PENDING_REVIEW"),
               new Filter(STATUS_FIELD, FilterOperator.EQ, "PENDING"),
               new Filter(STATUS_FIELD, FilterOperator.EQ, "IN_PROCESS"),
-              new Filter(STATUS_FIELD, FilterOperator.EQ, "DRAFT")
+              new Filter(STATUS_FIELD, FilterOperator.EQ, "DRAFT"),
+              new Filter(STATUS_FIELD, FilterOperator.EQ, "CRTD"),
+              new Filter(STATUS_FIELD, FilterOperator.EQ, "PCNF"),
+              new Filter(STATUS_FIELD, FilterOperator.EQ, "OPEN")
             ],
             and: false
           }));
@@ -642,7 +662,13 @@ ${childCellsXml}
             filters: [
               new Filter(STATUS_FIELD, FilterOperator.EQ, "APPROVED"),
               new Filter(STATUS_FIELD, FilterOperator.EQ, "OK"),
-              new Filter(STATUS_FIELD, FilterOperator.EQ, "COMPLETED")
+              new Filter(STATUS_FIELD, FilterOperator.EQ, "COMPLETED"),
+              new Filter(STATUS_FIELD, FilterOperator.EQ, "REL"),
+              new Filter(STATUS_FIELD, FilterOperator.EQ, "RELEASED"),
+              new Filter(STATUS_FIELD, FilterOperator.EQ, "TECO"),
+              new Filter(STATUS_FIELD, FilterOperator.EQ, "CNF"),
+              new Filter(STATUS_FIELD, FilterOperator.EQ, "ACTIVE"),
+              new Filter(STATUS_FIELD, FilterOperator.EQ, "PROCESSED")
             ],
             and: false
           }));
@@ -651,7 +677,10 @@ ${childCellsXml}
             filters: [
               new Filter(STATUS_FIELD, FilterOperator.EQ, "REJECTED"),
               new Filter(STATUS_FIELD, FilterOperator.EQ, "NOK"),
-              new Filter(STATUS_FIELD, FilterOperator.EQ, "ERROR")
+              new Filter(STATUS_FIELD, FilterOperator.EQ, "ERROR"),
+              new Filter(STATUS_FIELD, FilterOperator.EQ, "BLOCKED"),
+              new Filter(STATUS_FIELD, FilterOperator.EQ, "CANCELLED"),
+              new Filter(STATUS_FIELD, FilterOperator.EQ, "CLSD")
             ],
             and: false
           }));
