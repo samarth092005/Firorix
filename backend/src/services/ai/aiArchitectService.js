@@ -179,20 +179,26 @@ export class AiArchitectService {
     const key = this.resolveApiKey(apiKey);
     if (!key) return null;
 
-    const candidateModels = Array.from(new Set([GEMINI_MODEL, 'gemini-2.5-flash-lite', 'gemini-2.0-flash']));
-    const body = {
-      ...(systemInstruction ? { systemInstruction: { parts: [{ text: systemInstruction }] } } : {}),
-      contents: [{ role: 'user', parts }],
-      generationConfig: {
-        responseMimeType: 'application/json',
-        temperature: 0.2,
-        maxOutputTokens: 4096,
-        thinkingConfig: { thinkingBudget: 0 }
-      }
-    };
+    const candidateModels = Array.from(new Set([
+      GEMINI_MODEL,
+      'gemini-3.1-flash-lite',
+      'gemini-flash-latest',
+      'gemini-flash-lite-latest',
+      'gemini-2.5-pro'
+    ]));
 
     for (let attempt = 0; attempt < candidateModels.length; attempt++) {
       const model = candidateModels[attempt];
+      const body = {
+        ...(systemInstruction ? { systemInstruction: { parts: [{ text: systemInstruction }] } } : {}),
+        contents: [{ role: 'user', parts }],
+        generationConfig: {
+          responseMimeType: 'application/json',
+          temperature: 0.2,
+          maxOutputTokens: 4096,
+          ...(model.startsWith('gemini-2.5') ? { thinkingConfig: { thinkingBudget: 0 } } : {})
+        }
+      };
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), timeoutMs);
       try {
@@ -206,8 +212,8 @@ export class AiArchitectService {
         if (!res.ok) {
           const errTxt = await res.text().catch(() => '');
           console.warn(`[AiArchitectService] Gemini (${model}) HTTP ${res.status}: ${errTxt.slice(0, 200)}`);
-          if ((res.status === 503 || res.status === 429 || res.status >= 500) && attempt < candidateModels.length - 1) {
-            await new Promise((r) => setTimeout(r, 700));
+          if (attempt < candidateModels.length - 1) {
+            await new Promise((r) => setTimeout(r, 500));
             continue;
           }
           return null;
