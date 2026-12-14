@@ -807,15 +807,25 @@ export class SapTransactionDiscoveryAdapter {
           const targetPkg = details?.packageName || pkgName;
           try {
             const progRes = await this.btpAdapter.executeRequest({
-              path: `/sap/bc/adt/repository/informationsystem/search?operation=quickSearch&query=${encodeURIComponent('*')}&objectType=PROG&packageName=${encodeURIComponent(targetPkg)}&maxResults=10`,
+              path: `/sap/bc/adt/repository/informationsystem/search?operation=quickSearch&query=${encodeURIComponent('*')}&objectType=PROG&packageName=${encodeURIComponent(targetPkg)}&maxResults=50`,
               method: 'GET',
               headers: { Accept: 'application/xml, text/xml, */*' }
             });
             if (progRes?.success && typeof progRes.data === 'string') {
               const progTags = progRes.data.match(/<adtcore:objectReference\b[^>]*\/>/gi) || [];
-              const matchingProg = progTags.find((t) => t.toUpperCase().includes(cleanTcode)) || progTags[0];
-              const progNameMatch = matchingProg?.match(/adtcore:name="([^"]+)"/i);
-              if (progNameMatch) resolvedProgram = progNameMatch[1].toUpperCase();
+              const progNames = progTags
+                .map((t) => t.match(/adtcore:name="([^"]+)"/i)?.[1]?.trim().toUpperCase())
+                .filter(Boolean);
+              const normTcode = cleanTcode.replace(/_/g, '');
+              const exactProg = progNames.find((n) => n === cleanTcode || n.replace(/_/g, '') === normTcode);
+              const inclMatches = progNames.filter((n) => n.includes(cleanTcode) || n.replace(/_/g, '').includes(normTcode));
+              if (exactProg) {
+                resolvedProgram = exactProg;
+              } else if (inclMatches.length === 1) {
+                resolvedProgram = inclMatches[0];
+              } else {
+                console.warn(`[Discovery] Ambiguous or no PROG match in package ${targetPkg} for ${cleanTcode} (candidates: ${progNames.slice(0, 5).join(', ')}); skipping fallback.`);
+              }
             }
           } catch {
             // Best-effort read-only PROG fallback
@@ -1034,7 +1044,7 @@ export class SapTransactionDiscoveryAdapter {
     // 7b. For custom Z/Y t-codes when ADT is accessible & transaction exists, extract live program, includes & Z-tables
     let s21Extraction = null;
     if (isAdtAccessible && adtTx?.found && /^[ZY]/.test(tcode)) {
-      s21Extraction = await this.s21Extractor.extractCustomTcode(tcode).catch(() => null);
+      s21Extraction = await this.s21Extractor.extractCustomTcode(tcode, { programName: adtTx.program || undefined }).catch(() => null);
       if (s21Extraction?.success) {
         if (s21Extraction.transaction?.programName) {
           repoMetadata.program = s21Extraction.transaction.programName;
