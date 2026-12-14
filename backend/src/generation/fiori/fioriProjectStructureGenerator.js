@@ -386,23 +386,49 @@ server:
   }));
 
   const correlatedMockMap = buildProjectMockDataMap(project, 15, 2);
+  const rootKeyField = (rootEntity.fields || []).find((f) => f.isKey) || rootEntity.fields?.[0];
+  const rawRootFallback = correlatedMockMap[rootEntity.name] || buildSampleMockRows(rootEntity, 15);
+  const aiRootRows = Array.isArray(project.dataModelSpec?.sampleMockRows) && project.dataModelSpec.sampleMockRows.length > 0
+    ? project.dataModelSpec.sampleMockRows
+    : null;
+  const resolvedRootRows = aiRootRows
+    ? aiRootRows.map((aiRow, idx) => {
+        const base = rawRootFallback[idx % rawRootFallback.length] || {};
+        const aligned = {};
+        for (const f of rootEntity.fields || []) {
+          aligned[f.name] = aiRow?.[f.name] !== undefined && aiRow[f.name] !== null && aiRow[f.name] !== ''
+            ? aiRow[f.name]
+            : base[f.name];
+        }
+        return aligned;
+      })
+    : rawRootFallback;
+
   for (const ent of project.dataModelSpec?.entities || []) {
-    const fallbackRows = correlatedMockMap[ent.name] || buildSampleMockRows(ent, 15);
-    const aiRows = ent.entityId === rootEntity.entityId && Array.isArray(project.dataModelSpec?.sampleMockRows)
-      ? project.dataModelSpec.sampleMockRows
-      : null;
-    const mockRows = aiRows && aiRows.length > 0
-      ? aiRows.map((aiRow, idx) => {
-          const base = fallbackRows[idx % fallbackRows.length] || {};
-          const aligned = {};
-          for (const f of ent.fields || []) {
-            aligned[f.name] = aiRow?.[f.name] !== undefined && aiRow[f.name] !== null && aiRow[f.name] !== ''
-              ? aiRow[f.name]
-              : base[f.name];
+    const isRootEnt = ent.entityId === rootEntity.entityId && ent.name === rootEntity.name;
+    let mockRows = isRootEnt ? resolvedRootRows : (correlatedMockMap[ent.name] || buildSampleMockRows(ent, 15));
+    if (!isRootEnt && resolvedRootRows.length > 0 && mockRows.length > 0) {
+      const rel = (project.dataModelSpec?.relationships || []).find((r) => r.targetEntityId === ent.entityId || r.targetEntity === ent.name);
+      const childKeyField = (ent.fields || []).find((f) => f.isKey)?.name;
+      const parentFkField =
+        (ent.fields || []).find((f) => String(f.semanticRole || '').toUpperCase() === 'PARENT_KEY')?.name ||
+        (rel?.mapping?.[0]?.targetField && rel.mapping[0].targetField !== childKeyField ? rel.mapping[0].targetField : null) ||
+        (rootKeyField?.name && (ent.fields || []).some((f) => f.name === rootKeyField.name) ? rootKeyField.name : null);
+      const sourceKeyField = rel?.mapping?.[0]?.sourceField || rootKeyField?.name;
+      mockRows = resolvedRootRows.flatMap((rRow, rIdx) => {
+        const pVal = sourceKeyField ? rRow[sourceKeyField] : null;
+        return [0, 1].map((cOffset) => {
+          const baseChild = { ...mockRows[(rIdx * 2 + cOffset) % mockRows.length] };
+          if (parentFkField && pVal !== undefined && pVal !== null) {
+            baseChild[parentFkField] = pVal;
           }
-          return aligned;
-        })
-      : fallbackRows;
+          if (childKeyField && childKeyField !== parentFkField) {
+            baseChild[childKeyField] = `00000000-0000-4000-8000-${String(rIdx * 2 + cOffset + 1).padStart(12, '0')}`;
+          }
+          return baseChild;
+        });
+      });
+    }
     artifacts.push(createFioriArtifact({
       projectId: project.projectId,
       artifactType: FIORI_ARTIFACT_TYPES.FIORI_DOCUMENTATION,
@@ -736,7 +762,8 @@ function handleSubRequest(method, rawUrl, rawBody) {
         }
         // Child navigation (e.g. Entity(...)/_LineItems)
         const cleanTail = tail.replace(/^_/, '').replace(/s$/i, '').toLowerCase();
-        const childMatch = ENTITIES.find((c) => c !== entityName && (cleanTail.includes(c.toLowerCase()) || c.toLowerCase().includes(cleanTail)));
+        const childMatch = ENTITIES.find((c) => c !== entityName && (cleanTail.includes(c.toLowerCase()) || c.toLowerCase().includes(cleanTail)))
+          || (tail.startsWith('_') ? ENTITIES.find((c) => c !== entityName) : null);
         if (childMatch) {
           const childRows = applyODataQuery(readMockRows(childMatch), queryStr);
           return { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8' }, body: JSON.stringify({ '@odata.context': '../$metadata#' + childMatch, '@odata.count': childRows.length, value: childRows }) };

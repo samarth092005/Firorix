@@ -75,6 +75,14 @@ export function generateFreestyleUi5Artifacts(project, architecture, uiConfig = 
   const childLabel = childEntity ? escapeXml(childEntity.businessName || cleanEntityLabel(childEntity.name)) : 'Line Items';
   const exportPrefix = cleanName.replace(/^Z_I_/i, '').replace(/^ZI_/i, '');
 
+  const effectiveFloorplan = String(uiPrefs.floorplan || architecture?.uiPattern || 'LIST_REPORT_OBJECT_PAGE').toUpperCase();
+  const isAnalytical = effectiveFloorplan === 'ANALYTICAL_LIST_PAGE';
+  const isOverview = effectiveFloorplan === 'OVERVIEW_PAGE';
+  const floorplanExtraHeaderXml = isAnalytical
+    ? `\n          <Panel headerText="Analytical Breakdown" expandable="true" expanded="true" class="sapUiTinyMarginTop">\n            <HBox wrap="Wrap" alignItems="Center">\n              <VBox width="16rem" class="sapUiSmallMarginEnd"><Label text="Completion Distribution" /><ProgressIndicator percentValue="{kpi>/completionPct}" displayValue="{kpi>/approved} of {kpi>/total} Completed" state="Success" /></VBox>\n              <VBox width="16rem" class="sapUiSmallMarginEnd"><Label text="Active Queue Ratio" /><ProgressIndicator percentValue="{= \${kpi>/total} > 0 ? Math.round((\${kpi>/pending} / \${kpi>/total}) * 100) : 0 }" displayValue="{kpi>/pending} Open / In Progress" state="Warning" /></VBox>\n            </HBox>\n          </Panel>`
+    : isOverview
+      ? `\n          <MessageStrip text="Executive Overview Cockpit — Click any KPI tile below to filter records or launch quick actions." type="Information" showIcon="true" class="sapUiTinyMarginTop" />`
+      : '';
   const customActionsList = Array.isArray(uiPrefs.customActions) ? uiPrefs.customActions : [];
   const isApprovalApp =
     /approve|reject|approval|inspection|qa32|qa01/i.test(`${project.sourceTransactionCode || ''} ${appTitle} ${customActionsList.map((a) => a?.label || a || '').join(' ')}`) &&
@@ -137,17 +145,19 @@ export function generateFreestyleUi5Artifacts(project, architecture, uiConfig = 
       const isStatus = f.semanticRole === 'STATUS' || /status|result|decision|state/i.test(lower);
       const isDate = String(f.type || '').toLowerCase() === 'abap.dats' || lower.includes('date');
       const isDeviation = /deviation|rejection/i.test(lower);
-      const reqAttr = f.isMandatory ? ' required="true"' : '';
+      const reqAttr = f.isMandatory ? ' required="{detailView>/editMode}"' : '';
       if (isStatus) {
+        const dynamicStatusChoices = Array.from(new Set([
+          ...sampleRows.map((r) => r?.[f.name]).filter(Boolean).map((v) => String(v).toUpperCase()),
+          'DRAFT', 'CRTD', 'REL', 'PCNF', 'CNF', 'TECO', 'PENDING_REVIEW', 'IN_PROCESS', 'ACTIVE', 'PROCESSED', 'OK', 'NOK', 'APPROVED', 'REJECTED'
+        ]));
+        const statusSelectItemsXml = dynamicStatusChoices
+          .map((st) => `                    <core:Item key="${escapeXml(st)}" text="${escapeXml(st)}" />`)
+          .join('\n');
         return `                  <Label text="${label}"${reqAttr} />
-                  <ObjectStatus text="{detail>/${f.name}}" state="{= \${detail>/${f.name}} === 'APPROVED' || \${detail>/${f.name}} === 'OK' ? 'Success' : (\${detail>/${f.name}} === 'REJECTED' || \${detail>/${f.name}} === 'NOK' ? 'Error' : 'Warning') }" visible="{= !\${detailView>/editMode} }" />
+                  <ObjectStatus text="{detail>/${f.name}}" state="{= \${detail>/${f.name}} === 'APPROVED' || \${detail>/${f.name}} === 'COMPLETED' || \${detail>/${f.name}} === 'OK' || \${detail>/${f.name}} === 'PASS' || \${detail>/${f.name}} === 'REL' || \${detail>/${f.name}} === 'RELEASED' || \${detail>/${f.name}} === 'TECO' || \${detail>/${f.name}} === 'CNF' || \${detail>/${f.name}} === 'ACTIVE' || \${detail>/${f.name}} === 'PROCESSED' ? 'Success' : (\${detail>/${f.name}} === 'REJECTED' || \${detail>/${f.name}} === 'NOK' || \${detail>/${f.name}} === 'FAIL' || \${detail>/${f.name}} === 'ERROR' || \${detail>/${f.name}} === 'BLOCKED' || \${detail>/${f.name}} === 'CANCELLED' ? 'Error' : (\${detail>/${f.name}} === 'DRAFT' || \${detail>/${f.name}} === 'CRTD' ? 'None' : 'Warning')) }" visible="{= !\${detailView>/editMode} }" />
                   <Select selectedKey="{detail>/${f.name}}" visible="{detailView>/editMode}" change=".onDetailFieldChange">
-                    <core:Item key="DRAFT" text="DRAFT" />
-                    <core:Item key="PENDING_REVIEW" text="PENDING_REVIEW" />
-                    <core:Item key="OK" text="OK" />
-                    <core:Item key="NOK" text="NOK" />
-                    <core:Item key="APPROVED" text="APPROVED" />
-                    <core:Item key="REJECTED" text="REJECTED" />
+${statusSelectItemsXml}
                   </Select>`;
       }
       if (isDate) {
@@ -173,17 +183,17 @@ export function generateFreestyleUi5Artifacts(project, architecture, uiConfig = 
         ? `                  <Column><Text text="${escapeXml(cf.label || cf.name)}" /></Column>`
         : `                  <Column minScreenWidth="Desktop" demandPopin="true"><Text text="${escapeXml(cf.label || cf.name)}" /></Column>`
     )
-    .join('\n') + '\n                  <Column><Text text="Spec Eval" /></Column>';
+    .join('\n') + (isApprovalApp ? '\n                  <Column><Text text="Spec Eval" /></Column>' : '');
 
   const childCellsXml = childDisplayFields
     .map((cf) => {
       const isStatus = cf.semanticRole === 'STATUS' || /status|result|pass|fail|decision/i.test(cf.name || '');
       if (isStatus) {
-        return `                    <ObjectStatus text="{detailView>${cf.name}}" state="{= \${detailView>${cf.name}} === 'OK' || \${detailView>${cf.name}} === 'PASS' || \${detailView>${cf.name}} === 'APPROVED' ? 'Success' : (\${detailView>${cf.name}} === 'NOK' || \${detailView>${cf.name}} === 'FAIL' || \${detailView>${cf.name}} === 'REJECTED' ? 'Error' : 'Warning') }" />`;
+        return `                    <ObjectStatus text="{detailView>${cf.name}}" state="{= \${detailView>${cf.name}} === 'OK' || \${detailView>${cf.name}} === 'PASS' || \${detailView>${cf.name}} === 'APPROVED' || \${detailView>${cf.name}} === 'REL' || \${detailView>${cf.name}} === 'ACTIVE' ? 'Success' : (\${detailView>${cf.name}} === 'NOK' || \${detailView>${cf.name}} === 'FAIL' || \${detailView>${cf.name}} === 'REJECTED' ? 'Error' : 'Warning') }" />`;
       }
       return `                    <Text text="{detailView>${cf.name}}" />`;
     })
-    .join('\n') + `\n                    <ObjectStatus text="{detailView>_evalStatus}" state="{= \${detailView>_evalStatus} === 'In Spec' ? 'Success' : (\${detailView>_evalStatus} === 'Out of Spec' ? 'Error' : 'None') }" />`;
+    .join('\n') + (isApprovalApp ? `\n                    <ObjectStatus text="{detailView>_evalStatus}" state="{= \${detailView>_evalStatus} === 'In Spec' ? 'Success' : (\${detailView>_evalStatus} === 'Out of Spec' ? 'Error' : 'None') }" />` : '');
 
   // 1. Router Shell View (Main.view.xml)
   const mainViewXml = `<mvc:View
@@ -271,7 +281,7 @@ ${plantFilterItems}
               <Label text="${kpiProgressLabel} ({kpi>/completionPct}%)" />
               <ProgressIndicator percentValue="{kpi>/completionPct}" displayValue="{kpi>/completionPct}% ${tabCompletedLabel}" state="{= \${kpi>/completionPct} >= 60 ? 'Success' : 'Warning' }" />
             </VBox>
-          </HBox>
+          </HBox>${floorplanExtraHeaderXml}
         </VBox>
       </f:DynamicPageHeader>
     </f:header>
@@ -360,8 +370,8 @@ ${rowActionsXml}
       <HBox wrap="Wrap" alignItems="Center">
 ${plantField ? `        <ObjectAttribute title="Plant" text="{detail>/${plantField}}" class="sapUiMediumMarginEnd sapUiTinyMarginBottom" />` : ''}
 ${subtitleField ? `        <ObjectAttribute title="Reference" text="{detail>/${subtitleField}}" class="sapUiMediumMarginEnd sapUiTinyMarginBottom" />` : ''}
-${statusField ? `        <ObjectStatus title="Status" text="{detail>/${statusField}}" state="{= \${detail>/${statusField}} === 'APPROVED' || \${detail>/${statusField}} === 'OK' ? 'Success' : (\${detail>/${statusField}} === 'REJECTED' || \${detail>/${statusField}} === 'NOK' ? 'Error' : 'Warning') }" class="sapUiMediumMarginEnd sapUiTinyMarginBottom" />` : ''}
-${childEntity ? `        <ObjectStatus title="${childLabel}" text="{detailView>/specSummary}" state="{= \${detailView>/outOfSpecCount} > 0 ? 'Error' : 'Success' }" class="sapUiTinyMarginBottom" />` : ''}
+${statusField ? `        <ObjectStatus title="Status" text="{detail>/${statusField}}" state="{= \${detail>/${statusField}} === 'APPROVED' || \${detail>/${statusField}} === 'COMPLETED' || \${detail>/${statusField}} === 'OK' || \${detail>/${statusField}} === 'REL' || \${detail>/${statusField}} === 'RELEASED' || \${detail>/${statusField}} === 'TECO' || \${detail>/${statusField}} === 'CNF' || \${detail>/${statusField}} === 'ACTIVE' || \${detail>/${statusField}} === 'PROCESSED' ? 'Success' : (\${detail>/${statusField}} === 'REJECTED' || \${detail>/${statusField}} === 'NOK' || \${detail>/${statusField}} === 'BLOCKED' || \${detail>/${statusField}} === 'CANCELLED' ? 'Error' : (\${detail>/${statusField}} === 'DRAFT' || \${detail>/${statusField}} === 'CRTD' ? 'None' : 'Warning')) }" class="sapUiMediumMarginEnd sapUiTinyMarginBottom" />` : ''}
+${childEntity ? `        <ObjectStatus title="${childLabel}" text="${isApprovalApp ? '{detailView>/specSummary}' : '{detailView>/childCount} Items'}" state="{= ${isApprovalApp ? '${detailView>/outOfSpecCount} > 0' : 'false'} ? 'Error' : 'Success' }" class="sapUiTinyMarginBottom" />` : ''}
       </HBox>
     </uxap:headerContent>
 
@@ -401,8 +411,7 @@ ${childEntity ? `      <uxap:ObjectPageSection title="${childLabel} ({detailView
                   <OverflowToolbar>
                     <Title text="${childLabel} ({detailView>/childCount})" level="H3" />
                     <ToolbarSpacer />
-                    <ObjectStatus text="{detailView>/specSummary}" state="{= \${detailView>/outOfSpecCount} > 0 ? 'Error' : 'Success' }" class="sapUiSmallMarginEnd" />
-                    <Button text="Add Item" type="Emphasized" icon="sap-icon://add" press=".onAddChildItem" />
+${isApprovalApp ? `                    <ObjectStatus text="{detailView>/specSummary}" state="{= \${detailView>/outOfSpecCount} > 0 ? 'Error' : 'Success' }" class="sapUiSmallMarginEnd" />\n` : ''}                    <Button text="Add Item" type="Emphasized" icon="sap-icon://add" press=".onAddChildItem" />
                     <Button text="Reload" icon="sap-icon://refresh" press=".onReloadChildItems" />
                   </OverflowToolbar>
                 </headerToolbar>
@@ -450,8 +459,11 @@ ${childCellsXml}
         <ToolbarSpacer />
         <Button text="Save" icon="sap-icon://save" type="Emphasized" press=".onSaveDetail" visible="{detailView>/editMode}" />
         <Button text="Cancel" icon="sap-icon://sys-cancel" press=".onCancelEdit" visible="{detailView>/editMode}" />
-        <Button text="Approve" icon="sap-icon://accept" type="Accept" press=".onApproveDetail" />
-        <Button text="Reject" icon="sap-icon://decline" type="Reject" press=".onRejectDetail" />
+${isApprovalApp ? `        <Button text="Approve" icon="sap-icon://accept" type="Accept" press=".onApproveDetail" />
+        <Button text="Reject" icon="sap-icon://decline" type="Reject" press=".onRejectDetail" />` : customActionsList.map((act, idx) => {
+  const label = typeof act === 'string' ? act : (act?.label || act?.title || `Action ${idx + 1}`);
+  return `        <Button text="${escapeXml(label)}" type="Emphasized" press=".onDetailCustomAction_${idx}" />`;
+}).join('\n')}
       </OverflowToolbar>
     </uxap:footer>
   </uxap:ObjectPageLayout>
@@ -1144,6 +1156,19 @@ ${customActionHandlersJs ? `${customActionHandlersJs}\n\n` : ''}    _triggerBoun
         if (updated) that._appendAudit("Approved", "Status set to APPROVED");
       });
     },
+
+${customActionsList.map((act, idx) => {
+  const label = typeof act === 'string' ? act : (act?.label || act?.title || `Action ${idx + 1}`);
+  const safeLabel = label.replace(/"/g, '\\"');
+  return `    onDetailCustomAction_${idx}: function () {
+      var that = this;
+      var oPatch = {};
+      if (STATUS_FIELD) oPatch[STATUS_FIELD] = /release/i.test("${safeLabel}") ? "REL" : (/confirm/i.test("${safeLabel}") ? "CNF" : "PROCESSED");
+      this._patchDetail(oPatch, "${safeLabel} completed").then(function (updated) {
+        if (updated) that._appendAudit("${safeLabel}", "Executed action on record");
+      });
+    },`;
+}).join('\n\n')}
 
     onRejectDetail: function () {
       var that = this;
