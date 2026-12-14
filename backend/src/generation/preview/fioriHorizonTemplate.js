@@ -1108,7 +1108,8 @@ export function buildInteractiveFioriPreviewHtml(project, serviceBasePath = '') 
               <div id="objHeaderSubtitle" class="fiori-obj-subtitle">Enterprise S/4HANA Record</div>
             </div>
 
-            <div style="display: flex; gap: 8px;">
+            <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+              ${customActionButtonsHtml}
               <button class="fiori-btn fiori-btn-danger" onclick="deleteCurrentObject()">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
                 Delete
@@ -1120,9 +1121,7 @@ export function buildInteractiveFioriPreviewHtml(project, serviceBasePath = '') 
           <!-- Sticky Object Page Navigation Anchor Tabs -->
           <div class="fiori-anchor-bar">
             <div class="fiori-anchor-item active" id="tabNavGeneral" onclick="switchObjectTab('GENERAL')">General Information</div>
-            <div class="fiori-anchor-item" id="tabNavTechnical" onclick="switchObjectTab('TECHNICAL')">Technical Specifications</div>
-            <div class="fiori-anchor-item" id="tabNavLines" onclick="switchObjectTab('LINES')">Associated Line Items</div>
-            <div class="fiori-anchor-item" id="tabNavAudit" onclick="switchObjectTab('AUDIT')">Governance & Audit Trail</div>
+            ${childEntities.length > 0 ? '<div class="fiori-anchor-item" id="tabNavLines" onclick="switchObjectTab(\'LINES\')">Associated Line Items</div>' : ''}
           </div>
         </div>
 
@@ -1281,10 +1280,10 @@ export function buildInteractiveFioriPreviewHtml(project, serviceBasePath = '') 
     // Format semantic status badge
     function getStatusBadge(rawVal) {
       const val = String(rawVal || '').toUpperCase();
-      if (val.includes('APPROV') || val.includes('RESOLV') || val.includes('SUCCESS') || val.includes('POSTED') || val.includes('COMPLET')) {
+      if (val.includes('APPROV') || val.includes('RESOLV') || val.includes('SUCCESS') || val.includes('POSTED') || val.includes('COMPLET') || val.includes('SECOND WEIGH')) {
         return '<span class="fiori-status-pill fiori-status-positive">' + (rawVal || 'Approved') + '</span>';
       }
-      if (val.includes('PEND') || val.includes('WARN') || val.includes('PROCESS') || val.includes('TIME_OUT')) {
+      if (val.includes('PEND') || val.includes('WARN') || val.includes('PROCESS') || val.includes('TIME_OUT') || val.includes('FIRST WEIGH') || val.includes('GATE IN')) {
         return '<span class="fiori-status-pill fiori-status-critical">' + (rawVal || 'In Process') + '</span>';
       }
       if (val.includes('REJECT') || val.includes('FAIL') || val.includes('ERROR') || val.includes('SYNTAX')) {
@@ -2034,9 +2033,24 @@ export function buildInteractiveFioriPreviewHtml(project, serviceBasePath = '') 
               missingPrompt = true;
               break;
             }
-            patch[pf] = ans.trim();
+            patch[pf] = isNaN(Number(ans.trim())) ? ans.trim() : Number(ans.trim());
           }
           if (missingPrompt) continue;
+        }
+        // Auto-compute Net/Actual Weight = Gross - Tare and validate Tare < Gross
+        const grossF = ALL_FIELDS.find(f => /gross.*weight|grosswt/i.test(f.name));
+        const tareF = ALL_FIELDS.find(f => /tare.*weight|tarewt/i.test(f.name));
+        const netF = ALL_FIELDS.find(f => /(?:net|actual).*weight|netwt/i.test(f.name));
+        if (grossF && tareF && rec) {
+          const effGross = Number(patch[grossF.name] ?? rec[grossF.name] ?? 0);
+          const effTare = Number(patch[tareF.name] ?? rec[tareF.name] ?? 0);
+          if (patch[tareF.name] !== undefined && effTare >= effGross) {
+            showToast('Tare Weight must be less than Gross Weight (' + effGross + ').');
+            continue;
+          }
+          if (netF && (patch[grossF.name] !== undefined || patch[tareF.name] !== undefined)) {
+            patch[netF.name] = Math.max(0, effGross - effTare);
+          }
         }
         if (lower.includes('close') && rec && Number(rec.BalanceQty || 0) > 0 && !rec.ClosureReason) {
           const reasonField = ALL_FIELDS.find(f => /closurereason|reason/i.test(f.name));

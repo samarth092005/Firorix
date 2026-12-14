@@ -255,14 +255,30 @@ export function resolveActionLifecycleRules(project, entityFields = []) {
 
   const statusField = findField(entityFields, [/^status$/i, /approvalstatus/i, /status/i]) || 'Status';
   const qcField = findField(entityFields, [/qc.*decision/i, /qcstatus/i]);
+  const grossField = findField(entityFields, [/gross.*weight/i, /grosswt/i, /gross/i]);
+  const tareField = findField(entityFields, [/tare.*weight/i, /tarewt/i, /tare/i]);
 
   return allLabels.map((label) => {
     const lower = label.toLowerCase();
     if (lower.includes('first weight')) {
-      return { actionLabel: label, statusField, allowedFrom: ['Draft', 'Gate In'], targetStatus: 'First Weighed', blockedMessage: 'Capture First Weight is only allowed from Gate In / Draft.' };
+      return {
+        actionLabel: label,
+        statusField,
+        allowedFrom: ['Draft', 'Gate In', 'Open'],
+        targetStatus: 'First Weighed',
+        promptFields: grossField ? [grossField] : [],
+        blockedMessage: 'Capture First Weight is only allowed from Gate In / Draft.'
+      };
     }
     if (lower.includes('second weight')) {
-      return { actionLabel: label, statusField, allowedFrom: ['First Weighed'], targetStatus: 'Second Weighed', blockedMessage: 'Capture Second Weight is only allowed after First Weighed.' };
+      return {
+        actionLabel: label,
+        statusField,
+        allowedFrom: ['First Weighed'],
+        targetStatus: 'Second Weighed',
+        promptFields: tareField ? [tareField] : [],
+        blockedMessage: 'Capture Second Weight is only allowed after First Weighed.'
+      };
     }
     if (lower.includes('override')) {
       return {
