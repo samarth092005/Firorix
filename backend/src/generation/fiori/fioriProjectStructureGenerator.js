@@ -83,12 +83,15 @@ export function generateFioriProjectScaffolding(project, architecture, uiConfig 
     ...(uiConfig || {})
   };
   const floorplan = String(uiPrefs.floorplan || '').toUpperCase();
+  const tcodeUpper = String(project.sourceTransactionCode || project.sourceTcode || project.tcode || '').trim().toUpperCase();
+  const isCustomZOrStandalone = /^Z|^Y/i.test(tcodeUpper) || String(project.origin || '').toUpperCase() === 'STANDALONE';
   const isFreestylePattern =
     String(uiPrefs.uiType || '').toUpperCase() === 'FREESTYLE' ||
     floorplan === 'WORKLIST' ||
     floorplan === 'ANALYTICAL_LIST_PAGE' ||
     floorplan === 'OVERVIEW_PAGE' ||
-    floorplan === 'FREESTYLE_WIZARD';
+    floorplan === 'FREESTYLE_WIZARD' ||
+    (isCustomZOrStandalone && String(uiPrefs.uiType || '').toUpperCase() !== 'FIORI_ELEMENTS_ONLY');
   const artifacts = [];
 
   // 1. webapp/Component.js
@@ -102,6 +105,9 @@ export function generateFioriProjectScaffolding(project, architecture, uiConfig 
     },
     init: function () {
       UIComponent.prototype.init.apply(this, arguments);
+      if (this.getRouter) {
+        this.getRouter().initialize();
+      }
     }
   });
 });
@@ -283,6 +289,9 @@ framework:
   libraries:
     - name: sap.m
     - name: sap.ui.core
+    - name: sap.ui.layout
+    - name: sap.f
+    - name: sap.uxap
     - name: sap.fe.templates
     - name: themelib_sap_horizon
 server:
@@ -320,6 +329,9 @@ framework:
   libraries:
     - name: sap.m
     - name: sap.ui.core
+    - name: sap.ui.layout
+    - name: sap.f
+    - name: sap.uxap
     - name: sap.fe.templates
     - name: themelib_sap_horizon
 server:
@@ -448,8 +460,9 @@ server:
   // 5d. Zero-dependency Local OData V4 Mock Server (mockserver.js) + Integrated Runner (start.js)
   const entityNames = (project.dataModelSpec?.entities || []).map((e) => e.name);
   const rootEntityForRules = (project.dataModelSpec?.entities || []).find((e) => e.entityType === 'ROOT' || e.isRoot) || project.dataModelSpec?.entities?.[0];
-  const ruleSpecs = resolveProjectRuleSpecs(project, rootEntityForRules?.fields || []);
-  const actionRules = resolveActionLifecycleRules(project, rootEntityForRules?.fields || []);
+  const resolvedSpec = resolveProjectRuleSpecs(project);
+  const ruleSpecs = Array.isArray(resolvedSpec) ? resolvedSpec : (Array.isArray(resolvedSpec?.rules) ? resolvedSpec.rules : []);
+  const actionRules = Array.isArray(resolvedSpec?.actionRules) ? resolvedSpec.actionRules : resolveActionLifecycleRules(project, rootEntityForRules?.fields || []);
   const mockServerJs = `const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -463,7 +476,8 @@ const RULE_SPECS = ${JSON.stringify(ruleSpecs)};
 const ACTION_RULES = ${JSON.stringify(actionRules)};
 
 function applyAndValidateRules(row) {
-  for (const r of RULE_SPECS) {
+  const rulesList = Array.isArray(RULE_SPECS) ? RULE_SPECS : (Array.isArray(RULE_SPECS && RULE_SPECS.rules) ? RULE_SPECS.rules : []);
+  for (const r of rulesList) {
     if (r.type === 'FORMULA' && r.targetField && r.leftField && r.rightField) {
       const lv = Number(row[r.leftField]);
       const rv = Number(row[r.rightField]);
@@ -472,7 +486,7 @@ function applyAndValidateRules(row) {
       }
     }
   }
-  for (const r of RULE_SPECS) {
+  for (const r of rulesList) {
     if (r.type === 'REQUIRED' && r.field) {
       const val = row[r.field];
       if (val === undefined || val === null || String(val).trim() === '') {
@@ -534,14 +548,58 @@ function applyODataQuery(rows, queryStr) {
   }
   const filter = (params.get('$filter') || '').trim();
   if (filter) {
-    const eqMatches = [...filter.matchAll(/(\\w+)\\s+eq\\s+'([^']*)'/gi)];
-    for (const [, field, val] of eqMatches) {
-      out = out.filter((r) => String(r[field] ?? '').toLowerCase() === val.toLowerCase());
-    }
-    const containsMatches = [...filter.matchAll(/contains\\((\\w+),\\s*'([^']*)'\\)/gi)];
-    for (const [, field, val] of containsMatches) {
-      out = out.filter((r) => String(r[field] ?? '').toLowerCase().includes(val.toLowerCase()));
-    }
+    // Support OData V4 grouped OR/AND filter clauses like: (Status eq 'OK' or Status eq 'APPROVED') and (contains(Plant,'1000'))
+    const stripOuterParens = (s) => {
+      let t = s.trim();
+      while (t.startsWith('(') && t.endsWith(')')) {
+        let depth = 0, wrapsAll = true;
+        for (let idx = 0; idx < t.length; idx++) {
+          if (t[idx] === '(') depth++;
+          else if (t[idx] === ')') depth--;
+          if (depth === 0 && idx < t.length - 1) { wrapsAll = false; break; }
+        }
+        if (!wrapsAll) break;
+        t = t.slice(1, -1).trim();
+      }
+      return t;
+    };
+    const splitTopLevel = (expr, opWord) => {
+      const parts = [];
+      let depth = 0, inStr = false, last = 0;
+      const re = new RegExp('\\\\s+' + opWord + '\\\\s+', 'gi');
+      for (let idx = 0; idx < expr.length; idx++) {
+        const ch = expr[idx];
+        if (ch === "'") inStr = !inStr;
+        else if (!inStr && ch === '(') depth++;
+        else if (!inStr && ch === ')') depth--;
+        if (!inStr && depth === 0) {
+          re.lastIndex = idx;
+          const m = re.exec(expr);
+          if (m && m.index === idx) {
+            parts.push(expr.slice(last, idx));
+            idx += m[0].length - 1;
+            last = idx + 1;
+          }
+        }
+      }
+      parts.push(expr.slice(last));
+      return parts.map((p) => p.trim()).filter(Boolean);
+    };
+    const evalFilter = (row, expr) => {
+      const clean = stripOuterParens(expr);
+      const orParts = splitTopLevel(clean, 'or');
+      if (orParts.length > 1) return orParts.some((p) => evalFilter(row, p));
+      const andParts = splitTopLevel(clean, 'and');
+      if (andParts.length > 1) return andParts.every((p) => evalFilter(row, p));
+      const eqM = clean.match(/^(\\w+)\\s+eq\\s+'([^']*)'$/i);
+      if (eqM) return String(row[eqM[1]] ?? '').toLowerCase() === eqM[2].toLowerCase();
+      const neM = clean.match(/^(\\w+)\\s+ne\\s+'([^']*)'$/i);
+      if (neM) return String(row[neM[1]] ?? '').toLowerCase() !== neM[2].toLowerCase();
+      const cM = clean.match(/^contains\\(\\s*(\\w+)\\s*,\\s*'([^']*)'\\s*\\)$/i);
+      if (cM) return String(row[cM[1]] ?? '').toLowerCase().includes(cM[2].toLowerCase());
+      return true;
+    };
+    out = out.filter((r) => evalFilter(r, filter));
   }
   const orderby = (params.get('$orderby') || '').trim();
   if (orderby) {
@@ -590,7 +648,15 @@ function handleSubRequest(method, rawUrl, rawBody) {
       const sample = rows[0] || {};
       const uuidKey = Object.keys(sample).find((k) => /uuid$/i.test(k));
       const id = makeUuid();
-      const created = { ...(uuidKey ? { [uuidKey]: id } : { ID: id }), ...parsed };
+      const nowIso = new Date().toISOString();
+      const created = {
+        ...(uuidKey ? { [uuidKey]: id } : { ID: id }),
+        CreatedBy: 'DEMO_ADMIN',
+        CreatedAt: nowIso,
+        LastChangedBy: 'DEMO_ADMIN',
+        LastChangedAt: nowIso,
+        ...parsed
+      };
       const ruleErr = applyAndValidateRules(created);
       if (ruleErr) {
         return { status: 400, headers: { 'Content-Type': 'application/json; charset=utf-8' }, body: JSON.stringify({ error: { code: 'VALIDATION_ERROR', message: ruleErr } }) };
@@ -666,7 +732,7 @@ function handleSubRequest(method, rawUrl, rawBody) {
       }
       if (m === 'PATCH' || m === 'PUT') {
         if (rows[targetIdx]) {
-          const candidate = { ...rows[targetIdx], ...parsed };
+          const candidate = { ...rows[targetIdx], ...parsed, LastChangedBy: 'DEMO_ADMIN', LastChangedAt: new Date().toISOString() };
           const ruleErr = applyAndValidateRules(candidate);
           if (ruleErr) {
             return { status: 400, headers: { 'Content-Type': 'application/json; charset=utf-8' }, body: JSON.stringify({ error: { code: 'VALIDATION_ERROR', message: ruleErr } }) };

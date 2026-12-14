@@ -199,7 +199,8 @@ export class GenerationReadinessEngine {
       id: 'GATE_08_ODATA_CONTRACT',
       name: 'OData Service Contract',
       passed: odataValid,
-      details: odataValid ? 'OData V4 service definition and entity set exposures verified.' : 'OData service contract missing.'
+      details: odataValid ? 'OData V4 service definition and entity set exposures verified.' : 'OData service contract missing.',
+      location: { view: 'architecture', card: 'odata' }
     });
     if (!odataValid) blockingReasons.push('OData service contract must define exposed entity sets and operations.');
 
@@ -210,7 +211,8 @@ export class GenerationReadinessEngine {
       id: 'GATE_09_FIORI_UI_SPEC',
       name: 'Fiori UI Specification',
       passed: fioriValid,
-      details: fioriValid ? 'Floorplan, table columns, and filter bar mappings verified.' : 'Fiori UI specification missing.'
+      details: fioriValid ? 'Floorplan, table columns, and filter bar mappings verified.' : 'Fiori UI specification missing.',
+      location: { view: 'requirements', card: 'ui-design' }
     });
     if (!fioriValid) blockingReasons.push('Fiori UI specification must specify floorplan and presentation elements.');
 

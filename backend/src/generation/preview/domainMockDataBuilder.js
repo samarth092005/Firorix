@@ -187,13 +187,21 @@ function resolveDomainFieldValue(field, rowIndex, tcode = '', parentKeyValue = n
   }
 
   if (lower.includes('suppliername') || lower.includes('vendorname')) return VALUE_POOLS.suppliers[i % VALUE_POOLS.suppliers.length];
-  if (lower.includes('supplier') || lower.includes('vendor') || lower.includes('lifnr')) return String(100001 + i);
+  if (lower.includes('returntovendor') || lower === 'returnvendor') return ['No', 'No', 'Yes', 'No', 'No'][i % 5];
+  if (lower.includes('vendorrating')) return ['None', 'None', 'Minor (-2)', 'None', 'None'][i % 5];
+  if (lower.includes('vendorvalue')) return Number((0.02 + (i % 5) * 0.008).toFixed(3));
+  if (lower.includes('labvalue')) return Number((0.022 + (i % 5) * 0.009).toFixed(3));
+  if (lower.includes('lowerlimit') || lower.includes('minlimit')) return Number((0.015).toFixed(3));
+  if (lower.includes('upperlimit') || lower.includes('maxlimit')) return Number((0.045).toFixed(3));
+  if ((lower.includes('supplier') || lower.includes('vendor') || lower.includes('lifnr')) && !lower.includes('tc')) return String(100001 + i);
   if (lower.includes('customername')) return VALUE_POOLS.customers[i % VALUE_POOLS.customers.length];
   if (lower.includes('customer') || lower.includes('kunnr')) return String(10001 + i).padStart(10, '0');
   if (lower.includes('company') || lower.includes('bukrs')) return VALUE_POOLS.companies[i % VALUE_POOLS.companies.length];
   if (lower.includes('plant') || lower.includes('werks')) return VALUE_POOLS.plants[i % VALUE_POOLS.plants.length];
   if (t === 'abap.cuky' || lower.includes('currency') || lower.includes('waers')) return VALUE_POOLS.currencies[i % VALUE_POOLS.currencies.length];
-  if (t === 'abap.unit' || lower.includes('unit') || lower.includes('meins')) return 'EA';
+  if (t === 'abap.unit' || lower === 'uom' || lower.includes('unit') || lower.includes('meins')) {
+    return String(tcode).toUpperCase().includes('MTC') ? ['%', '%', 'MPa', '%', 'HB'][i % 5] : 'EA';
+  }
 
   // 4. Numeric Types
   if (t === 'abap.int4' || t === 'abap.int8' || field.abapType === 'INT4') {
@@ -217,14 +225,33 @@ function resolveDomainFieldValue(field, rowIndex, tcode = '', parentKeyValue = n
   if (lower.includes('driver')) {
     return ['Suresh Pawar', 'Ramesh Gaikwad', 'Vikas Patil', 'Anil Deshmukh', 'Mahesh Shinde'][i % 5];
   }
+  if (lower.includes('purchase') || lower.includes('ebeln') || lower === 'po' || lower.startsWith('po_') || lower.includes('ponum') || lower.includes('poitem')) {
+    const val = `4500018${290 + i}/10`;
+    return maxLen > 0 ? val.slice(0, maxLen) : val;
+  }
+  if (lower.includes('matdoc') || lower.includes('materialdoc') || lower.includes('mblnr') || lower.includes('grdoc') || lower.includes('grno')) {
+    const val = `5000012${401 + i}`;
+    return maxLen > 0 ? val.slice(0, maxLen) : val;
+  }
+  if (lower.includes('certificatetype') || lower.includes('certtype')) {
+    const val = ['EN 10204 3.1', 'EN 10204 3.2', 'EN 10204 2.2', 'EN 10204 3.1', 'EN 10204 3.2'][i % 5];
+    return maxLen > 0 ? val.slice(0, maxLen) : val;
+  }
+  if (lower.includes('characteristic') || lower.includes('charname') || lower.includes('testparam')) {
+    return ['Carbon (C)', 'Manganese (Mn)', 'Sulphur (S)', 'Phosphorus (P)', 'Elongation (%)', 'Tensile Strength', 'Yield Strength', 'Hardness (HB)'][i % 8];
+  }
   if (lower.includes('material') || lower === 'matnr') {
     return ['RM-STL-COIL', 'PMP-HYD-220', 'MTR-ELC-110', 'FG-BRK-DISC', 'TOOL-KIT-05'][i % 5];
   }
   if (lower.includes('reason') || lower.includes('remark') || lower.includes('purpose')) {
     return ['Standard plant operation', 'Indicator offline manual entry', 'Partial return recorded', 'Supervisor tolerance check', 'Scheduled maintenance dispatch'][i % 5];
   }
+  if (lower.includes('inspectionlot') || lower === 'prueflos') {
+    const val = `0400001${201 + i}`;
+    return maxLen > 0 ? val.slice(0, maxLen) : val;
+  }
   if (lower.includes('batch') || lower.includes('lot') || lower.includes('heat')) {
-    return `BT-${String(2401 + i)}`;
+    return `HT-${String(2401 + i)}`;
   }
   if (lower.includes('grade') || lower.includes('spec')) {
     return ['IS-2062-E250', 'AISI-304', 'EN-10025', 'ASTM-A36', 'SAE-1018'][i % 5];
@@ -232,7 +259,7 @@ function resolveDomainFieldValue(field, rowIndex, tcode = '', parentKeyValue = n
   if (lower.includes('result') || lower.includes('decision') || lower.includes('verdict')) {
     return ['OK', 'OK', 'NOK', 'OK', 'PENDING'][i % 5];
   }
-  if (lower.includes('limit') || lower.includes('min') || lower.includes('max') || lower.includes('measured') || lower.includes('actual')) {
+  if (lower.includes('limit') || lower.includes('min') || lower.includes('max') || lower.includes('measured') || lower.includes('actual') || lower.includes('value')) {
     return Number((10.5 + i * 2.25).toFixed(2));
   }
   if (lower.includes('location') || lower.includes('stor') || lower.includes('lgort')) {
@@ -242,8 +269,10 @@ function resolveDomainFieldValue(field, rowIndex, tcode = '', parentKeyValue = n
     return ['STANDARD', 'PRIORITY', 'RETURNABLE', 'INSPECTION', 'INTERNAL'][i % 5];
   }
   if (lower.endsWith('no') || lower.endsWith('num') || lower.includes('number') || lower.includes('doc')) {
-    const pfx = String(tcode || 'DOC').replace(/[^A-Z0-9]/gi, '').toUpperCase().slice(0, 4);
-    return `${pfx}${String(100010 + i)}`;
+    const cleanTcode = String(tcode || '').replace(/^Z/i, '').replace(/[^A-Z0-9]/gi, '').toUpperCase();
+    const pfx = cleanTcode.includes('MTC') ? 'MTC' : (cleanTcode.slice(0, 3) || 'DOC');
+    const val = `${pfx}-${String(1001 + i).padStart(4, '0')}`;
+    return maxLen > 0 ? val.slice(0, maxLen) : val;
   }
 
   // 5. Descriptions & Text
@@ -280,11 +309,17 @@ export function buildProjectMockDataMap(project, rootCount = 15, childrenPerRoot
 
   // Generate Root Rows
   const rootRows = [];
+  const baseTs = new Date('2026-12-01T09:00:00Z').getTime();
   for (let i = 0; i < rootCount; i++) {
     const row = {};
     for (const f of rootEntity.fields || []) {
       row[f.name] = resolveDomainFieldValue(f, i, tcode, null);
     }
+    const tsIso = new Date(baseTs + i * 3600000).toISOString();
+    row.CreatedBy = row.CreatedBy || VALUE_POOLS.userIds[i % VALUE_POOLS.userIds.length];
+    row.CreatedAt = row.CreatedAt || tsIso;
+    row.LastChangedBy = row.LastChangedBy || row.CreatedBy;
+    row.LastChangedAt = row.LastChangedAt || tsIso;
     rootRows.push(row);
   }
   result[rootEntity.name] = rootRows;

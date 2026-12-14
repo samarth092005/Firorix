@@ -172,6 +172,12 @@ export function createServer(options = {}) {
 
       if (!checkRateLimit(req, res, url)) return;
 
+      // Fast-path immutable frontend assets before auth/DB middleware
+      const frontendDistDir = path.resolve(REPO_ROOT, 'frontend', 'dist');
+      if ((req.method === 'GET' || req.method === 'HEAD') && url.pathname.startsWith('/assets/')) {
+        if (serveFrontendSpa(req, res, url, frontendDistDir)) return;
+      }
+
       // Centralized Authentication Gate (AUTH-001, AUTH-005)
       const allowed = await authMiddleware.authenticate(req, res, url);
       if (!allowed) {
@@ -214,8 +220,6 @@ export function createServer(options = {}) {
         if (!isProduction && adapter && typeof adapter.verifyAdminSecret === 'function' && adapter.verifyAdminSecret(providedSecret)) return true;
         return false;
       };
-
-    const frontendDistDir = path.resolve(REPO_ROOT, 'frontend', 'dist');
 
     const context = {
       isProduction,

@@ -47,11 +47,14 @@ export function generateFioriAnnotationsXml(project, architecture, uiConfig = {}
   xml += `    <Schema xmlns="http://docs.oasis-open.org/odata/ns/edm" Namespace="${serviceName}.annotations">\n`;
   xml += `      <Annotations Target="${serviceName}.${rootEntity.name}">\n`;
 
+  const cleanEntityTitle = (raw) => String(raw || 'Record').replace(/^Z_[IRC]_/i, '').replace(/^Z[IRC]_/i, '').replace(/([a-z])([A-Z])/g, '$1 $2').trim();
+  const typeLabel = rootEntity.businessName || cleanEntityTitle(rootEntity.name);
+
   // UI.HeaderInfo
   xml += `        <Annotation Term="UI.HeaderInfo">\n`;
   xml += `          <Record Type="UI.HeaderInfoType">\n`;
-  xml += `            <PropertyValue Property="TypeName" String="${rootEntity.businessName || rootEntity.name}"/>\n`;
-  xml += `            <PropertyValue Property="TypeNamePlural" String="${rootEntity.businessName || rootEntity.name}s"/>\n`;
+  xml += `            <PropertyValue Property="TypeName" String="${typeLabel}"/>\n`;
+  xml += `            <PropertyValue Property="TypeNamePlural" String="${typeLabel}s"/>\n`;
   const titleField = fields.find((f) => f.semanticRole === 'DOCUMENT_NUMBER' || f.isKey)?.name || fields[0]?.name || 'ID';
   xml += `            <PropertyValue Property="Title">\n`;
   xml += `              <Record Type="UI.DataField">\n`;
@@ -319,6 +322,14 @@ export function generateFioriAnnotationsXml(project, architecture, uiConfig = {}
   ]);
 
   xml += `      </Annotations>\n`;
+
+  // Common.Label annotations for Filter Bar (SelectionFields) & Properties
+  for (const f of fields) {
+    const lbl = resolveLabel(f);
+    xml += `      <Annotations Target="${serviceName}.${rootEntity.name}/${f.name}">\n`;
+    xml += `        <Annotation Term="Common.Label" String="${lbl}"/>\n`;
+    xml += `      </Annotations>\n`;
+  }
 
   // Child Entity Annotations (UI.HeaderInfo + UI.LineItem)
   for (const child of childEntities) {

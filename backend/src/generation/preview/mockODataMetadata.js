@@ -161,7 +161,9 @@ export function buildODataMetadataXml(project, architecture) {
   xml += `      </EntityContainer>\n`;
 
   const isReadOnly = architecture?.selectedProfile === 'READ_ONLY_QUERY';
-  const confirmedActions = (project.requirementsSpec?.items || []).filter((r) => r.status === 'CONFIRMED' && r.category === 'ACTION');
+  const confirmedActions = (project.requirementsSpec?.items || []).filter(
+    (r) => !r.isSuperseded && (r.status === 'CONFIRMED' || r.status === 'APPROVED') && r.category === 'ACTION'
+  );
   if (rootEntity && confirmedActions.length > 0) {
     for (const act of confirmedActions) {
       const actName = `execute${String(act.title || 'Action').replace(/^(action)\s*:\s*/i, '').replace(/[^a-zA-Z0-9]/g, '')}`.slice(0, 30);

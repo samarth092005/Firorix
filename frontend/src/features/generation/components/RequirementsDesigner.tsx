@@ -2170,6 +2170,7 @@ const RequirementsDesignerLegacy: React.FC<RequirementsDesignerProps> = ({
                 try {
                   const nextPrefs: RequirementsUiPreferences = {
                     ...(project.requirementsSpec?.uiPreferences || {}),
+                    floorplan: project.requirementsSpec?.uiPreferences?.floorplan || 'LIST_REPORT_OBJECT_PAGE',
                     uiApproved: true,
                     uiApprovedAt: new Date().toISOString()
                   };
@@ -2760,6 +2761,22 @@ const RequirementsDesignerLegacy: React.FC<RequirementsDesignerProps> = ({
                 : 'A documented architectural reason is mandatory for governance compliance.'}
             </div>
 
+            {error && (
+              <div
+                style={{
+                  padding: '8px 10px',
+                  background: '#fef2f2',
+                  border: '1px solid #fecaca',
+                  borderRadius: '6px',
+                  color: '#b91c1c',
+                  fontSize: '12px',
+                  lineHeight: 1.4
+                }}
+              >
+                {error}
+              </div>
+            )}
+
             <textarea
               rows={3}
               placeholder={actionDialog.action === 'CONFIRM' ? 'Optional comment...' : 'Documented reason (mandatory)...'}
@@ -2770,7 +2787,10 @@ const RequirementsDesignerLegacy: React.FC<RequirementsDesignerProps> = ({
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
               <button
-                onClick={() => setActionDialog({ open: false, action: 'CONFIRM', reqId: '', reason: '' })}
+                onClick={() => {
+                  setError(null);
+                  setActionDialog({ open: false, action: 'CONFIRM', reqId: '', reason: '' });
+                }}
                 style={{ padding: '6px 12px', background: '#fff', border: '1px solid #cbd5e1', borderRadius: '4px', cursor: 'pointer' }}
               >
                 Cancel

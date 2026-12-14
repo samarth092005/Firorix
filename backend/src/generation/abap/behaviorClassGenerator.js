@@ -24,6 +24,13 @@ function toAbapMethodName(prefix, title) {
   return `${prefix}${clean}`.slice(0, 30);
 }
 
+function sanitizeAbapIdent(raw, fallback = 'Field') {
+  let clean = String(raw || '').replace(/[^a-zA-Z0-9_]/g, '');
+  if (!clean) clean = fallback;
+  if (/^[0-9]/.test(clean)) clean = `F_${clean}`;
+  return clean.slice(0, 30);
+}
+
 export function generateBehaviorImplementationClass(project, architecture, options = {}) {
   const aiOverrides = options.aiOverrides || {};
   const artifacts = [];
@@ -290,10 +297,11 @@ export function generateBehaviorImplementationClass(project, architecture, optio
 
     const resolvedRules = resolveRequirementRules(v, rootFields);
     const appendErr = (elemField, msg) => {
+      const safeElem = sanitizeAbapIdent(elemField, targetField);
       const safeMsg = String(msg || errMsg).replace(/'/g, "''").slice(0, 120);
       code += `        APPEND VALUE #( %tky = <ls_entity>-%tky ) TO failed-${rootEntity.name.toLowerCase()}.\n`;
       code += `        APPEND VALUE #( %tky = <ls_entity>-%tky\n`;
-      code += `                        %element-${elemField} = if_abap_behv=>mk-on\n`;
+      code += `                        %element-${safeElem} = if_abap_behv=>mk-on\n`;
       code += `                        %msg = new_message_with_text(\n`;
       code += `                                 severity = if_abap_behv_message=>severity-error\n`;
       code += `                                 text     = '${safeMsg}' )\n`;
@@ -303,91 +311,108 @@ export function generateBehaviorImplementationClass(project, architecture, optio
     if (resolvedRules.length > 0) {
       for (const r of resolvedRules) {
         if (r.ruleType === 'MANDATORY') {
-          for (const mf of r.fields || []) {
+          for (const rawMf of r.fields || []) {
+            const mf = sanitizeAbapIdent(rawMf, '');
+            if (!mf) continue;
             code += `      IF <ls_entity>-${mf} IS INITIAL.\n`;
             appendErr(mf, `Mandatory field ${mf} is required.`);
             code += `      ENDIF.\n`;
           }
         } else if (r.ruleType === 'CONDITIONAL_MANDATORY' && r.targetField) {
-          if (r.conditionField) {
-            code += `      IF <ls_entity>-${r.conditionField} = '${String(r.conditionValue || 'Manual').replace(/'/g, "''")}' AND <ls_entity>-${r.targetField} IS INITIAL.\n`;
+          const tField = sanitizeAbapIdent(r.targetField, targetField);
+          const cField = r.conditionField ? sanitizeAbapIdent(r.conditionField, '') : '';
+          if (cField) {
+            code += `      IF <ls_entity>-${cField} = '${String(r.conditionValue || 'Manual').replace(/'/g, "''")}' AND <ls_entity>-${tField} IS INITIAL.\n`;
           } else {
-            code += `      IF <ls_entity>-${r.targetField} IS INITIAL.\n`;
+            code += `      IF <ls_entity>-${tField} IS INITIAL.\n`;
           }
-          appendErr(r.targetField, r.errorMessage);
+          appendErr(tField, r.errorMessage);
           code += `      ENDIF.\n`;
         } else if (r.ruleType === 'POSITIVE_VALUE') {
-          for (const pf of r.fields || []) {
+          for (const rawPf of r.fields || []) {
+            const pf = sanitizeAbapIdent(rawPf, '');
+            if (!pf) continue;
             code += `      IF <ls_entity>-${pf} <= 0.\n`;
             appendErr(pf, `${pf} must be greater than 0.`);
             code += `      ENDIF.\n`;
           }
         } else if (r.ruleType === 'CROSS_FIELD_COMPARE' && r.leftField && r.rightField) {
+          const lField = sanitizeAbapIdent(r.leftField, targetField);
+          const rField = sanitizeAbapIdent(r.rightField, targetField);
           const failOp = r.operator === '>' ? '<=' : (r.operator === '>=' ? '<' : (r.operator === '<' ? '>=' : '>'));
-          code += `      IF <ls_entity>-${r.leftField} IS NOT INITIAL AND <ls_entity>-${r.rightField} IS NOT INITIAL AND <ls_entity>-${r.leftField} ${failOp} <ls_entity>-${r.rightField}.\n`;
-          appendErr(r.leftField, r.errorMessage);
+          code += `      IF <ls_entity>-${lField} IS NOT INITIAL AND <ls_entity>-${rField} IS NOT INITIAL AND <ls_entity>-${lField} ${failOp} <ls_entity>-${rField}.\n`;
+          appendErr(lField, r.errorMessage);
           code += `      ENDIF.\n`;
         } else if (r.ruleType === 'TOLERANCE_THRESHOLD' && r.field) {
-          code += `      IF abs( <ls_entity>-${r.field} ) > '${r.maxAbsPercent}'.\n`;
-          appendErr(r.field, r.errorMessage);
+          const tField = sanitizeAbapIdent(r.field, targetField);
+          code += `      IF abs( <ls_entity>-${tField} ) > '${r.maxAbsPercent}'.\n`;
+          appendErr(tField, r.errorMessage);
           code += `      ENDIF.\n`;
         } else if (r.ruleType === 'DUPLICATE_CHECK' && r.field) {
+          const dField = sanitizeAbapIdent(r.field, targetField);
           const tblName = String(rootEntity.tableName || `Z${prefix.slice(0, 10)}_HDR`).toLowerCase();
-          const keyFieldName = rootFields.find((f) => f.isKey)?.name || rootFields[0]?.name || 'id';
+          const keyFieldName = sanitizeAbapIdent(rootFields.find((f) => f.isKey)?.name || rootFields[0]?.name, 'id');
           const closedList = (r.closedStatuses || ['GR Posted', 'Cancelled']).map((s) => `'${String(s).replace(/'/g, "''")}'`).join(', ');
-          code += `      IF <ls_entity>-${r.field} IS NOT INITIAL.\n`;
-          code += `        SELECT SINGLE FROM ${tblName} FIELDS ${r.field}\n`;
-          code += `          WHERE ${r.field} = @<ls_entity>-${r.field}\n`;
+          code += `      IF <ls_entity>-${dField} IS NOT INITIAL.\n`;
+          code += `        SELECT SINGLE FROM ${tblName} FIELDS ${dField}\n`;
+          code += `          WHERE ${dField} = @<ls_entity>-${dField}\n`;
           code += `            AND ${keyFieldName} <> @<ls_entity>-${keyFieldName}\n`;
           if (r.statusField) {
-            code += `            AND ${r.statusField} NOT IN ( ${closedList} )\n`;
+            const sField = sanitizeAbapIdent(r.statusField, 'Status');
+            code += `            AND ${sField} NOT IN ( ${closedList} )\n`;
           }
-          code += `          INTO @DATA(lv_dup_${r.field.toLowerCase()}).\n`;
+          code += `          INTO @DATA(lv_dup_${dField.toLowerCase()}).\n`;
           code += `        IF sy-subrc = 0.\n`;
-          appendErr(r.field, r.errorMessage);
+          appendErr(dField, r.errorMessage);
           code += `        ENDIF.\n`;
           code += `      ENDIF.\n`;
         } else {
-          code += `      IF <ls_entity>-${targetField} IS INITIAL.\n`;
-          appendErr(targetField, errMsg);
+          const safeTarget = sanitizeAbapIdent(targetField);
+          code += `      IF <ls_entity>-${safeTarget} IS INITIAL.\n`;
+          appendErr(safeTarget, errMsg);
           code += `      ENDIF.\n`;
         }
       }
     } else if ((titleLower.includes('mandatory') || titleLower.includes('validation')) && mandatoryNonKeyFields.length > 0) {
       for (const mf of mandatoryNonKeyFields) {
-        code += `      IF <ls_entity>-${mf.name} IS INITIAL.\n`;
+        const mfIdent = sanitizeAbapIdent(mf.name, '');
+        if (!mfIdent) continue;
+        code += `      IF <ls_entity>-${mfIdent} IS INITIAL.\n`;
         code += `        APPEND VALUE #( %tky = <ls_entity>-%tky ) TO failed-${rootEntity.name.toLowerCase()}.\n`;
         code += `        APPEND VALUE #( %tky = <ls_entity>-%tky\n`;
-        code += `                        %element-${mf.name} = if_abap_behv=>mk-on\n`;
+        code += `                        %element-${mfIdent} = if_abap_behv=>mk-on\n`;
         code += `                        %msg = new_message_with_text(\n`;
         code += `                                 severity = if_abap_behv_message=>severity-error\n`;
-        code += `                                 text     = 'Mandatory field ${mf.label || mf.name} is required.' )\n`;
+        code += `                                 text     = 'Mandatory field ${String(mf.label || mfIdent).replace(/'/g, "''")} is required.' )\n`;
         code += `                      ) TO reported-${rootEntity.name.toLowerCase()}.\n`;
         code += `      ENDIF.\n`;
       }
       if (startDateObj && endDateObj) {
-        code += `      IF <ls_entity>-${endDateObj.name} IS NOT INITIAL AND <ls_entity>-${startDateObj.name} IS NOT INITIAL AND <ls_entity>-${endDateObj.name} < <ls_entity>-${startDateObj.name}.\n`;
+        const sIdent = sanitizeAbapIdent(startDateObj.name);
+        const eIdent = sanitizeAbapIdent(endDateObj.name);
+        code += `      IF <ls_entity>-${eIdent} IS NOT INITIAL AND <ls_entity>-${sIdent} IS NOT INITIAL AND <ls_entity>-${eIdent} < <ls_entity>-${sIdent}.\n`;
         code += `        APPEND VALUE #( %tky = <ls_entity>-%tky ) TO failed-${rootEntity.name.toLowerCase()}.\n`;
         code += `        APPEND VALUE #( %tky = <ls_entity>-%tky\n`;
-        code += `                        %element-${endDateObj.name} = if_abap_behv=>mk-on\n`;
+        code += `                        %element-${eIdent} = if_abap_behv=>mk-on\n`;
         code += `                        %msg = new_message_with_text(\n`;
         code += `                                 severity = if_abap_behv_message=>severity-error\n`;
-        code += `                                 text     = '${endDateObj.label || endDateObj.name} cannot be earlier than ${startDateObj.label || startDateObj.name}.' )\n`;
+        code += `                                 text     = '${String(endDateObj.label || eIdent).replace(/'/g, "''")} cannot be earlier than ${String(startDateObj.label || sIdent).replace(/'/g, "''")}.' )\n`;
         code += `                      ) TO reported-${rootEntity.name.toLowerCase()}.\n`;
         code += `      ENDIF.\n`;
       }
     } else {
+      const safeTarget = sanitizeAbapIdent(targetField);
       if (spec.operator === 'MIN_VALUE' || spec.operator === 'POSITIVE' || (!spec.operator && (titleLower.includes('amount') || titleLower.includes('positive') || titleLower.includes('balance')) && amountFieldObj)) {
         const threshold = Number.isFinite(Number(spec.threshold)) ? Number(spec.threshold) : 0;
-        code += `      IF <ls_entity>-${targetField} <= ${threshold}.\n`;
+        code += `      IF <ls_entity>-${safeTarget} <= ${threshold}.\n`;
       } else if (spec.operator === 'MAX_VALUE' && Number.isFinite(Number(spec.threshold))) {
-        code += `      IF <ls_entity>-${targetField} > ${Number(spec.threshold)}.\n`;
+        code += `      IF <ls_entity>-${safeTarget} > ${Number(spec.threshold)}.\n`;
       } else {
-        code += `      IF <ls_entity>-${targetField} IS INITIAL.\n`;
+        code += `      IF <ls_entity>-${safeTarget} IS INITIAL.\n`;
       }
       code += `        APPEND VALUE #( %tky = <ls_entity>-%tky ) TO failed-${rootEntity.name.toLowerCase()}.\n`;
       code += `        APPEND VALUE #( %tky = <ls_entity>-%tky\n`;
-      code += `                        %element-${targetField} = if_abap_behv=>mk-on\n`;
+      code += `                        %element-${safeTarget} = if_abap_behv=>mk-on\n`;
       code += `                        %msg = new_message_with_text(\n`;
       code += `                                 severity = if_abap_behv_message=>severity-error\n`;
       code += `                                 text     = '${errMsg}' )\n`;

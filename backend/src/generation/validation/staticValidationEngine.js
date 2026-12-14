@@ -182,18 +182,30 @@ export class StaticValidationEngine {
 
       try {
         const reg = new abaplint.Registry(ABAPLINT_PARSER_CONFIG);
-        const fileName = `/${String(bimp.objectName || 'zbp_i_custom').toLowerCase()}.clas.abap`;
-        reg.addFile(new abaplint.MemoryFile(fileName, rawAbap));
+        const baseName = String(bimp.objectName || 'zbp_i_custom').toLowerCase();
+        const localMatch = rawAbap.match(/\n(?=(?:"[^\n]*\n)*\s*CLASS\s+l[htsc]c_)/i);
+        let localLineOffset = 0;
+        if (localMatch && localMatch.index !== undefined) {
+          const globalPart = rawAbap.slice(0, localMatch.index + 1);
+          const localPart = rawAbap.slice(localMatch.index + 1);
+          localLineOffset = globalPart.split('\n').length - 1;
+          reg.addFile(new abaplint.MemoryFile(`/${baseName}.clas.abap`, globalPart));
+          reg.addFile(new abaplint.MemoryFile(`/${baseName}.clas.locals_imp.abap`, localPart));
+        } else {
+          reg.addFile(new abaplint.MemoryFile(`/${baseName}.clas.abap`, rawAbap));
+        }
         reg.parse();
         const parserIssues = reg.findIssues().filter((i) => i.getKey() === 'parser_error');
         for (const issue of parserIssues.slice(0, 5)) {
+          const isLocal = String(issue.getFilename() || '').endsWith('.clas.locals_imp.abap');
+          const row = issue.getStart().getRow() + (isLocal ? localLineOffset : 0);
           findings.push({
             ruleId: 'RULE_GEN05_ABAPLINT_PARSER_ERROR',
             severity: 'ERROR',
             category: 'ABAP_SYNTAX',
             artifactId: bimp.artifactId,
-            location: `${bimp.filePath}:${issue.getStart().getRow()}`,
-            message: `ABAP syntax error at line ${issue.getStart().getRow()}: ${issue.getMessage()}`,
+            location: `${bimp.filePath}:${row}`,
+            message: `ABAP syntax error at line ${row}: ${issue.getMessage()}`,
             explanation: 'Detected by @abaplint/core v758 parser during pre-build syntax gate.',
             suggestedCorrection: 'Fix ABAP syntax error before exporting to S/4HANA.',
             evidenceBasis: '@abaplint/core v758 Parser'
