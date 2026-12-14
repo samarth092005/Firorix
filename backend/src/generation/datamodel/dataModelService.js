@@ -387,6 +387,35 @@ export function buildEvidenceModelFromRegister(evidenceRegister, cleanTcode, con
  * Converts live S21 ADT DDIC table extractions into canonical entities & relationships
  * with explicit `source: 'DDIC'` and `provenance: 'LIVE_SAP_S21_ADT_READ'`.
  */
+export function extractDdicTablesFromStandardAnalysis(standardAnalysis = null) {
+  if (!standardAnalysis || typeof standardAnalysis !== 'object') return [];
+  const ddicObjects = Array.isArray(standardAnalysis.ddicObjects) ? standardAnalysis.ddicObjects : [];
+  const tables = ddicObjects
+    .filter((d) => d && d.objectName && Array.isArray(d.fields) && d.fields.length > 0)
+    .map((d) => ({
+      tableName: String(d.objectName).toUpperCase(),
+      fields: d.fields
+    }));
+
+  // If no DDIC fields were accessible, synthesize a single table from verified Dynpro screen fields
+  const dynproFields = Array.isArray(standardAnalysis.dynproInfo?.fields) ? standardAnalysis.dynproInfo.fields : [];
+  if (tables.length === 0 && dynproFields.length > 0) {
+    const tcode = String(standardAnalysis.transactionCode || 'APP').replace(/[^A-Z0-9]/gi, '').toUpperCase() || 'APP';
+    tables.push({
+      tableName: `${tcode}_SCREEN`,
+      fields: dynproFields.map((f, idx) => ({
+        name: String(f.name || f.fieldName || `FIELD_${idx + 1}`).toUpperCase().replace(/[^A-Z0-9_]/g, '_'),
+        label: f.label || f.text || f.name || `Field ${idx + 1}`,
+        abapType: f.abapType || 'abap.char',
+        length: f.length || 40,
+        isKey: Boolean(f.isKey || idx === 0),
+        isMandatory: Boolean(f.mandatory || f.required)
+      }))
+    });
+  }
+  return tables;
+}
+
 export function buildEntitiesFromS21DdicTables(s21Tables = [], cleanTcode = 'APP') {
   const validTables = (Array.isArray(s21Tables) ? s21Tables : []).filter(
     (t) => t && t.tableName && Array.isArray(t.fields) && t.fields.length > 0
@@ -756,9 +785,10 @@ export class DataModelService {
     let entities = [];
     let relationships = [];
 
-    const s21DdicTables = options.s21Tables
-      || assessmentContext.s21Tables
-      || project.discoveryResult?.transaction?.s21Extraction?.tables
+    const s21DdicTables = (options.s21Tables?.length ? options.s21Tables : null)
+      || (assessmentContext.s21Tables?.length ? assessmentContext.s21Tables : null)
+      || (project.discoveryResult?.transaction?.s21Extraction?.tables?.length ? project.discoveryResult.transaction.s21Extraction.tables : null)
+      || extractDdicTablesFromStandardAnalysis(assessmentContext.standardTransactionAnalysis)
       || [];
     const s21DdicModel = buildEntitiesFromS21DdicTables(s21DdicTables, cleanTcode);
 

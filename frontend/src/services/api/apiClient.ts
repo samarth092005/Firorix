@@ -425,6 +425,7 @@ export interface UnifiedDiscoveryMatchResult {
   candidateComparison: CandidateComparisonRow[];
   candidates: FioriCandidate[];
   bestMatch: FioriCandidate | null;
+  standardTransactionAnalysis?: Record<string, any> | null;
   existingGeneratedApps?: ExistingGeneratedAppSummary[];
 }
 

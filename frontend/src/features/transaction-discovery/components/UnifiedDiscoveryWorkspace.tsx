@@ -450,7 +450,11 @@ export const UnifiedDiscoveryWorkspace: React.FC<UnifiedDiscoveryWorkspaceProps>
                 programName: metadata.programName || existing.programName,
                 packageName: metadata.packageName || existing.packageName,
                 screenNumber: metadata.screenNumber || existing.screenNumber,
-                classification: metadata.classification || existing.classification
+                classification: metadata.classification || existing.classification,
+                standardTransactionAnalysis:
+                  mcpPipelineResult?.standardTransactionAnalysis ||
+                  (existing as any).discoveryMetadata?.standardTransactionAnalysis ||
+                  null
               }
             });
           } catch (syncErr) {
@@ -559,7 +563,8 @@ export const UnifiedDiscoveryWorkspace: React.FC<UnifiedDiscoveryWorkspaceProps>
             packageName: effectivePackage,
             classification: metadata.classification || (cleanTcode.startsWith('Z') ? 'CUSTOM' : 'STANDARD'),
             originalSystem: metadata.originalSystem || 'SAP',
-            softwareComponent: metadata.softwareComponent || 'S4CORE 108'
+            softwareComponent: metadata.softwareComponent || 'S4CORE 108',
+            standardTransactionAnalysis: mcpPipelineResult?.standardTransactionAnalysis || null
           },
           catalogueReference: selectedCandidate
         });

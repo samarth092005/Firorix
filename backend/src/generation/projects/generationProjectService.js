@@ -29,7 +29,7 @@ import { defaultRequirementsService } from '../requirements/requirementsService.
 import { defaultCryptographicSignatureService } from '../../infrastructure/security/cryptographicSignatureService.js';
 import { authService, USER_ROLES } from '../../services/authService.js';
 import { S21ExtractorService } from '../../services/s21ExtractorService.js';
-import { buildEntitiesFromS21DdicTables } from '../datamodel/dataModelService.js';
+import { buildEntitiesFromS21DdicTables, extractDdicTablesFromStandardAnalysis } from '../datamodel/dataModelService.js';
 
 export class GenerationProjectService {
   constructor(options = {}) {
@@ -388,14 +388,31 @@ export class GenerationProjectService {
     const effectiveScreenshotBase64 = payload.screenshotBase64 || handoffRecord?.screenshotBase64 || null;
     const effectiveScreenshotMimeType = payload.screenshotMimeType || handoffRecord?.screenshotMimeType || 'image/png';
 
+    const isCustomOrStd = /^[ZY]/i.test(sourceTCode);
+    const standardTransactionAnalysis =
+      payload.standardTransactionAnalysis ||
+      handoffRecord?.standardTransactionAnalysis ||
+      assessment.standardTransactionAnalysis ||
+      assessment.discoveryMetadata?.standardTransactionAnalysis ||
+      null;
+    let s21Extraction = assessment.discoveryMetadata?.s21Extraction || assessment.s21Extraction || null;
+    if (!s21Extraction?.success && payload.skipS21Extraction !== true) {
+      s21Extraction = await new S21ExtractorService().extractCustomTcode(sourceTCode, { customOnly: isCustomOrStd }).catch(() => null);
+    }
+    const standardAnalysisDdicTables = extractDdicTablesFromStandardAnalysis(standardTransactionAnalysis);
+    const effectiveDdicTables = (s21Extraction?.tables?.length ? s21Extraction.tables : standardAnalysisDdicTables) || [];
+
     const shouldAttemptAi =
       payload.useArchetype !== false &&
       payload.useAi !== false &&
-      (/^[ZY]/i.test(cleanTcode) || payload.useAi === true || effectiveScreenshotBase64 || effectiveBusinessContextText);
+      (effectiveDdicTables.length === 0 || /^[ZY]/i.test(cleanTcode) || payload.useAi === true || Boolean(effectiveScreenshotBase64) || Boolean(effectiveBusinessContextText));
 
     let aiBlueprint = null;
     if (shouldAttemptAi) {
-      if (payload.waitForAi === true) {
+      const shouldWaitForAi =
+        payload.waitForAi === true ||
+        (payload.waitForAi !== false && effectiveDdicTables.length === 0 && defaultAiArchitectService.isConfigured());
+      if (shouldWaitForAi) {
         aiBlueprint = await defaultAiArchitectService.synthesizeCustomTCodeBlueprint({
           tcode: sourceTCode,
           description: cleanDesc,
@@ -424,12 +441,6 @@ export class GenerationProjectService {
           ...initialRequirements.filter((r) => r.sourceType === 'FIT_GAP_FINDING' || String(r.requirementId).includes('-AUTH') || String(r.requirementId).includes('-EXPORT'))
         ]
       : initialRequirements;
-
-    const isCustomOrStd = /^[ZY]/i.test(sourceTCode);
-    let s21Extraction = assessment.discoveryMetadata?.s21Extraction || assessment.s21Extraction || null;
-    if (!s21Extraction?.success && payload.skipS21Extraction !== true) {
-      s21Extraction = await new S21ExtractorService().extractCustomTcode(sourceTCode, { customOnly: isCustomOrStd }).catch(() => null);
-    }
 
     const parsedAbap = s21Extraction?.success
       ? {
@@ -463,7 +474,7 @@ export class GenerationProjectService {
               description: effectiveBusinessContextText || cleanDesc,
               hasScreenshot: Boolean(effectiveScreenshotBase64),
               parsedAbap,
-              ddicTables: s21Extraction?.tables || [],
+              ddicTables: effectiveDdicTables,
               s21Requirements: s21Extraction?.requirementCandidates || []
             }
           : null
@@ -477,7 +488,7 @@ export class GenerationProjectService {
         description: cleanDesc,
         businessProcess: businessDomain,
         primaryScenario: effectiveBusinessContextText,
-        ddicTables: s21Extraction?.tables || [],
+        ddicTables: effectiveDdicTables,
         screenshotFindings: evidenceFindings
       },
       userContext
@@ -547,15 +558,16 @@ export class GenerationProjectService {
           status: 'IN_PROGRESS'
         }
       : (() => {
-          const s21DdicModel = s21Extraction?.tables?.length
-            ? buildEntitiesFromS21DdicTables(s21Extraction.tables, cleanTcode)
+          const s21DdicModel = effectiveDdicTables.length
+            ? buildEntitiesFromS21DdicTables(effectiveDdicTables, cleanTcode)
             : null;
           if (s21DdicModel?.entities?.length > 0) {
             return {
               specVersion: 1,
               entities: s21DdicModel.entities,
               relationships: s21DdicModel.relationships || [],
-              s21Powered: true,
+              s21Powered: Boolean(s21Extraction?.tables?.length),
+              standardAnalysisPowered: Boolean(!s21Extraction?.tables?.length && standardAnalysisDdicTables.length),
               status: 'IN_PROGRESS'
             };
           }
@@ -638,6 +650,7 @@ export class GenerationProjectService {
         packageName: parsedAbap?.packageName || technicalEvidenceSummary.packageName,
         softwareComponent: technicalEvidenceSummary.softwareComponent,
         s21Tables: s21Extraction?.tables || [],
+        standardTransactionAnalysis,
         s21Extraction: s21Extraction?.success ? {
           tcode: s21Extraction.tcode,
           transaction: s21Extraction.transaction,

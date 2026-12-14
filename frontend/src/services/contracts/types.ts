@@ -306,6 +306,7 @@ export interface AssessmentCreationRequest {
     classification: 'STANDARD' | 'CUSTOM' | 'PARTNER' | 'UNKNOWN';
     originalSystem: string;
     softwareComponent: string;
+    standardTransactionAnalysis?: Record<string, any> | null;
   };
   catalogueReference?: CatalogueReference | null;
   matchingFioriApp?: any;
