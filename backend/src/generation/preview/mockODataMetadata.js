@@ -164,9 +164,26 @@ export function buildODataMetadataXml(project, architecture) {
   const confirmedActions = (project.requirementsSpec?.items || []).filter(
     (r) => !r.isSuperseded && (r.status === 'CONFIRMED' || r.status === 'APPROVED') && r.category === 'ACTION'
   );
-  if (rootEntity && confirmedActions.length > 0) {
-    for (const act of confirmedActions) {
-      const actName = `execute${String(act.title || 'Action').replace(/^(action)\s*:\s*/i, '').replace(/[^a-zA-Z0-9]/g, '')}`.slice(0, 30);
+  const extraActions = Array.isArray(project.requirementsSpec?.uiPreferences?.customActions)
+    ? project.requirementsSpec.uiPreferences.customActions
+    : [];
+  const isCustomZ = project.generationMode === 'CUSTOM_EVIDENCE' || /^[ZY]/i.test(String(project.sourceTransactionCode || ''));
+  const toCamelAction = (raw) => {
+    const words = String(raw || 'Action').replace(/^(action|validation|determination)\s*:\s*/i, '').trim().split(/[^a-zA-Z0-9]+/).filter(Boolean);
+    if (!words.length) return 'executeAction';
+    return words.map((w, i) => (i === 0 ? w.toLowerCase() : w[0].toUpperCase() + w.slice(1).toLowerCase())).join('').slice(0, 30);
+  };
+  const allActions = [
+    ...confirmedActions,
+    ...extraActions.map((a) => ({ title: typeof a === 'string' ? a : (a?.label || a?.title || a?.name || 'Action') }))
+  ];
+  const seenActionNames = new Set();
+  if (rootEntity && allActions.length > 0) {
+    for (const act of allActions) {
+      const cleanTitle = String(act.title || 'Action').replace(/^(action|validation|determination)\s*:\s*/i, '').replace(/[^a-zA-Z0-9]/g, '');
+      const actName = isCustomZ ? toCamelAction(act.title) : `execute${cleanTitle}`.slice(0, 30);
+      if (!actName || seenActionNames.has(actName.toUpperCase())) continue;
+      seenActionNames.add(actName.toUpperCase());
       xml += `      <Action Name="${actName}" IsBound="true">\n`;
       xml += `        <Parameter Name="in" Type="${namespace}.${rootEntity.name}"/>\n`;
       xml += `        <ReturnType Type="${namespace}.${rootEntity.name}"/>\n`;

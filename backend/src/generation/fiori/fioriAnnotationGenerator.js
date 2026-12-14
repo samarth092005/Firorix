@@ -54,7 +54,7 @@ export function generateFioriAnnotationsXml(project, architecture, uiConfig = {}
   xml += `        <Annotation Term="UI.HeaderInfo">\n`;
   xml += `          <Record Type="UI.HeaderInfoType">\n`;
   xml += `            <PropertyValue Property="TypeName" String="${typeLabel}"/>\n`;
-  xml += `            <PropertyValue Property="TypeNamePlural" String="${typeLabel}s"/>\n`;
+  xml += `            <PropertyValue Property="TypeNamePlural" String="${/s$/i.test(typeLabel) ? typeLabel : `${typeLabel}s`}"/>\n`;
   const titleField = fields.find((f) => f.semanticRole === 'DOCUMENT_NUMBER' || f.isKey)?.name || fields[0]?.name || 'ID';
   xml += `            <PropertyValue Property="Title">\n`;
   xml += `              <Record Type="UI.DataField">\n`;
@@ -340,8 +340,9 @@ export function generateFioriAnnotationsXml(project, architecture, uiConfig = {}
     xml += `      <Annotations Target="${serviceName}.${child.name}">\n`;
     xml += `        <Annotation Term="UI.HeaderInfo">\n`;
     xml += `          <Record Type="UI.HeaderInfoType">\n`;
-    xml += `            <PropertyValue Property="TypeName" String="${child.businessName || child.name}"/>\n`;
-    xml += `            <PropertyValue Property="TypeNamePlural" String="${child.businessName || child.name}s"/>\n`;
+    const childTitleLabel = child.businessName || child.name;
+    xml += `            <PropertyValue Property="TypeName" String="${childTitleLabel}"/>\n`;
+    xml += `            <PropertyValue Property="TypeNamePlural" String="${/s$/i.test(childTitleLabel) ? childTitleLabel : `${childTitleLabel}s`}"/>\n`;
     xml += `            <PropertyValue Property="Title">\n`;
     xml += `              <Record Type="UI.DataField"><PropertyValue Property="Value" Path="${childTitle}"/></Record>\n`;
     xml += `            </PropertyValue>\n`;

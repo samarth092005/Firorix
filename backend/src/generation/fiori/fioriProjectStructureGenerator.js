@@ -400,6 +400,11 @@ server:
             ? aiRow[f.name]
             : base[f.name];
         }
+        aligned.CreatedBy = aiRow?.CreatedBy || base.CreatedBy || 'DEMO_ADMIN';
+        aligned.CreatedAt = aiRow?.CreatedAt || base.CreatedAt || new Date().toISOString();
+        aligned.LastChangedBy = aiRow?.LastChangedBy || base.LastChangedBy || 'DEMO_ADMIN';
+        aligned.LastChangedAt = aiRow?.LastChangedAt || base.LastChangedAt || aligned.CreatedAt;
+        aligned.LocalLastChangedAt = aiRow?.LocalLastChangedAt || base.LocalLastChangedAt || aligned.CreatedAt;
         return aligned;
       })
     : rawRootFallback;
@@ -409,22 +414,27 @@ server:
     let mockRows = isRootEnt ? resolvedRootRows : (correlatedMockMap[ent.name] || buildSampleMockRows(ent, 15));
     if (!isRootEnt && resolvedRootRows.length > 0 && mockRows.length > 0) {
       const rel = (project.dataModelSpec?.relationships || []).find((r) => r.targetEntityId === ent.entityId || r.targetEntity === ent.name);
-      const childKeyField = (ent.fields || []).find((f) => f.isKey)?.name;
+      const childKeyField = (ent.fields || []).find((f) => f.isKey)?.name || ent.fields?.[0]?.name;
       const parentFkField =
         (ent.fields || []).find((f) => String(f.semanticRole || '').toUpperCase() === 'PARENT_KEY')?.name ||
         (rel?.mapping?.[0]?.targetField && rel.mapping[0].targetField !== childKeyField ? rel.mapping[0].targetField : null) ||
-        (rootKeyField?.name && (ent.fields || []).some((f) => f.name === rootKeyField.name) ? rootKeyField.name : null);
+        (rootKeyField?.name && rootKeyField.name !== childKeyField && (ent.fields || []).some((f) => f.name === rootKeyField.name) ? rootKeyField.name : null);
       const sourceKeyField = rel?.mapping?.[0]?.sourceField || rootKeyField?.name;
       mockRows = resolvedRootRows.flatMap((rRow, rIdx) => {
         const pVal = sourceKeyField ? rRow[sourceKeyField] : null;
         return [0, 1].map((cOffset) => {
           const baseChild = { ...mockRows[(rIdx * 2 + cOffset) % mockRows.length] };
-          if (parentFkField && pVal !== undefined && pVal !== null) {
+          if (parentFkField && parentFkField !== childKeyField && pVal !== undefined && pVal !== null) {
             baseChild[parentFkField] = pVal;
           }
-          if (childKeyField && childKeyField !== parentFkField) {
+          if (childKeyField) {
             baseChild[childKeyField] = `00000000-0000-4000-8000-${String(rIdx * 2 + cOffset + 1).padStart(12, '0')}`;
           }
+          baseChild.CreatedBy = baseChild.CreatedBy || 'DEMO_ADMIN';
+          baseChild.CreatedAt = baseChild.CreatedAt || new Date().toISOString();
+          baseChild.LastChangedBy = baseChild.LastChangedBy || 'DEMO_ADMIN';
+          baseChild.LastChangedAt = baseChild.LastChangedAt || baseChild.CreatedAt;
+          baseChild.LocalLastChangedAt = baseChild.LocalLastChangedAt || baseChild.CreatedAt;
           return baseChild;
         });
       });
@@ -736,13 +746,21 @@ function handleSubRequest(method, rawUrl, rawBody) {
               }
             }
           }
-          const nextStatus = actionRule?.targetStatus || (
-            /approve|release|confirm|accept/i.test(tail)
-              ? 'APPROVED'
-              : /reject|cancel|decline/i.test(tail)
-                ? 'REJECTED'
-                : /submit/i.test(tail)
-                  ? 'SUBMITTED'
+          const nextStatus = actionRule?.targetStatus && actionRule.targetStatus !== 'Processed'
+            ? actionRule.targetStatus
+            : (
+                /release/i.test(tail)
+                  ? 'RELEASED'
+                  : /confirm/i.test(tail)
+                    ? 'CONFIRMED'
+                    : /approve|accept/i.test(tail)
+                      ? 'APPROVED'
+                      : /reject|cancel|decline/i.test(tail)
+                        ? 'REJECTED'
+                        : /submit/i.test(tail)
+                          ? 'SUBMITTED'
+                          : 'PROCESSED'
+              );
                   : /close/i.test(tail)
                     ? 'CLOSED'
                     : null
