@@ -559,7 +559,7 @@ export class GenerationProjectService {
                   targetEntityId: aiBlueprint.childEntity.entityId,
                   relationshipType: 'COMPOSITION',
                   cardinality: '[0..*]',
-                  fieldMappings: [
+                  mapping: [
                     {
                       sourceField: aiBlueprint.rootEntity.fields?.[0]?.name || 'UUID',
                       targetField: aiBlueprint.childEntity.fields?.[0]?.name || 'ParentUUID'
