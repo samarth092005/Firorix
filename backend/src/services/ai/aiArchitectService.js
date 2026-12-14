@@ -279,10 +279,11 @@ export class AiArchitectService {
 
     const systemInstruction =
       'You are a Senior SAP S/4HANA 2023 Clean Core RAP & Fiori UI5 Architect. ' +
-      'Given an SAP custom Z* transaction code (and optional description or SAP GUI screenshot), return ONLY valid JSON designing the modernized Fiori application. ' +
-      'Use realistic SAP business field names in PascalCase (e.g., GatePassNumber, VehicleNumber, SupplierName, NetAmount, Currency, ApprovalStatus, DocumentDate) and valid ABAP Cloud types (abap.char, abap.curr, abap.cuky, abap.quan, abap.unit, abap.dats, abap.int4).';
+      'Given an SAP transaction code (Standard or Custom Z*/Y*, with optional description or SAP GUI screenshot), return ONLY valid JSON designing a production-grade SAP Fiori application. ' +
+      'Use realistic SAP business field names in PascalCase (e.g., ProductionOrderNumber, OrderType, MaterialNumber, PlantCode, WorkCenter, TargetQuantity, UnitOfMeasure, OrderStatus, ScheduledStartDate, ResponsibleUser) and valid ABAP Cloud types (abap.char, abap.curr, abap.cuky, abap.quan, abap.unit, abap.dats, abap.int4). ' +
+      'For Standard SAP T-Codes, mirror the authentic SAP domain fields, status values, validations, and business actions.';
 
-    const promptText = `Analyze SAP Transaction "${cleanTcode}" (Description: "${description || 'Custom SAP Transaction'}", Area: "${businessArea || 'Enterprise Operations'}", User Context: "${businessContextText || 'Modernize to SAP Fiori Horizon'}").
+    const promptText = `Analyze SAP Transaction "${cleanTcode}" (Description: "${description || 'SAP Business Transaction'}", Area: "${businessArea || 'Enterprise Operations'}", User Context: "${businessContextText || 'Modernize to SAP Fiori Horizon'}").
 Return JSON with this exact shape:
 {
   "recommendedFloorplan": "LIST_REPORT_OBJECT_PAGE | WORKLIST | ANALYTICAL_LIST_PAGE | OVERVIEW_PAGE | FREESTYLE_WIZARD",
@@ -316,7 +317,7 @@ Return JSON with this exact shape:
     { "FieldNameMatchingRoot": "realistic domain value (never MOCK-1001 or generic placeholders)" }
   ]
 }
-Provide 5-6 meaningful root fields (always include a business key and a status field), 3-4 child fields, 4-5 requirements, 2 customActions, and 4 realistic sampleMockRows. Keep descriptions concise.`;
+Provide 7-9 meaningful root fields (always include a business key, org/plant/company unit, status field, and relevant dates/quantities/amounts), 4-5 child fields, 8-10 comprehensive requirements covering FUNCTIONAL (list/filter/detail/CRUD), ACTION (business actions & status transitions), VALIDATION (field/quantity/date rules), AUTHORIZATION (PFCG/DCL/org-level), and UI (responsive sections/badges/export), 2-3 customActions, and 6 realistic sampleMockRows (with YYYY-MM-DD dates). Keep descriptions crisp.`;
 
     const parts = [{ text: promptText }];
     if (screenshotBase64) {
@@ -404,7 +405,7 @@ Provide 5-6 meaningful root fields (always include a business key and a status f
             fields: childFields
           }
         : null,
-      requirements: (Array.isArray(raw.requirements) ? raw.requirements : []).slice(0, 8).map((r, idx) => ({
+      requirements: (Array.isArray(raw.requirements) ? raw.requirements : []).slice(0, 12).map((r, idx) => ({
         requirementId: `REQ-${cleanTcode}-AI-${idx + 1}`,
         title: String(r?.title || `Requirement ${idx + 1}`).slice(0, 90),
         category: ['FUNCTIONAL', 'ACTION', 'VALIDATION', 'AUTHORIZATION', 'UI'].includes(String(r?.category || '').toUpperCase())

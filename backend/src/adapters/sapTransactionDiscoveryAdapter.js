@@ -252,7 +252,7 @@ export class SapTransactionDiscoveryAdapter {
         const progMatch =
           xml.match(/(?:programName|abapProgram|program|PGMNA)="([^"]+)"/i) ||
           xml.match(/<(?:\w+:)?(?:programName|program|PGMNA)[^>]*>([^<]+)<\/(?:\w+:)?(?:programName|program|PGMNA)>/i) ||
-          xml.match(/<adtcore:objectReference[^>]*adtcore:type="PROG[^"]*"[^>]*adtcore:name="([^"]+)"/i);
+          xml.match(/<adtcore:objectReference[^>]*adtcore:type="(?:PROG|FUGR|CLAS)[^"]*"[^>]*adtcore:name="([^"]+)"/i);
 
         const screenMatch =
           xml.match(/(?:screenNumber|dynpro|DYPNO)="([^"]+)"/i) ||
