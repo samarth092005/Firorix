@@ -704,10 +704,17 @@ export class DataModelService {
     }
 
     const rawSpec = project.dataModelSpec || {};
+    const entities = (Array.isArray(rawSpec.entities) ? rawSpec.entities : []).map((ent) => ({
+      ...ent,
+      fields: (Array.isArray(ent.fields) ? ent.fields : []).map((f) => ({
+        ...f,
+        fieldId: f.fieldId || f.id || `FLD-${String(f.name || '').toUpperCase()}`
+      }))
+    }));
     const spec = {
       specVersion: rawSpec.specVersion || 1,
       rootEntity: rawSpec.rootEntity || null,
-      entities: Array.isArray(rawSpec.entities) ? rawSpec.entities : [],
+      entities,
       relationships: Array.isArray(rawSpec.relationships) ? rawSpec.relationships : [],
       validationReport: rawSpec.validationReport || null,
       status: rawSpec.status || 'EMPTY'
@@ -1062,7 +1069,7 @@ export class DataModelService {
     const cubeEntity = createEntityRecord({
       ...rootEnt,
       entityId: `ENT-${rootEnt.name.toUpperCase()}-CUBE`,
-      name: `${rootEnt.name}_Cube`,
+      name: `${rootEnt.name.slice(0, 25)}_Cube`,
       description: `${rootEnt.description || rootEnt.name} (Analytical Reporting Cube)`,
       fields: cubeFields
     });
@@ -1336,7 +1343,7 @@ export class DataModelService {
     }
 
     const fields = entity.fields || [];
-    const fIdx = fields.findIndex((f) => f.fieldId === fieldId);
+    const fIdx = fields.findIndex((f) => f.fieldId === fieldId || f.id === fieldId);
     if (fIdx === -1) {
       const err = new Error(`Field "${fieldId}" was not found in entity "${entityId}".`);
       err.code = 'NOT_FOUND';

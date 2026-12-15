@@ -385,7 +385,7 @@ server:
     sourceEntityIds: [rootEntity.entityId]
   }));
 
-  const correlatedMockMap = buildProjectMockDataMap(project, 15, 2);
+  const correlatedMockMap = buildProjectMockDataMap(project, 15, 4);
   const rootKeyField = (rootEntity.fields || []).find((f) => f.isKey) || rootEntity.fields?.[0];
   const rawRootFallback = correlatedMockMap[rootEntity.name] || buildSampleMockRows(rootEntity, 15);
   const aiRootRows = Array.isArray(project.dataModelSpec?.sampleMockRows) && project.dataModelSpec.sampleMockRows.length > 0

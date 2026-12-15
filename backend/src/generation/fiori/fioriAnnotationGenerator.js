@@ -160,7 +160,7 @@ export function generateFioriAnnotationsXml(project, architecture, uiConfig = {}
     ? fields.filter((f) => uiPrefs.visibleColumns.includes(f.name))
     : fields.filter((f) => !/uuid$/i.test(f.name || ''));
   const rawLineItemFields = visibleCols.length > 0 ? visibleCols : fields;
-  const lineItemFields = isCustomZ ? rawLineItemFields.slice(0, 8) : rawLineItemFields;
+  const lineItemFields = rawLineItemFields;
   for (const f of lineItemFields) {
     xml += `            <Record Type="UI.DataField">\n`;
     xml += `              <PropertyValue Property="Value" Path="${f.name}"/>\n`;
@@ -235,9 +235,15 @@ export function generateFioriAnnotationsXml(project, architecture, uiConfig = {}
   // Multi-Section Object Page UI.Facets (driven by appSpec.sections when available)
   const appSpec = buildAppSpec(project);
   const specSections = (appSpec?.sections || []).filter((s) => Array.isArray(s.fields) && s.fields.length > 0);
-  const finDateFields = fields.filter((f) => f.type === 'abap.curr' || f.type === 'abap.cuky' || f.type === 'abap.quan' || f.type === 'abap.unit' || f.type === 'abap.dats' || /amount|curr|date|price|qty|quantity/i.test(f.name || ''));
+  const TECH_FIELD_NAMES = new Set(['CreatedBy', 'CreatedAt', 'LastChangedBy', 'LastChangedAt', 'LocalLastChangedAt']);
+  const nonTechFields = fields.filter((f) => !TECH_FIELD_NAMES.has(f.name) && !/uuid$/i.test(f.name || '') && f.type !== 'sysuuid_x16');
+  const finDateFields = nonTechFields.filter((f) =>
+    f.type === 'abap.curr' || f.type === 'abap.cuky' || f.type === 'abap.quan' || f.type === 'abap.unit' ||
+    f.type === 'abap.int4' || f.type === 'abap.int8' || f.type === 'abap.dec' || f.type === 'abap.dats' ||
+    /amount|curr|date|price|qty|quantity|capacity|seats|occupied|free|pct|percent|fare/i.test(f.name || '')
+  );
   const finSet = new Set(finDateFields.map((f) => f.name));
-  const headerOrgFields = fields.filter((f) => !finSet.has(f.name));
+  const headerOrgFields = nonTechFields.filter((f) => !finSet.has(f.name));
 
   xml += `        <Annotation Term="UI.Facets">\n`;
   xml += `          <Collection>\n`;
@@ -255,13 +261,13 @@ export function generateFioriAnnotationsXml(project, architecture, uiConfig = {}
   } else {
     xml += `            <Record Type="UI.ReferenceFacet">\n`;
     xml += `              <PropertyValue Property="ID" String="HeaderOrgFacet"/>\n`;
-    xml += `              <PropertyValue Property="Label" String="Header &amp; Organization"/>\n`;
+    xml += `              <PropertyValue Property="Label" String="General"/>\n`;
     xml += `              <PropertyValue Property="Target" AnnotationPath="@UI.FieldGroup#HeaderOrg"/>\n`;
     xml += `            </Record>\n`;
     if (finDateFields.length > 0) {
       xml += `            <Record Type="UI.ReferenceFacet">\n`;
       xml += `              <PropertyValue Property="ID" String="FinancialsDatesFacet"/>\n`;
-      xml += `              <PropertyValue Property="Label" String="Financials &amp; Dates"/>\n`;
+      xml += `              <PropertyValue Property="Label" String="Capacity &amp; Amounts"/>\n`;
       xml += `              <PropertyValue Property="Target" AnnotationPath="@UI.FieldGroup#FinancialsDates"/>\n`;
       xml += `            </Record>\n`;
     }
@@ -323,18 +329,27 @@ export function generateFioriAnnotationsXml(project, architecture, uiConfig = {}
 
   xml += `      </Annotations>\n`;
 
-  // Common.Label annotations for Filter Bar (SelectionFields) & Properties
+  // Common.Label annotations for Filter Bar (SelectionFields) & Properties (+ read-only for calculated fields)
+  const calcTargetFields = new Set(
+    (appSpec?.rules || [])
+      .filter((r) => r.type === 'FORMULA' && r.targetField)
+      .map((r) => r.targetField)
+  );
   for (const f of fields) {
     const lbl = resolveLabel(f);
     xml += `      <Annotations Target="${serviceName}.${rootEntity.name}/${f.name}">\n`;
     xml += `        <Annotation Term="Common.Label" String="${lbl}"/>\n`;
+    if (calcTargetFields.has(f.name) || f.readOnly) {
+      xml += `        <Annotation Term="Core.Computed" Bool="true"/>\n`;
+    }
     xml += `      </Annotations>\n`;
   }
 
-  // Child Entity Annotations (UI.HeaderInfo + UI.LineItem)
+  // Child Entity Annotations (UI.HeaderInfo + UI.LineItem + UI.Facets + UI.FieldGroup for Object Page)
   for (const child of childEntities) {
     const childProjName = formatChildCdsViewName('ZC_', prefix, child.name);
     const childFields = child.fields || [];
+    const childNonTechFields = childFields.filter((cf) => !TECH_FIELD_NAMES.has(cf.name) && !/uuid$/i.test(cf.name || '') && cf.type !== 'sysuuid_x16');
     const childTitle = childFields.find((f) => f.isKey)?.name || childFields[0]?.name || 'ID';
 
     xml += `      <Annotations Target="${serviceName}.${child.name}">\n`;
@@ -350,7 +365,7 @@ export function generateFioriAnnotationsXml(project, architecture, uiConfig = {}
     xml += `        </Annotation>\n`;
     xml += `        <Annotation Term="UI.LineItem">\n`;
     xml += `          <Collection>\n`;
-    for (const cf of childFields) {
+    for (const cf of (childNonTechFields.length > 0 ? childNonTechFields : childFields)) {
       xml += `            <Record Type="UI.DataField">\n`;
       xml += `              <PropertyValue Property="Value" Path="${cf.name}"/>\n`;
       xml += `              <PropertyValue Property="Label" String="${cf.label || cf.name}"/>\n`;
@@ -358,6 +373,16 @@ export function generateFioriAnnotationsXml(project, architecture, uiConfig = {}
     }
     xml += `          </Collection>\n`;
     xml += `        </Annotation>\n`;
+    xml += `        <Annotation Term="UI.Facets">\n`;
+    xml += `          <Collection>\n`;
+    xml += `            <Record Type="UI.ReferenceFacet">\n`;
+    xml += `              <PropertyValue Property="ID" String="${child.name}GeneralFacet"/>\n`;
+    xml += `              <PropertyValue Property="Label" String="General"/>\n`;
+    xml += `              <PropertyValue Property="Target" AnnotationPath="@UI.FieldGroup#General"/>\n`;
+    xml += `            </Record>\n`;
+    xml += `          </Collection>\n`;
+    xml += `        </Annotation>\n`;
+    xml += emitFieldGroup('General', childNonTechFields.length > 0 ? childNonTechFields : childFields);
     xml += `      </Annotations>\n`;
   }
 

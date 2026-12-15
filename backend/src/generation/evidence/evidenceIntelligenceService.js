@@ -26,6 +26,7 @@ import {
 import { EVIDENCE_REVIEW_STATUSES } from './evidenceContract.js';
 import { defaultSecurityAuditLogger, SECURITY_ACTIONS } from '../../infrastructure/security/securityAuditLogger.js';
 import { synthesizeAsIsRequirements } from '../requirements/ruleSpecEngine.js';
+import { buildEvidenceModelFromRegister } from '../datamodel/dataModelService.js';
 
 export const CONSENT_POLICY_VERSION = '2026-12-01';
 
@@ -494,38 +495,76 @@ export class EvidenceIntelligenceService {
       const entityFields = (updatedProject.dataModelSpec?.entities || []).flatMap((e) => e.fields || []);
       const existingItems = updatedProject.requirementsSpec?.items || [];
       const { newRequirements, openQuestions } = synthesizeAsIsRequirements(allFindings, entityFields, existingItems);
-      if (newRequirements.length > 0 || openQuestions.length > 0) {
-        const existingQuestions = updatedProject.requirementsSpec?.clarificationQuestions || [];
-        const seenQIds = new Set(existingQuestions.map((q) => q.questionId || q.id));
-        const mergedQuestions = [
-          ...existingQuestions,
-          ...openQuestions.filter((q) => !seenQIds.has(q.questionId || q.id))
-        ];
-        const nowIso = new Date().toISOString();
-        const preservedSourceTypes = new Set(['SCREENSHOT', 'S21_ABAP', 'MANUAL_INPUT', 'HUMAN_EDITED']);
-        const updatedExistingItems = newRequirements.length > 0
-          ? existingItems.map((r) =>
-              !r.isSuperseded &&
-              r.status === 'DRAFT' &&
-              !r.humanEdited &&
-              !preservedSourceTypes.has(String(r.sourceType || '').toUpperCase())
-                ? { ...r, isSuperseded: true, supersededReason: 'Superseded by screenshot-extracted requirements', supersededAt: nowIso }
-                : r
+      const existingQuestions = updatedProject.requirementsSpec?.clarificationQuestions || [];
+      const seenQIds = new Set(existingQuestions.map((q) => q.questionId || q.id));
+      const mergedQuestions = [
+        ...existingQuestions,
+        ...openQuestions.filter((q) => !seenQIds.has(q.questionId || q.id))
+      ];
+      const nowIso = new Date().toISOString();
+      const preservedSourceTypes = new Set(['SCREENSHOT', 'S21_ABAP', 'MANUAL_INPUT', 'HUMAN_EDITED']);
+      const updatedExistingItems = newRequirements.length > 0
+        ? existingItems.map((r) =>
+            !r.isSuperseded &&
+            r.status === 'DRAFT' &&
+            !r.humanEdited &&
+            !preservedSourceTypes.has(String(r.sourceType || '').toUpperCase())
+              ? { ...r, isSuperseded: true, supersededReason: 'Superseded by screenshot-extracted requirements', supersededAt: nowIso }
+              : r
+          )
+        : existingItems;
+      const currentUiPrefs = updatedProject.requirementsSpec?.uiPreferences || {};
+      const hasTabsOrWizard = allFindings.some((f) => f.type === 'TAB' || /step|wizard/i.test(String(f.value?.label || f.value?.title || '')));
+      let nextUiPrefs =
+        currentUiPrefs.floorplan === 'FREESTYLE_WIZARD' && !hasTabsOrWizard
+          ? { ...currentUiPrefs, floorplan: 'LIST_REPORT_OBJECT_PAGE' }
+          : currentUiPrefs;
+
+      let rebuiltDataModelSpec = null;
+      if (updatedProject.dataModelSpec?.seedSource === 'ARCHETYPE_STARTER') {
+        const cleanTcode = String(updatedProject.sourceTransactionCode || updatedProject.tcode || 'CUSTOM')
+          .replace(/[^A-Za-z0-9_]/g, '')
+          .toUpperCase() || 'CUSTOM';
+        const activeReqs = [...updatedExistingItems, ...newRequirements].filter(
+          (r) => !r.isSuperseded && r.status !== 'REJECTED'
+        );
+        const rebuilt = buildEvidenceModelFromRegister(updatedProject.evidenceRegister, cleanTcode, activeReqs, []);
+        if (rebuilt && Array.isArray(rebuilt.entities) && rebuilt.entities.length > 0) {
+          rebuiltDataModelSpec = {
+            specVersion: 1,
+            rootEntity: rebuilt.entities[0].name,
+            entities: rebuilt.entities,
+            relationships: rebuilt.relationships || [],
+            status: 'IN_PROGRESS'
+          };
+          const TECH_FIELDS = new Set(['CreatedBy', 'CreatedAt', 'LastChangedBy', 'LastChangedAt', 'LocalLastChangedAt']);
+          const nonTechCols = (rebuilt.entities[0].fields || [])
+            .filter(
+              (f) =>
+                f?.name &&
+                !TECH_FIELDS.has(f.name) &&
+                !/uuid$/i.test(f.name) &&
+                f.type !== 'sysuuid_x16' &&
+                f.semanticRole !== 'TECHNICAL_KEY'
             )
-          : existingItems;
-        const currentUiPrefs = updatedProject.requirementsSpec?.uiPreferences || {};
-        const hasTabsOrWizard = allFindings.some((f) => f.type === 'TAB' || /step|wizard/i.test(String(f.value?.label || f.value?.title || '')));
-        const nextUiPrefs =
-          currentUiPrefs.floorplan === 'FREESTYLE_WIZARD' && !hasTabsOrWizard
-            ? { ...currentUiPrefs, floorplan: 'LIST_REPORT_OBJECT_PAGE' }
-            : currentUiPrefs;
+            .map((f) => f.name);
+          const { columnsSeedSource: _dropColSeed, ...cleanUiPrefs } = nextUiPrefs;
+          nextUiPrefs = {
+            ...cleanUiPrefs,
+            ...(nonTechCols.length > 0 ? { visibleColumns: nonTechCols } : {})
+          };
+        }
+      }
+
+      if (newRequirements.length > 0 || openQuestions.length > 0 || rebuiltDataModelSpec) {
         await this.evidence.projectStore.updateProject(projectId, {
           requirementsSpec: {
             ...(updatedProject.requirementsSpec || {}),
             items: [...updatedExistingItems, ...newRequirements],
             clarificationQuestions: mergedQuestions,
             uiPreferences: nextUiPrefs
-          }
+          },
+          ...(rebuiltDataModelSpec ? { dataModelSpec: rebuiltDataModelSpec } : {})
         }, user);
       }
     } catch {

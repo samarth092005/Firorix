@@ -536,12 +536,14 @@ export class GenerationProjectService {
           pageTitle: aiBlueprint.pageTitle,
           customActions: aiBlueprint.customActions,
           visibleColumns: aiBlueprint.visibleColumns,
+          columnsSeedSource: 'ARCHETYPE_STARTER',
           kpiHeader: true,
           statusBadge: true,
           bulkActions: aiBlueprint.recommendedFloorplan === 'WORKLIST'
         }
       : {
           floorplan: smartFloorplan,
+          columnsSeedSource: 'ARCHETYPE_STARTER',
           kpiHeader: true,
           statusBadge: true,
           bulkActions: smartFloorplan === 'WORKLIST'
@@ -656,7 +658,7 @@ export class GenerationProjectService {
         uiPreferences: effectiveUiPreferences,
         status: 'EMPTY'
       }),
-      dataModelSpec: payload.dataModelSpec || (payload.useArchetype !== false ? starterDataModel : {
+      dataModelSpec: payload.dataModelSpec || (payload.useArchetype !== false ? { ...starterDataModel, seedSource: 'ARCHETYPE_STARTER' } : {
         specVersion: 1,
         entities: [],
         relationships: [],
@@ -764,7 +766,7 @@ export class GenerationProjectService {
         items: archetype.initialRequirements,
         status: 'IN_PROGRESS'
       },
-      dataModelSpec: archetype.starterDataModel,
+      dataModelSpec: { ...archetype.starterDataModel, seedSource: 'ARCHETYPE_STARTER' },
       architectureSpec: archetype.starterArchitecture,
       assessmentContext: {
         businessDomain: payload.businessDomain || 'Custom Application Development',

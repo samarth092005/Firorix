@@ -30,6 +30,135 @@ function findAllFields(fields, patterns) {
   return out;
 }
 
+// ---------------------------------------------------------------------------
+// Generic (domain-independent) rule parsing
+// Turns plain requirement wording such as
+//   "Free Seats = Max Capacity - Occupied"
+//   "Occupancy % = Occupied / Max Capacity * 100"
+//   "Occupied must not exceed Max Capacity"
+// into CALCULATION / CROSS_FIELD_COMPARE rules on the real data model fields.
+// ---------------------------------------------------------------------------
+const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+const tokens = (s) => String(s || '').toLowerCase().replace(/%/g, ' pct ').split(/[^a-z0-9]+/).filter(Boolean);
+
+/**
+ * Maps a phrase from requirement text ("Max Capacity", "Occupied", "Occupancy %")
+ * to the best matching entity field name. Returns null when nothing matches well.
+ */
+export function matchPhraseToField(phrase, fields = []) {
+  const p = norm(String(phrase).replace(/%/g, 'pct'));
+  const pTokens = tokens(phrase);
+  if (!p || fields.length === 0) return null;
+  let best = null;
+  let bestScore = 0;
+  for (const f of fields) {
+    const candidates = [f.name, f.label].filter(Boolean);
+    for (const c of candidates) {
+      const n = norm(c);
+      if (!n) continue;
+      let score = 0;
+      if (n === p) score = 1;
+      else if (n.startsWith(p) || p.startsWith(n)) score = 0.85;
+      else if (n.includes(p) || p.includes(n)) score = 0.75;
+      else {
+        const cTokens = tokens(c);
+        const hit = pTokens.filter((t) => cTokens.some((ct) => ct === t || ct.startsWith(t) || t.startsWith(ct))).length;
+        score = pTokens.length ? (hit / Math.max(pTokens.length, cTokens.length)) * 0.7 : 0;
+      }
+      if (score > bestScore) {
+        bestScore = score;
+        best = f.name;
+      }
+    }
+  }
+  return bestScore >= 0.5 ? best : null;
+}
+
+const COMPARE_PATTERNS = [
+  { re: /\b(?:must not|should not|cannot|can ?not|may not)\s+(?:exceed|be (?:greater|more|higher) than)\b/i, op: '<=' },
+  { re: /\bmust be (?:less than or equal to|at most|<=)\b/i, op: '<=' },
+  { re: /\bmust be (?:less than|lower than|below|<)\b/i, op: '<' },
+  { re: /\bmust be (?:greater than or equal to|at least|>=)\b|\b(?:must not|cannot) be (?:less|lower) than\b/i, op: '>=' },
+  { re: /\bmust be (?:greater than|more than|higher than|above|>)\b/i, op: '>' }
+];
+
+const OP_TEXT = { '<=': 'cannot exceed', '<': 'must be less than', '>=': 'must be at least', '>': 'must be greater than' };
+
+/**
+ * Parses generic calculation / comparison wording into rules.
+ * Returns [] when the text is not a recognisable formula or comparison.
+ */
+export function parseGenericRules(req, entityFields = []) {
+  const rules = [];
+  const sources = [req.title, req.description].filter(Boolean).map((s) => String(s).replace(/\s+/g, ' ').trim());
+
+  for (const src of sources) {
+    // ---- Calculation: "<Target> = <A> <op> <B> [* 100]"
+    const eq = src.match(/^(.+?)\s*=\s*(.+?)\.?$/);
+    if (eq && rules.length === 0) {
+      const target = matchPhraseToField(eq[1].replace(/\(.*?\)/g, ''), entityFields);
+      const expr = eq[2].replace(/\(.*?\)/g, ' ').trim();
+      let m;
+      let rule = null;
+      if ((m = expr.match(/^(.+?)\s*\/\s*(.+?)\s*[*x×]\s*100\b/i))) {
+        rule = { formula: 'PERCENT_RATIO', l: m[1], r: m[2] };
+      } else if ((m = expr.match(/^(.+?)\s*[-−–]\s*(.+)$/))) {
+        rule = { formula: 'SUBTRACT', l: m[1], r: m[2] };
+      } else if ((m = expr.match(/^(.+?)\s*\+\s*(.+)$/))) {
+        rule = { formula: 'ADD', l: m[1], r: m[2] };
+      } else if ((m = expr.match(/^(.+?)\s*[*x×]\s*(.+)$/i))) {
+        rule = { formula: 'MULTIPLY', l: m[1], r: m[2] };
+      } else if ((m = expr.match(/^(.+?)\s*\/\s*(.+)$/))) {
+        rule = { formula: 'DIVIDE', l: m[1], r: m[2] };
+      }
+      if (rule && target) {
+        const leftField = matchPhraseToField(rule.l, entityFields);
+        const rightField = matchPhraseToField(rule.r, entityFields);
+        if (leftField && rightField && leftField !== target && rightField !== target) {
+          rules.push({
+            ruleType: 'CALCULATION',
+            requirementId: req.requirementId,
+            title: req.title,
+            targetField: target,
+            formula: rule.formula,
+            leftField,
+            rightField,
+            readOnly: true,
+            source: 'GENERIC_FORMULA'
+          });
+        }
+      }
+    }
+
+    // ---- Comparison: "<A> must not exceed <B>"
+    if (rules.length === 0) {
+      for (const { re, op } of COMPARE_PATTERNS) {
+        const m = src.match(re);
+        if (!m) continue;
+        const left = src.slice(0, m.index).trim();
+        const right = src.slice(m.index + m[0].length).replace(/[.;,].*$/, '').trim();
+        const leftField = matchPhraseToField(left, entityFields);
+        const rightField = matchPhraseToField(right, entityFields);
+        if (leftField && rightField && leftField !== rightField) {
+          rules.push({
+            ruleType: 'CROSS_FIELD_COMPARE',
+            requirementId: req.requirementId,
+            title: req.title,
+            leftField,
+            operator: op,
+            rightField,
+            errorMessage: `${leftField} ${OP_TEXT[op]} ${rightField}.`,
+            source: 'GENERIC_COMPARE'
+          });
+        }
+        break;
+      }
+    }
+    if (rules.length > 0) break;
+  }
+  return rules;
+}
+
 /**
  * Resolves a single requirement item into one or more structured ruleSpec objects.
  */
@@ -41,6 +170,9 @@ export function resolveRequirementRules(req, entityFields = []) {
     rules.push({ ...req.ruleSpec, requirementId: req.requirementId, title: req.title });
     return rules;
   }
+
+  const generic = parseGenericRules(req, entityFields);
+  if (generic.length) return generic;
 
   const text = `${req.title || ''} ${req.description || ''}`.toLowerCase();
   const statusField = findField(entityFields, [/^status$/i, /approvalstatus/i, /status/i]) || 'Status';
@@ -244,10 +376,17 @@ export function resolveRequirementRules(req, entityFields = []) {
  * Builds default action transition rules from UI customActions + confirmed ACTION/LIFECYCLE requirements.
  */
 export function resolveActionLifecycleRules(project, entityFields = []) {
+  const entities = project.dataModelSpec?.entities || [];
+  const rootEntity = entities.find((e) => e.entityType === 'ROOT' || e.isRoot) || entities[0];
+  const childEntities = entities.filter((e) => rootEntity && e.entityId !== rootEntity.entityId);
   const customActions = project.requirementsSpec?.uiPreferences?.customActions || [];
-  const reqActions = (project.requirementsSpec?.items || [])
-    .filter((r) => (r.status === 'CONFIRMED' || r.status === 'APPROVED') && r.category === 'ACTION')
-    .map((r) => r.title);
+  const reqActionItems = (project.requirementsSpec?.items || [])
+    .filter((r) => (r.status === 'CONFIRMED' || r.status === 'APPROVED') && r.category === 'ACTION');
+  const reqDescByLabel = new Map();
+  for (const r of reqActionItems) {
+    if (r.title) reqDescByLabel.set(String(r.title).toLowerCase(), r.description || '');
+  }
+  const reqActions = reqActionItems.map((r) => r.title);
   const allLabels = [...new Set([
     ...reqActions,
     ...customActions.map((a) => (typeof a === 'string' ? a : (a?.label || a?.title || a?.name || ''))).filter(Boolean)
@@ -260,6 +399,23 @@ export function resolveActionLifecycleRules(project, entityFields = []) {
 
   return allLabels.map((label) => {
     const lower = label.toLowerCase();
+    const desc = reqDescByLabel.get(lower) || '';
+    const fullText = `${label} ${desc}`.trim();
+    const fullLower = fullText.toLowerCase();
+
+    // Detect if action targets a child entity by name or business label
+    let targetEntity = null;
+    let targetFields = entityFields;
+    for (const child of childEntities) {
+      const cName = String(child.name || '').replace(/^Z_[IC]_/i, '');
+      const cLabel = String(child.businessName || child.label || '');
+      const candidates = [cName, cLabel, child.name].filter((s) => s && s.length >= 3);
+      if (candidates.some((c) => new RegExp(`\\b${c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(fullText))) {
+        targetEntity = child.name;
+        targetFields = child.fields || entityFields;
+        break;
+      }
+    }
     if (lower.includes('first weight')) {
       return {
         actionLabel: label,
@@ -342,9 +498,61 @@ export function resolveActionLifecycleRules(project, entityFields = []) {
       return { actionLabel: label, statusField, blockedFrom: ['Draft', 'Closed', 'Cancelled'], targetStatus: 'Closed', blockedMessage: 'Cannot close a record that is still in Draft or already Closed.' };
     }
     if (lower.includes('cancel')) {
-      return { actionLabel: label, statusField, blockedFrom: ['GR Posted', 'POSTED', 'Closed', 'Cancelled'], targetStatus: 'Cancelled', blockedMessage: 'Cannot cancel a record after GR Posted / Closed.' };
+      const flagMatch = fullText.match(/(?:sets?|marks?)\s+([a-z0-9_ ]+?)\s*=\s*['"]?([a-z0-9_]+)['"]?/i);
+      const flagField = flagMatch
+        ? (matchPhraseToField(flagMatch[1], targetFields) || findField(targetFields, [/cancel/i, /status/i]))
+        : findField(targetFields, [/is.*cancel|cancelled/i]);
+      const flagValue = flagMatch ? flagMatch[2] : (flagField && /cancel/i.test(flagField) ? 'X' : null);
+      if (flagField && flagValue) {
+        return {
+          actionLabel: label,
+          statusField,
+          targetEntity,
+          flagField,
+          flagValue,
+          blockedFromFlag: { field: flagField, value: flagValue },
+          targetStatus: flagValue,
+          blockedMessage: `${label} is disabled when ${flagField} is already ${flagValue}.`
+        };
+      }
+      return { actionLabel: label, statusField, targetEntity, blockedFrom: ['GR Posted', 'POSTED', 'Closed', 'Cancelled'], targetStatus: 'Cancelled', blockedMessage: 'Cannot cancel a record after GR Posted / Closed.' };
     }
-    return { actionLabel: label, statusField, allowedFrom: null, blockedFrom: null, targetStatus: 'Processed', blockedMessage: `Action ${label} is not allowed in current status.` };
+
+    // Generic fallback: percent/input parameters, percent reduce/increase, or flag-setting actions
+    const needsPercentParam = /\bpercent\b|%|\benters?\b|\binput\b/i.test(fullLower);
+    const parameters = needsPercentParam
+      ? [{ name: 'Percent', label: 'Percent', type: 'abap.dec(5,2)', mandatory: true }]
+      : undefined;
+
+    let targetField = null;
+    let formula = null;
+    if (/(?:reduc|decreas|discount|lower)/i.test(fullLower) && /percent|%/i.test(fullLower)) {
+      targetField = matchPhraseToField(fullText, targetFields)
+        || findField(targetFields, [/airfare|price|amount|fare|total|cost|rate/i]);
+      formula = 'PERCENT_REDUCE';
+    } else if (/(?:increas|rais|markup)/i.test(fullLower) && /percent|%/i.test(fullLower)) {
+      targetField = matchPhraseToField(fullText, targetFields)
+        || findField(targetFields, [/airfare|price|amount|fare|total|cost|rate/i]);
+      formula = 'PERCENT_INCREASE';
+    }
+
+    const flagMatch = fullText.match(/(?:sets?|marks?)\s+([a-z0-9_ ]+?)\s*=\s*['"]?([a-z0-9_]+)['"]?/i);
+    const flagField = flagMatch ? matchPhraseToField(flagMatch[1], targetFields) : null;
+    const flagValue = flagMatch ? flagMatch[2] : null;
+
+    return {
+      actionLabel: label,
+      statusField,
+      targetEntity,
+      ...(parameters ? { parameters } : {}),
+      ...(targetField ? { targetField } : {}),
+      ...(formula ? { formula } : {}),
+      ...(flagField && flagValue ? { flagField, flagValue, blockedFromFlag: { field: flagField, value: flagValue } } : {}),
+      allowedFrom: null,
+      blockedFrom: null,
+      targetStatus: flagValue || 'Processed',
+      blockedMessage: `Action ${label} is not allowed in current state.`
+    };
   });
 }
 

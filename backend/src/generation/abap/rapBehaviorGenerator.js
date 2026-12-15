@@ -196,9 +196,14 @@ export function generateBehaviorDefinition(project, architecture) {
   // Actions derived from confirmed requirements + UI customActions
   const getActionRule = (label) =>
     actionRules.find((x) => String(x.actionLabel || '').toLowerCase() === String(label || '').toLowerCase());
+  const isActionForEntity = (label, entName) => {
+    const ar = getActionRule(label);
+    if (!ar?.targetEntity) return entName === rootEntity.name;
+    return ar.targetEntity === entName;
+  };
   const hasInstanceFeature = (label) => {
     const ar = getActionRule(label);
-    return Boolean(ar && (ar.allowedFrom?.length || ar.blockedFrom?.length));
+    return Boolean(ar && (ar.allowedFrom?.length || ar.blockedFrom?.length || ar.blockedFromFlag));
   };
   const abstractParamEntities = new Map();
   const resolveParamClause = (label) => {
@@ -214,6 +219,7 @@ export function generateBehaviorDefinition(project, architecture) {
   const emittedActions = new Set();
   const confirmedActions = requirements.filter((r) => (r.status === 'CONFIRMED' || r.status === 'APPROVED') && r.category === 'ACTION');
   for (const a of confirmedActions) {
+    if (!isActionForEntity(a.title, rootEntity.name)) continue;
     const actMethod = toAbapMethodName('execute', a.title);
     emittedActions.add(actMethod.toUpperCase());
     const featClause = hasInstanceFeature(a.title) ? ' ( features : instance )' : '';
@@ -226,7 +232,7 @@ export function generateBehaviorDefinition(project, architecture) {
     const actLabel = typeof actEntry === 'string'
       ? actEntry
       : (actEntry?.label || actEntry?.title || actEntry?.name || '');
-    if (!actLabel) continue;
+    if (!actLabel || !isActionForEntity(actLabel, rootEntity.name)) continue;
     const actMethod = toAbapMethodName('execute', actLabel);
     if (actMethod && !emittedActions.has(actMethod.toUpperCase())) {
       emittedActions.add(actMethod.toUpperCase());
@@ -300,6 +306,30 @@ export function generateBehaviorDefinition(project, architecture) {
       }
     }
     bdef += `  field ( readonly ) CreatedBy, CreatedAt, LastChangedBy, LastChangedAt, LocalLastChangedAt;\n`;
+    const childEmitted = new Set();
+    for (const a of confirmedActions) {
+      if (!isActionForEntity(a.title, child.name)) continue;
+      const actMethod = toAbapMethodName('execute', a.title);
+      childEmitted.add(actMethod.toUpperCase());
+      const featClause = hasInstanceFeature(a.title) ? ' ( features : instance )' : '';
+      const paramClause = resolveParamClause(a.title);
+      bdef += `  /* REQ: ${a.requirementId} - ${a.title} */\n`;
+      bdef += `  action${featClause} ${actMethod}${paramClause} result [1] $self;\n`;
+    }
+    for (const actEntry of customUiActions) {
+      const actLabel = typeof actEntry === 'string'
+        ? actEntry
+        : (actEntry?.label || actEntry?.title || actEntry?.name || '');
+      if (!actLabel || !isActionForEntity(actLabel, child.name)) continue;
+      const actMethod = toAbapMethodName('execute', actLabel);
+      if (actMethod && !childEmitted.has(actMethod.toUpperCase())) {
+        childEmitted.add(actMethod.toUpperCase());
+        const featClause = hasInstanceFeature(actLabel) ? ' ( features : instance )' : '';
+        const paramClause = resolveParamClause(actLabel);
+        bdef += `  /* UI Custom Action: ${actLabel} */\n`;
+        bdef += `  action${featClause} ${actMethod}${paramClause} result [1] $self;\n`;
+      }
+    }
     bdef += `  association _${rootEntity.name}`;
     if (draftEnabled) {
       bdef += ` { with draft; }`;
@@ -346,6 +376,7 @@ export function generateBehaviorDefinition(project, architecture) {
 
   const projEmittedActions = new Set();
   for (const a of confirmedActions) {
+    if (!isActionForEntity(a.title, rootEntity.name)) continue;
     const actMethod = toAbapMethodName('execute', a.title);
     projEmittedActions.add(actMethod.toUpperCase());
     projBdef += `  use action ${actMethod};\n`;
@@ -354,7 +385,7 @@ export function generateBehaviorDefinition(project, architecture) {
     const actLabel = typeof actEntry === 'string'
       ? actEntry
       : (actEntry?.label || actEntry?.title || actEntry?.name || '');
-    if (!actLabel) continue;
+    if (!actLabel || !isActionForEntity(actLabel, rootEntity.name)) continue;
     const actMethod = toAbapMethodName('execute', actLabel);
     if (actMethod && !projEmittedActions.has(actMethod.toUpperCase())) {
       projEmittedActions.add(actMethod.toUpperCase());
@@ -377,6 +408,24 @@ export function generateBehaviorDefinition(project, architecture) {
     projBdef += `{\n`;
     projBdef += `  use update;\n`;
     projBdef += `  use delete;\n\n`;
+    const childProjEmitted = new Set();
+    for (const a of confirmedActions) {
+      if (!isActionForEntity(a.title, child.name)) continue;
+      const actMethod = toAbapMethodName('execute', a.title);
+      childProjEmitted.add(actMethod.toUpperCase());
+      projBdef += `  use action ${actMethod};\n`;
+    }
+    for (const actEntry of customUiActions) {
+      const actLabel = typeof actEntry === 'string'
+        ? actEntry
+        : (actEntry?.label || actEntry?.title || actEntry?.name || '');
+      if (!actLabel || !isActionForEntity(actLabel, child.name)) continue;
+      const actMethod = toAbapMethodName('execute', actLabel);
+      if (actMethod && !childProjEmitted.has(actMethod.toUpperCase())) {
+        childProjEmitted.add(actMethod.toUpperCase());
+        projBdef += `  use action ${actMethod};\n`;
+      }
+    }
     projBdef += `  use association _${rootEntity.name}`;
     if (draftEnabled) projBdef += ` { with draft; }`;
     projBdef += `;\n`;

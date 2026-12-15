@@ -81,14 +81,21 @@ export function generatePersistenceTables(project, architecture) {
     const rawFields = entity.fields || [];
 
     // Ensure child tables carry parent key columns for CDS association to parent
-    const fields = [...rawFields];
-    if (!isRoot && rootKeys.length > 0) {
+    let fields = [...rawFields];
+    const isTechUuidKey = (f) => Boolean(f?.isKey && (f.type === 'sysuuid_x16' || /uuid$/i.test(f.name || '')));
+    const effectiveRootKeys = rootKeys.some((f) => f.isKey && !isTechUuidKey(f))
+      ? rootKeys.filter((f) => !isTechUuidKey(f))
+      : rootKeys;
+    if (!isRoot && effectiveRootKeys.length > 0) {
       const existingCols = new Set(fields.map((f) => toDdicFieldName(f.name)));
-      for (const pk of rootKeys) {
+      for (const pk of effectiveRootKeys) {
         if (!existingCols.has(toDdicFieldName(pk.name))) {
           fields.unshift({ ...pk, isKey: true, isMandatory: true });
         }
       }
+    }
+    if (fields.some((f) => f.isKey && !isTechUuidKey(f))) {
+      fields = fields.filter((f) => !isTechUuidKey(f));
     }
 
     // Ensure every @Semantics currency/unit reference actually exists as a column in the table
@@ -125,6 +132,8 @@ export function generatePersistenceTables(project, architecture) {
     ddl += `@AbapCatalog.dataMaintenance : #RESTRICTED\n`;
     ddl += `define table ${lowerTable} {\n`;
     ddl += `  key client            : abap.clnt not null;\n`;
+
+    fields = [...fields.filter((f) => f.isKey), ...fields.filter((f) => !f.isKey)];
 
     for (const field of fields) {
       const fieldName = toDdicFieldName(field.name);
@@ -177,7 +186,9 @@ export function generatePersistenceTables(project, architecture) {
       draftDdl += `  key client                : abap.clnt not null;\n`;
 
       const seenDraftCols = new Set(['client', 'draftuuid']);
-      for (const field of fields) {
+      fields = [...fields.filter((f) => f.isKey), ...fields.filter((f) => !f.isKey)];
+
+    for (const field of fields) {
         const fieldName = toDdicFieldName(field.name);
         if (ADMIN_AND_CLIENT_COLS.has(fieldName) || seenDraftCols.has(fieldName)) continue;
         seenDraftCols.add(fieldName);

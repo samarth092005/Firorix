@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { resolveProjectRuleSpecs } from '../requirements/ruleSpecEngine.js';
 
 /**
  * Generates deterministic, UUIDv4-formatted technical keys (sysuuid_x16 compatible)
@@ -110,6 +111,7 @@ function statusPoolFor(tcode = '', fieldName = '') {
 function resolveDomainFieldValue(field, rowIndex, tcode = '', parentKeyValue = null) {
   const name = field.name || 'Field';
   const lower = name.toLowerCase();
+  const labelLower = String(field.label || '').toLowerCase();
   const t = String(field.type || '').toLowerCase();
   const role = String(field.semanticRole || '').toUpperCase();
   const maxLen = Number(field.length) || 0;
@@ -186,6 +188,18 @@ function resolveDomainFieldValue(field, rowIndex, tcode = '', parentKeyValue = n
     return pool[i % pool.length];
   }
 
+  if (lower.includes('airline') || lower.includes('carrid') || labelLower.includes('airline')) {
+    return ['LH', 'AI', 'BA', 'SQ', 'EK'][i % 5];
+  }
+  if (lower.includes('flightno') || lower.includes('flightnum') || lower.includes('connid') || labelLower.includes('flight number')) {
+    return String(400 + i * 17).padStart(4, '0');
+  }
+  if (lower.includes('booking') && (lower.includes('id') || lower.includes('no') || lower.includes('num') || field.isKey)) {
+    return String(100001 + i);
+  }
+  if (lower.includes('passenger') || labelLower.includes('passenger') || labelLower.includes('customer') || (labelLower.includes('name') && !lower.includes('table') && !lower.includes('program') && !lower.includes('role') && !lower.includes('package') && !lower.includes('server') && !lower.includes('include'))) {
+    return VALUE_POOLS.fullNames[i % VALUE_POOLS.fullNames.length];
+  }
   if (lower.includes('suppliername') || lower.includes('vendorname')) return VALUE_POOLS.suppliers[i % VALUE_POOLS.suppliers.length];
   if (lower.includes('returntovendor') || lower === 'returnvendor') return ['No', 'No', 'Yes', 'No', 'No'][i % 5];
   if (lower.includes('vendorrating')) return ['None', 'None', 'Minor (-2)', 'None', 'None'][i % 5];
@@ -205,6 +219,9 @@ function resolveDomainFieldValue(field, rowIndex, tcode = '', parentKeyValue = n
 
   // 4. Numeric Types
   if (t === 'abap.int4' || t === 'abap.int8' || field.abapType === 'INT4') {
+    if (lower.includes('maxcap') || lower.includes('capacity')) return [180, 220, 260, 300, 150][i % 5];
+    if (lower.includes('occupied')) return [120, 165, 210, 240, 95][i % 5];
+    if (lower.includes('free')) return [60, 55, 50, 60, 55][i % 5];
     if (lower.includes('step') || lower.includes('item') || lower.includes('level') || lower.includes('mode')) return (i % 5) + 1;
     return (i + 1) * 15;
   }
@@ -212,6 +229,7 @@ function resolveDomainFieldValue(field, rowIndex, tcode = '', parentKeyValue = n
     if (lower.includes('gross')) return [39860, 40120, 21640, 31050, 28400][i % 5];
     if (lower.includes('tare')) return [15480, 15300, 9410, 12100, 11200][i % 5];
     if (lower.includes('net')) return [24380, 24820, 12230, 18950, 17200][i % 5];
+    if (lower.includes('airfare') || lower.includes('fare') || lower.includes('price')) return Number((250 + (i % 6) * 85.5).toFixed(2));
     return Number(((i + 1) * 1250.75).toFixed(2));
   }
 
@@ -292,11 +310,26 @@ function resolveDomainFieldValue(field, rowIndex, tcode = '', parentKeyValue = n
   return maxLen > 0 ? fallback.slice(0, maxLen) : fallback;
 }
 
+function applyCalculationRulesToRow(row, calcRules = []) {
+  for (const r of calcRules) {
+    if (!r?.targetField || !r?.leftField || !r?.rightField) continue;
+    const lv = Number(row[r.leftField]);
+    const rv = Number(row[r.rightField]);
+    if (Number.isNaN(lv) || Number.isNaN(rv)) continue;
+    if (r.formula === 'SUBTRACT') row[r.targetField] = Number((lv - rv).toFixed(2));
+    else if (r.formula === 'ADD') row[r.targetField] = Number((lv + rv).toFixed(2));
+    else if (r.formula === 'MULTIPLY') row[r.targetField] = Number((lv * rv).toFixed(2));
+    else if (r.formula === 'DIVIDE' && rv !== 0) row[r.targetField] = Number((lv / rv).toFixed(2));
+    else if (r.formula === 'PERCENT_RATIO' && rv !== 0) row[r.targetField] = Number(((lv / rv) * 100).toFixed(2));
+    else if (r.formula === 'PERCENT_DIFF' && rv > 0) row[r.targetField] = Number((((lv - rv) / rv) * 100).toFixed(2));
+  }
+}
+
 /**
  * Generates correlated root + child mockdata tables for an entire project's dataModelSpec.
  * Returns a map keyed by entity.name -> Array<row>.
  */
-export function buildProjectMockDataMap(project, rootCount = 15, childrenPerRoot = 2) {
+export function buildProjectMockDataMap(project, rootCount = 15, childrenPerRoot = 4) {
   const entities = project?.dataModelSpec?.entities || [];
   const relationships = project?.dataModelSpec?.relationships || [];
   const tcode = project?.sourceTcode || project?.tcode || 'CUSTOM';
@@ -305,7 +338,10 @@ export function buildProjectMockDataMap(project, rootCount = 15, childrenPerRoot
   if (entities.length === 0) return result;
 
   const rootEntity = entities.find((e) => e.entityType === 'ROOT' || e.isRoot) || entities[0];
-  const rootKeyField = (rootEntity.fields || []).find((f) => f.isKey) || rootEntity.fields?.[0];
+  const rootKeys = (rootEntity.fields || []).filter((f) => f.isKey);
+  const rootKeyField = rootKeys[0] || rootEntity.fields?.[0];
+  const resolvedSpec = project?.requirementsSpec?.items?.length ? resolveProjectRuleSpecs(project) : { rules: [] };
+  const calcRules = (resolvedSpec?.rules || []).filter((r) => r.ruleType === 'CALCULATION');
 
   // Generate Root Rows
   const rootRows = [];
@@ -315,6 +351,7 @@ export function buildProjectMockDataMap(project, rootCount = 15, childrenPerRoot
     for (const f of rootEntity.fields || []) {
       row[f.name] = resolveDomainFieldValue(f, i, tcode, null);
     }
+    applyCalculationRulesToRow(row, calcRules);
     const tsIso = new Date(baseTs + i * 3600000).toISOString();
     row.CreatedBy = row.CreatedBy || VALUE_POOLS.userIds[i % VALUE_POOLS.userIds.length];
     row.CreatedAt = row.CreatedAt || tsIso;
@@ -332,18 +369,28 @@ export function buildProjectMockDataMap(project, rootCount = 15, childrenPerRoot
       || (ent.fields || []).find((f) => String(f.semanticRole).toUpperCase() === 'PARENT_KEY')?.name
       || rootKeyField?.name;
     const parentKeySource = rel?.mapping?.[0]?.sourceField || rootKeyField?.name;
+    const rootKeyNames = new Set(rootKeys.map((k) => k.name));
 
     const childRows = [];
     let globalChildIdx = 0;
     for (let pIdx = 0; pIdx < rootRows.length; pIdx++) {
-      const parentVal = parentKeySource ? rootRows[pIdx][parentKeySource] : null;
+      const parentRow = rootRows[pIdx];
+      const parentVal = parentKeySource ? parentRow[parentKeySource] : null;
       for (let c = 0; c < childrenPerRoot; c++) {
         const cRow = {};
         for (const f of ent.fields || []) {
-          if (f.name === parentKeyTarget && parentVal) {
+          if (f.name === parentKeyTarget && parentVal !== undefined && parentVal !== null) {
             cRow[f.name] = parentVal;
+          } else if (rootKeyNames.has(f.name) && parentRow[f.name] !== undefined) {
+            cRow[f.name] = parentRow[f.name];
           } else {
             cRow[f.name] = resolveDomainFieldValue(f, globalChildIdx, tcode, parentVal);
+          }
+        }
+        // Also propagate association mapping keys even if not explicitly in ent.fields
+        for (const m of rel?.mapping || []) {
+          if (m.sourceField && m.targetField && parentRow[m.sourceField] !== undefined) {
+            cRow[m.targetField] = parentRow[m.sourceField];
           }
         }
         childRows.push(cRow);
