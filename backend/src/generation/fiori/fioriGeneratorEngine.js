@@ -58,14 +58,12 @@ export class FioriGeneratorEngine {
       }
     }
     const effectiveFloorplan = String(uiPrefs.floorplan || '').toUpperCase();
-    const isCustomZOrStandalone = /^Z|^Y/i.test(tcodeUpper) || String(project.origin || '').toUpperCase() === 'STANDALONE';
     const isFreestylePattern =
       String(uiConfig.uiType || '').toUpperCase() === 'FREESTYLE' ||
       effectiveFloorplan === 'WORKLIST' ||
       effectiveFloorplan === 'ANALYTICAL_LIST_PAGE' ||
       effectiveFloorplan === 'OVERVIEW_PAGE' ||
-      effectiveFloorplan === 'FREESTYLE_WIZARD' ||
-      (isCustomZOrStandalone && String(uiConfig.uiType || '').toUpperCase() !== 'FIORI_ELEMENTS_ONLY');
+      effectiveFloorplan === 'FREESTYLE_WIZARD';
 
     const fioriArtifacts = [];
 
