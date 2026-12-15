@@ -807,9 +807,11 @@ export class SapTransactionDiscoveryAdapter {
           const targetPkg = details?.packageName || pkgName;
           try {
             const prefixTokens = cleanTcode.split('_').filter(Boolean);
-            const progPrefixQuery = prefixTokens.length >= 2
-              ? `${prefixTokens.slice(0, 2).join('_')}*`
-              : `${cleanTcode.slice(0, 8)}*`;
+            const progPrefixQuery = prefixTokens.length >= 3
+              ? `${prefixTokens.slice(0, 3).join('_')}*`
+              : prefixTokens.length === 2
+                ? `${prefixTokens.slice(0, 2).join('_')}*`
+                : `${cleanTcode.slice(0, 8)}*`;
             let progRes = await this.btpAdapter.executeRequest({
               path: `/sap/bc/adt/repository/informationsystem/search?operation=quickSearch&query=${encodeURIComponent(progPrefixQuery)}&objectType=PROG&packageName=${encodeURIComponent(targetPkg)}&maxResults=100`,
               method: 'GET',

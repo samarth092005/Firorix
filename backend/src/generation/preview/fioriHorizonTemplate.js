@@ -35,8 +35,11 @@ export function buildInteractiveFioriPreviewHtml(project, serviceBasePath = '') 
     ...f,
     label: renamedLabels[f.name] || f.label || f.name
   }));
+  const calcTargetSet = new Set(
+    (resolvedRuleSpecs || []).filter((r) => r.ruleType === 'CALCULATION' && r.targetField).map((r) => r.targetField)
+  );
   const visibleCols = Array.isArray(uiPrefs.visibleColumns) && uiPrefs.visibleColumns.length > 0
-    ? allFormFields.filter((f) => uiPrefs.visibleColumns.includes(f.name))
+    ? allFormFields.filter((f) => uiPrefs.visibleColumns.includes(f.name) || calcTargetSet.has(f.name))
     : allFormFields;
   const fields = visibleCols.length > 0 ? visibleCols : allFormFields;
   const keyField = fields.find((f) => f.isKey) || allFields.find((f) => f.isKey) || fields[0] || { name: 'ID', label: 'ID' };
@@ -54,6 +57,11 @@ export function buildInteractiveFioriPreviewHtml(project, serviceBasePath = '') 
   const floorplanLabel = floorplanTitleMap[floorplan] || 'List Report & Object Page';
   const escapeAttr = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   const customActionButtonsHtml = customActions
+    .filter((act) => {
+      const lbl = typeof act === 'string' ? act : (act?.label || act?.title || '');
+      const ar = (resolvedActionRules || []).find((x) => String(x.actionLabel || '').toLowerCase() === String(lbl).toLowerCase());
+      return !ar?.targetEntity || ar.targetEntity === rootEntityName;
+    })
     .map((act) => {
       const label = typeof act === 'string' ? act : (act?.label || act?.title || 'Custom Action');
       const safe = escapeAttr(label);
@@ -1703,7 +1711,9 @@ export function buildInteractiveFioriPreviewHtml(project, serviceBasePath = '') 
       document.getElementById('objectView').style.display = 'flex';
       switchObjectTab('GENERAL');
 
-      document.getElementById('objHeaderTitle').textContent = keyVal;
+      const nonUuidFields = FIELDS.filter(f => !/uuid$/i.test(f.name || '') && f.type !== 'sysuuid_x16');
+      const bizTitle = nonUuidFields.slice(0, 2).map(f => item[f.name]).filter(Boolean).join(' ');
+      document.getElementById('objHeaderTitle').textContent = bizTitle || keyVal;
       document.getElementById('objHeaderSubtitle').textContent = (item.description || item.Description || 'SAP S/4HANA Business Object Record');
 
       const statusField = FIELDS.find(f => f.semanticRole === 'STATUS' || f.name.toLowerCase().includes('status'));
@@ -1731,6 +1741,50 @@ export function buildInteractiveFioriPreviewHtml(project, serviceBasePath = '') 
 
       // Load Compositional Child Entities if any
       loadChildEntities(item);
+    }
+
+    function openChildObjectPage(childMeta, childRow, parentRow) {
+      const existing = document.getElementById('childDetailModal');
+      if (existing) existing.remove();
+      const childActions = ACTION_RULES.filter(ar => ar.targetEntity === childMeta.name);
+      const isCancelled = Boolean(childRow.Cancelled === true || childRow.Cancelled === 'X' || childRow.Cancelled === 'true');
+      const modal = document.createElement('div');
+      modal.id = 'childDetailModal';
+      modal.className = 'fiori-dialog-overlay';
+      modal.style.display = 'flex';
+      const rowsHtml = (childMeta.fields || [])
+        .filter(cf => !/uuid$/i.test(cf.name || ''))
+        .map(cf => '<div class="fiori-form-field"><span class="fiori-form-label">' + (cf.label || cf.name) + '</span><span class="fiori-form-value">' + formatCellValue(cf, childRow[cf.name], childRow) + '</span></div>')
+        .join('');
+      const btnsHtml = childActions.map(ar => {
+        const disabledAttr = (ar.blockedFromFlag && isCancelled) ? 'disabled style="opacity:0.5;cursor:not-allowed"' : '';
+        return '<button class="fiori-btn fiori-btn-primary" id="childActBtn_' + ar.actionLabel.replace(/[^a-zA-Z0-9]/g, '') + '" ' + disabledAttr + '>' + ar.actionLabel + '</button>';
+      }).join(' ');
+      modal.innerHTML = '<div class="fiori-dialog" style="max-width:640px;width:90%">'
+        + '<div class="fiori-dialog-header"><span>' + (childMeta.businessName || childMeta.name) + ' Details</span><button class="fiori-btn fiori-btn-secondary" onclick="document.getElementById(\'childDetailModal\').remove()">Close</button></div>'
+        + '<div class="fiori-dialog-body"><div class="fiori-form-grid">' + rowsHtml + '</div></div>'
+        + '<div class="fiori-dialog-footer">' + btnsHtml + ' <button class="fiori-btn fiori-btn-secondary" onclick="document.getElementById(\'childDetailModal\').remove()">Back</button></div>'
+        + '</div>';
+      document.body.appendChild(modal);
+      childActions.forEach(ar => {
+        const btn = document.getElementById('childActBtn_' + ar.actionLabel.replace(/[^a-zA-Z0-9]/g, ''));
+        if (!btn) return;
+        btn.addEventListener('click', async () => {
+          if (ar.flagField) childRow[ar.flagField] = ar.flagValue === 'abap_true' ? true : ar.flagValue;
+          if (ar.decrementParentField && parentRow && Number(parentRow[ar.decrementParentField] || 0) > 0) {
+            parentRow[ar.decrementParentField] = Number(parentRow[ar.decrementParentField]) - 1;
+            const freeF = FIELDS.find(f => /freeseats/i.test(f.name));
+            const maxF = FIELDS.find(f => /maxcap/i.test(f.name));
+            const occF = FIELDS.find(f => /occupied/i.test(f.name));
+            const pctF = FIELDS.find(f => /occupancypct/i.test(f.name));
+            if (freeF && maxF && occF) parentRow[freeF.name] = Number(parentRow[maxF.name]) - Number(parentRow[occF.name]);
+            if (pctF && maxF && occF && Number(parentRow[maxF.name]) > 0) parentRow[pctF.name] = Number(((Number(parentRow[occF.name]) * 100) / Number(parentRow[maxF.name])).toFixed(2));
+          }
+          showToast(ar.actionLabel + ' executed.');
+          modal.remove();
+          openObjectPage(parentRow);
+        });
+      });
     }
 
     // Back to List
@@ -1768,13 +1822,19 @@ export function buildInteractiveFioriPreviewHtml(project, serviceBasePath = '') 
               let tbl = '<table class="fiori-table"><thead><tr>';
               childFields.forEach(cf => tbl += '<th>' + (cf.label || cf.name) + '</th>');
               tbl += '</tr></thead><tbody>';
-              childItems.forEach(ci => {
-                tbl += '<tr>';
+              childItems.forEach((ci, cIdx) => {
+                tbl += '<tr style="cursor:pointer" data-child-idx="' + cIdx + '">';
                 childFields.forEach(cf => tbl += '<td>' + formatCellValue(cf, ci[cf.name], ci) + '</td>');
                 tbl += '</tr>';
               });
               tbl += '</tbody></table>';
               card.innerHTML += tbl;
+              card.querySelectorAll('tbody tr').forEach((tr) => {
+                tr.addEventListener('click', () => {
+                  const idx = Number(tr.getAttribute('data-child-idx'));
+                  openChildObjectPage(child, childItems[idx], parentItem);
+                });
+              });
             } else {
               card.innerHTML += '<div style="color: #64748B; font-size: 12px;">No line items found for this record.</div>';
             }
@@ -1983,7 +2043,7 @@ export function buildInteractiveFioriPreviewHtml(project, serviceBasePath = '') 
       let updatedCount = 0;
       for (const targetKey of targetKeys) {
         const rec = items.find(it => String(it[KEY_FIELD_NAME]) === String(targetKey));
-        const curStatus = rec ? String(rec[statusField.name] || 'Draft') : 'Draft';
+        const curStatus = (statusField && rec) ? String(rec[statusField.name] || 'Draft') : 'Draft';
         const curNorm = curStatus.toLowerCase();
         if (matchedActionRule?.allowedFrom?.length) {
           const allowed = matchedActionRule.allowedFrom.map(s => String(s).toLowerCase());

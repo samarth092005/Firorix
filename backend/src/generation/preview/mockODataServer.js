@@ -194,7 +194,9 @@ async function handleODataOperation(req, res, odataPath, queryParams, project, a
           const parentKeyOnChild = rel?.mapping?.[0]?.targetField
             || (targetEntity.fields || []).find((f) => String(f.semanticRole).toUpperCase() === 'PARENT_KEY')?.name
             || keyField?.name;
-          const childRecords = (syntheticStore[targetEntity.name] || []).filter((c) => String(c[parentKeyOnChild]) === String(keyVal));
+          const childRecords = (syntheticStore[targetEntity.name] || []).filter(
+            (c) => String(c.ParentUUID || '') === String(keyVal) || String(c[parentKeyOnChild] || '') === String(keyVal)
+          );
           const queryResult = executeODataQuery(childRecords, queryParams, { syntheticStore, parentKeyField: parentKeyOnChild });
           res.writeHead(200, { 'Content-Type': 'application/json;odata.metadata=minimal;charset=utf-8', 'OData-Version': '4.0' });
           res.end(JSON.stringify(queryResult));
