@@ -819,10 +819,16 @@ export class SapTransactionDiscoveryAdapter {
               const normTcode = cleanTcode.replace(/_/g, '');
               const exactProg = progNames.find((n) => n === cleanTcode || n.replace(/_/g, '') === normTcode);
               const inclMatches = progNames.filter((n) => n.includes(cleanTcode) || n.replace(/_/g, '').includes(normTcode));
+              const tcodeTokens = cleanTcode.split('_').filter((t) => t.length >= 3);
+              const tokenMatches = tcodeTokens.length >= 2
+                ? progNames.filter((n) => tcodeTokens.every((tok) => n.includes(tok)))
+                : [];
               if (exactProg) {
                 resolvedProgram = exactProg;
               } else if (inclMatches.length === 1) {
                 resolvedProgram = inclMatches[0];
+              } else if (tokenMatches.length === 1) {
+                resolvedProgram = tokenMatches[0];
               } else {
                 console.warn(`[Discovery] Ambiguous or no PROG match in package ${targetPkg} for ${cleanTcode} (candidates: ${progNames.slice(0, 5).join(', ')}); skipping fallback.`);
               }

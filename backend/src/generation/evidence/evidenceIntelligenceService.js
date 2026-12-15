@@ -502,7 +502,7 @@ export class EvidenceIntelligenceService {
           ...openQuestions.filter((q) => !seenQIds.has(q.questionId || q.id))
         ];
         const nowIso = new Date().toISOString();
-        const preservedSourceTypes = new Set(['SCREENSHOT', 'S21_ABAP', 'MANUAL_INPUT', 'FIT_GAP_FINDING', 'HUMAN_EDITED']);
+        const preservedSourceTypes = new Set(['SCREENSHOT', 'S21_ABAP', 'MANUAL_INPUT', 'HUMAN_EDITED']);
         const updatedExistingItems = newRequirements.length > 0
           ? existingItems.map((r) =>
               !r.isSuperseded &&

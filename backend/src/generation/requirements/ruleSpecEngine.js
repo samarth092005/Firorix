@@ -400,11 +400,12 @@ export function synthesizeAsIsRequirements(findings = [], entityFields = [], exi
     }
   }
 
-  // 2. Validation messages from screenshot status bars / warning lines
+  // 2. Validation messages from screenshot status bars / warning lines (skip SAP runtime/system errors)
+  const SAP_RUNTIME_ERR_RE = /status\s+\w+\s+of\s+(the\s+)?user\s+interface.*missing|gui\s+status.*missing|dynpro\s+\d+.*not\s+found|runtime\s+error|short\s+dump/i;
   for (const f of findings) {
     if (f.type !== 'VALIDATION_MESSAGE') continue;
     const msg = String(f.value?.text || f.text || '').trim();
-    if (!msg) continue;
+    if (!msg || SAP_RUNTIME_ERR_RE.test(msg)) continue;
     const key = msg.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 60);
     if (existingKeys.has(key)) continue;
     existingKeys.add(key);

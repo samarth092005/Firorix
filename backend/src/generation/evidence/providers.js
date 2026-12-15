@@ -31,7 +31,7 @@ export const PROVIDER_LOCALITY = Object.freeze({ EXTERNAL: 'EXTERNAL', LOCAL: 'L
 
 const VISION_SYSTEM_PROMPT = [
   'You describe one SAP GUI or SAP Fiori application screenshot as structured JSON.',
-  'Report what is visible and infer obvious UI control types (e.g. date picker -> Date, amount/quantity -> Decimal, checkbox -> Boolean, mandatory orange corner/tick/?/* -> mandatory: true).',
+  'Report what is visible and infer obvious UI control types (e.g. date picker -> Date, amount/quantity -> Decimal, checkbox -> Boolean, mandatory orange corner, checkmark/tick inside input box, or "?"/"*" -> mandatory: true).',
   'Group radio buttons belonging to the same group/section into ONE field with controlType "radio" and list their choices in "options" instead of separate fields.',
   'Mark greyed-out or non-editable fields as controlType "display" and readonly: true. Set f4Help: true if an F4 search icon is visible. Include the tab or group box name in "section".',
   'Do NOT capture read-only description texts next to a field (e.g. "Pune Plant" next to 1100, "Raw Material - Incoming", or "/ 10") as separate fields.',
