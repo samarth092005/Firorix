@@ -757,13 +757,20 @@ function handleSubRequest(method, rawUrl, rawBody) {
                         ? 'REJECTED'
                         : /submit/i.test(tail)
                           ? 'SUBMITTED'
-                          : 'PROCESSED'
+                          : /close/i.test(tail)
+                            ? 'CLOSED'
+                            : 'PROCESSED'
               );
-                  : /close/i.test(tail)
-                    ? 'CLOSED'
-                    : null
-          );
-          if (nextStatus) {
+          if (actionRule?.formula === 'PERCENT_REDUCE' || actionRule?.formula === 'PERCENT_INCREASE') {
+            if (actionRule.targetField && targetRow[actionRule.targetField] !== undefined) {
+              const pct = Number(parsed.Percent ?? Object.values(parsed)[0] ?? 0);
+              const cur = Number(targetRow[actionRule.targetField] || 0);
+              const factor = actionRule.formula === 'PERCENT_INCREASE' ? (100 + pct) / 100 : (100 - pct) / 100;
+              targetRow[actionRule.targetField] = Number((cur * factor).toFixed(2));
+            }
+          } else if (actionRule?.flagField && actionRule?.flagValue !== undefined) {
+            targetRow[actionRule.flagField] = actionRule.flagValue === 'abap_true' ? true : actionRule.flagValue;
+          } else if (nextStatus) {
             for (const k of Object.keys(targetRow)) {
               if (/status|state/i.test(k)) targetRow[k] = nextStatus;
             }
