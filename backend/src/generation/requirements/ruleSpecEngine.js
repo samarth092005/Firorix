@@ -527,14 +527,9 @@ export function resolveActionLifecycleRules(project, entityFields = []) {
     }
 
     // Generic fallback: percent/input parameters, percent reduce/increase, or flag-setting actions
-    const needsPercentParam = /\bpercent\b|%|\benters?\b|\binput\b/i.test(fullLower);
-    const parameters = needsPercentParam
-      ? [{ name: 'Percent', label: 'Percent', type: 'abap.dec(5,2)', mandatory: true }]
-      : undefined;
-
     let targetField = null;
     let formula = null;
-    if (/(?:reduc|decreas|discount|lower)/i.test(fullLower) && /percent|%/i.test(fullLower)) {
+    if (/(?:reduc|decreas|discount|lower)/i.test(fullLower) && /percent|%|discount/i.test(fullLower)) {
       targetField = matchPhraseToField(fullText, targetFields)
         || findField(targetFields, [/airfare|price|amount|fare|total|cost|rate/i]);
       formula = 'PERCENT_REDUCE';
@@ -543,6 +538,11 @@ export function resolveActionLifecycleRules(project, entityFields = []) {
         || findField(targetFields, [/airfare|price|amount|fare|total|cost|rate/i]);
       formula = 'PERCENT_INCREASE';
     }
+
+    const needsPercentParam = Boolean(formula === 'PERCENT_REDUCE' || formula === 'PERCENT_INCREASE' || /\bpercent\b|%|\benters?\b|\binput\b/i.test(fullLower));
+    const parameters = needsPercentParam
+      ? [{ name: 'Percent', label: 'Percent', type: 'abap.dec(5,2)', mandatory: true }]
+      : undefined;
 
     const flagMatch = fullText.match(/(?:sets?|marks?)\s+([a-z0-9_ ]+?)\s*=\s*['"]?([a-z0-9_]+)['"]?/i);
     const flagField = flagMatch ? matchPhraseToField(flagMatch[1], targetFields) : null;

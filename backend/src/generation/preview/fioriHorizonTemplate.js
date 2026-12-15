@@ -1774,18 +1774,52 @@ export function buildInteractiveFioriPreviewHtml(project, serviceBasePath = '') 
         const btn = document.getElementById('childActBtn_' + ar.actionLabel.replace(/[^a-zA-Z0-9]/g, ''));
         if (!btn) return;
         btn.addEventListener('click', async () => {
-          if (ar.flagField) childRow[ar.flagField] = ar.flagValue === 'abap_true' ? true : ar.flagValue;
+          const childPatch = {};
+          if (ar.flagField) {
+            const flagVal = ar.flagValue === 'abap_true' ? true : ar.flagValue;
+            childRow[ar.flagField] = flagVal;
+            childPatch[ar.flagField] = flagVal;
+          }
+          const childKeyF = (childMeta.fields || []).find(f => f.isKey && !/^parent_?uuid$/i.test(f.name)) || (childMeta.fields || [])[0];
+          const childKeyVal = childKeyF ? childRow[childKeyF.name] : null;
+          if (childKeyVal && Object.keys(childPatch).length > 0) {
+            try {
+              await fetch(SERVICE_BASE + '/' + childMeta.name + "('" + encodeURIComponent(childKeyVal) + "')", {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(childPatch)
+              });
+            } catch {}
+          }
           if (ar.decrementParentField && parentRow && Number(parentRow[ar.decrementParentField] || 0) > 0) {
-            parentRow[ar.decrementParentField] = Number(parentRow[ar.decrementParentField]) - 1;
+            const nextOcc = Number(parentRow[ar.decrementParentField]) - 1;
+            parentRow[ar.decrementParentField] = nextOcc;
+            const parentPatch = { [ar.decrementParentField]: nextOcc };
             const freeF = FIELDS.find(f => /freeseats/i.test(f.name));
             const maxF = FIELDS.find(f => /maxcap/i.test(f.name));
             const occF = FIELDS.find(f => /occupied/i.test(f.name));
             const pctF = FIELDS.find(f => /occupancypct/i.test(f.name));
-            if (freeF && maxF && occF) parentRow[freeF.name] = Number(parentRow[maxF.name]) - Number(parentRow[occF.name]);
-            if (pctF && maxF && occF && Number(parentRow[maxF.name]) > 0) parentRow[pctF.name] = Number(((Number(parentRow[occF.name]) * 100) / Number(parentRow[maxF.name])).toFixed(2));
+            if (freeF && maxF && occF) {
+              parentRow[freeF.name] = Number(parentRow[maxF.name]) - Number(parentRow[occF.name]);
+              parentPatch[freeF.name] = parentRow[freeF.name];
+            }
+            if (pctF && maxF && occF && Number(parentRow[maxF.name]) > 0) {
+              parentRow[pctF.name] = Number(((Number(parentRow[occF.name]) * 100) / Number(parentRow[maxF.name])).toFixed(2));
+              parentPatch[pctF.name] = parentRow[pctF.name];
+            }
+            const pKeyVal = parentRow[KEY_FIELD_NAME];
+            if (pKeyVal) {
+              try {
+                await fetch(SERVICE_BASE + '/' + ROOT_ENTITY + "('" + encodeURIComponent(pKeyVal) + "')", {
+                  method: 'PATCH',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify(parentPatch)
+                });
+              } catch {}
+            }
           }
           showToast(ar.actionLabel + ' executed.');
-          modal.remove();
+          closeChildModal();
           openObjectPage(parentRow);
         });
       });
@@ -2086,9 +2120,12 @@ export function buildInteractiveFioriPreviewHtml(project, serviceBasePath = '') 
         if (statusField && targetStatus && targetStatus !== 'Processed') {
           patch[statusField.name] = targetStatus;
         }
-        const paramDefs = (matchedActionRule?.parameters && matchedActionRule.parameters.length)
+        let paramDefs = (matchedActionRule?.parameters && matchedActionRule.parameters.length)
           ? matchedActionRule.parameters
           : (matchedActionRule?.promptFields || []).map(pf => ({ name: pf, label: pf }));
+        if (paramDefs.length === 0 && (matchedActionRule?.formula === 'PERCENT_REDUCE' || matchedActionRule?.formula === 'PERCENT_INCREASE')) {
+          paramDefs = [{ name: 'Percent', label: 'Discount %' }];
+        }
         if (paramDefs.length && typeof window.prompt === 'function') {
           let missingPrompt = false;
           const paramValues = {};
