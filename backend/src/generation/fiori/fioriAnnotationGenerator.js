@@ -56,14 +56,15 @@ export function generateFioriAnnotationsXml(project, architecture, uiConfig = {}
   xml += `          <Record Type="UI.HeaderInfoType">\n`;
   xml += `            <PropertyValue Property="TypeName" String="${typeLabel}"/>\n`;
   xml += `            <PropertyValue Property="TypeNamePlural" String="${/s$/i.test(typeLabel) ? typeLabel : `${typeLabel}s`}"/>\n`;
-  const businessKeys = fields.filter((f) => f.isKey && !/uuid$/i.test(f.name || '') && f.type !== 'sysuuid_x16');
+  const nonUuidFields = fields.filter((f) => !/uuid$/i.test(f.name || '') && f.type !== 'sysuuid_x16');
+  const businessKeys = nonUuidFields.filter((f) => f.isKey);
   const titleField = fields.find((f) => f.semanticRole === 'DOCUMENT_NUMBER')?.name
     || businessKeys[0]?.name
-    || fields.find((f) => f.isKey)?.name
+    || nonUuidFields[0]?.name
     || fields[0]?.name
     || 'ID';
   const descField = businessKeys[1]?.name
-    || fields.find((f) => f.name !== titleField && !/uuid$/i.test(f.name || '') && f.type !== 'sysuuid_x16')?.name;
+    || nonUuidFields.find((f) => f.name !== titleField)?.name;
   xml += `            <PropertyValue Property="Title">\n`;
   xml += `              <Record Type="UI.DataField">\n`;
   xml += `                <PropertyValue Property="Value" Path="${titleField}"/>\n`;
@@ -98,10 +99,10 @@ export function generateFioriAnnotationsXml(project, architecture, uiConfig = {}
     xml += `        </Annotation>\n\n`;
   }
 
-  // Analytical Chart + KPI DataPoint + SelectionPresentationVariant for ALP
-  if (isAnalytical || uiPrefs.kpiHeader) {
-    const measureField = fields.find((f) => /DEC|CURR|INT|QUAN|NUM/i.test(String(f.abapType || f.edmType || '')))?.name || titleField;
-    const dimField = fields.find((f) => f.semanticRole === 'STATUS' || f.name !== measureField)?.name || titleField;
+  // Analytical Chart + KPI DataPoint + SelectionPresentationVariant for ALP only
+  if (isAnalytical) {
+    const measureField = nonUuidFields.find((f) => /DEC|CURR|INT|QUAN|NUM/i.test(String(f.abapType || f.type || f.edmType || '')))?.name || titleField;
+    const dimField = nonUuidFields.find((f) => f.semanticRole === 'STATUS' || f.name !== measureField)?.name || titleField;
 
     xml += `        <Annotation Term="UI.DataPoint" Qualifier="KPIPrimary">\n`;
     xml += `          <Record Type="UI.DataPointType">\n`;
