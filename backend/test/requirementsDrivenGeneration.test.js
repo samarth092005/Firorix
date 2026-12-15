@@ -4,7 +4,10 @@ import assert from 'node:assert/strict';
 import { parseGenericRules, resolveRequirementRules } from '../src/generation/requirements/ruleSpecEngine.js';
 import { EvidenceIntelligenceService } from '../src/generation/evidence/evidenceIntelligenceService.js';
 import { generatePersistenceTables } from '../src/generation/abap/persistenceTableGenerator.js';
+import { generateCdsEntities } from '../src/generation/abap/cdsViewEntityGenerator.js';
+import { generateBehaviorDefinition } from '../src/generation/abap/rapBehaviorGenerator.js';
 import { generateBehaviorImplementationClass } from '../src/generation/abap/behaviorClassGenerator.js';
+import { generateFioriManifest } from '../src/generation/fiori/manifestGenerator.js';
 import { buildProjectMockDataMap } from '../src/generation/preview/domainMockDataBuilder.js';
 
 describe('Requirements-driven generation (Changes 1-7)', () => {
@@ -271,5 +274,90 @@ describe('Requirements-driven generation (Changes 1-7)', () => {
       );
       assert.equal(matching.length, 4, 'Each root should have 4 matching child rows');
     }
+  });
+
+  it('6. Root+child composition: parent_uuid key, matching ON condition, ParentUUID mock rows, child BDEF action, 3 manifest routes', () => {
+    const project = {
+      projectId: 'PRJ-COMP-1',
+      projectName: 'Manage Flights',
+      sourceTransactionCode: 'ZFLIGHT',
+      dataModelSpec: {
+        entities: [
+          {
+            entityId: 'ENT-FLIGHT',
+            name: 'Z_I_Flight',
+            businessName: 'Flight',
+            entityType: 'ROOT',
+            isRoot: true,
+            tableName: 'ZFLIGHT_HDR',
+            fields: [
+              { name: 'FlightUUID', type: 'sysuuid_x16', length: 16, isKey: true },
+              ...flightFields.map((f) => ({ ...f, isKey: false }))
+            ]
+          },
+          {
+            entityId: 'ENT-BOOKING',
+            name: 'Z_I_Booking',
+            businessName: 'Booking',
+            entityType: 'CHILD',
+            tableName: 'ZFLIGHT_BKG',
+            fields: [
+              { name: 'BookingUUID', type: 'sysuuid_x16', length: 16, isKey: true },
+              { name: 'BookingId', type: 'abap.numc', length: 6 },
+              { name: 'CustomerName', label: 'Customer Name', type: 'abap.char', length: 40 },
+              { name: 'Cancelled', type: 'abap.boolean', length: 1 }
+            ]
+          }
+        ],
+        relationships: [
+          {
+            relationshipId: 'REL-1',
+            name: '_Booking',
+            sourceEntityId: 'ENT-FLIGHT',
+            targetEntityId: 'ENT-BOOKING',
+            relationshipType: 'COMPOSITION',
+            mapping: [{ sourceField: 'FlightUUID', targetField: 'ParentUUID' }]
+          }
+        ]
+      },
+      requirementsSpec: {
+        items: [
+          {
+            requirementId: 'REQ-ACT-1',
+            title: 'Cancel Booking',
+            description: 'Button Cancel Booking on the Booking page (child of Flight). Sets Cancelled = X.',
+            category: 'ACTION',
+            status: 'CONFIRMED'
+          }
+        ]
+      }
+    };
+    const arch = {
+      rapProfile: 'MANAGED_WITH_DRAFT',
+      draftDecision: { enabled: true },
+      isDraftEnabled: true,
+      rootEntity: { entityId: 'ENT-FLIGHT', tableName: 'ZFLIGHT_HDR', cdsInterfaceName: 'ZI_ZFLIGHT', cdsProjectionName: 'ZC_ZFLIGHT' },
+      childEntities: [{ entityId: 'ENT-BOOKING', tableName: 'ZFLIGHT_BKG', cdsInterfaceName: 'ZI_ZFLIGHTBOOK', cdsProjectionName: 'ZC_ZFLIGHTBOOK' }]
+    };
+
+    const tables = generatePersistenceTables(project, arch);
+    const childTable = tables.find((t) => t.objectName === 'ZFLIGHT_BKG');
+    assert.ok(childTable.content.includes('key parent_uuid'), 'Child table must have key parent_uuid');
+
+    const cds = generateCdsEntities(project, arch);
+    const childCds = cds.find((c) => c.content.includes('association to parent'));
+    assert.ok(childCds.content.includes('on $projection.ParentUUID = _Z_I_Flight.FlightUUID'), 'Child CDS ON condition must match ParentUUID to FlightUUID');
+
+    const mockMap = buildProjectMockDataMap(project, 3, 2);
+    const rootUuids = new Set(mockMap.Z_I_Flight.map((r) => r.FlightUUID));
+    assert.ok(mockMap.Z_I_Booking.every((b) => rootUuids.has(b.ParentUUID)), 'Every child row must have a valid ParentUUID');
+
+    const bdefs = generateBehaviorDefinition(project, arch);
+    const ifaceBdef = bdefs[0].content;
+    const childSection = ifaceBdef.split('define behavior for ')[2] || '';
+    assert.ok(childSection.includes('executeCancelBooking'), 'Child BDEF section must contain executeCancelBooking');
+
+    const manifest = JSON.parse(generateFioriManifest(project, arch).content);
+    assert.equal(manifest['sap.ui5'].routing.routes.length, 3, 'Manifest must have 3 routes (List, Root OP, Child OP)');
   });
 });

@@ -131,6 +131,16 @@ export function generateFioriProjectScaffolding(project, architecture, uiConfig 
     sourceEntityIds: [rootEntity.entityId]
   }));
 
+  artifacts.push(createFioriArtifact({
+    projectId: project.projectId,
+    artifactType: FIORI_ARTIFACT_TYPES.FIORI_DOCUMENTATION,
+    objectName: 'Component-preload.js',
+    filePath: 'webapp/Component-preload.js',
+    content: `sap.ui.predefine("${appId}/Component-preload", [], function () { return {}; });\n`,
+    language: 'JAVASCRIPT',
+    sourceEntityIds: [rootEntity.entityId]
+  }));
+
   // 2. webapp/index.html
   const indexHtml = `<!DOCTYPE html>
 <html lang="en">

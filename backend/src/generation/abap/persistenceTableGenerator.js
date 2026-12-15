@@ -12,6 +12,7 @@ export function toDdicFieldName(name) {
     .toLowerCase()
     .replace(/[^a-z0-9_]/g, '_')
     .replace(/^[^a-z]+/, 'z_');
+  if (clean === 'parentuuid') return 'parent_uuid';
   if (clean.length <= 16) return clean || 'z_field';
   if (clean.endsWith('uuid')) {
     return `${clean.slice(0, 11)}_uuid`;

@@ -146,10 +146,13 @@ function inferFieldMetaFromLabel(label, rawMeta = {}, mandatoryHints = '') {
     type = 'abap.quan';
     length = 13;
     semanticRole = 'QUANTITY';
+  } else if (explicitType.includes('int') || /\b(capacity|occupied|seats|count|passengers)\b/i.test(lower)) {
+    type = 'abap.int4';
+    length = 10;
   } else if (explicitType.includes('dec') || /grade|score|rate|balance|diff|limit|lower|upper|tolerance|pct|percent/.test(lower) || /%/.test(String(label || ''))) {
     type = 'abap.dec';
-    length = 10;
-  } else if (explicitType.includes('curr') || /amount|salary|price|valuation|value/.test(lower)) {
+    length = 5;
+  } else if (explicitType.includes('curr') || /amount|salary|price|valuation|value|airfare|fare|total/.test(lower)) {
     type = 'abap.curr';
     length = 15;
     semanticRole = 'AMOUNT';
@@ -1305,6 +1308,18 @@ export class DataModelService {
       throw err;
     }
 
+    const RESERVED_FIELD_MAP = {
+      date: 'FlightDate',
+      time: 'RecordTime',
+      mode: 'EntryMode',
+      type: 'RecordType',
+      order: 'OrderNo',
+      group: 'GroupCode',
+      key: 'KeyCode'
+    };
+    if (RESERVED_FIELD_MAP[name.toLowerCase()]) {
+      name = RESERVED_FIELD_MAP[name.toLowerCase()];
+    }
     const existing = fields[fIdx];
     const updated = {
       ...existing,
@@ -1313,6 +1328,23 @@ export class DataModelService {
     };
 
     fields[fIdx] = updated;
+    if (String(updated.type || '').toLowerCase() === 'abap.curr' || updated.semanticRole === 'AMOUNT') {
+      let cuky = fields.find((f) => String(f.type || '').toLowerCase() === 'abap.cuky' || /^(currency|currencycode|waers)$/i.test(f.name || ''));
+      if (!cuky) {
+        cuky = createFieldRecord({
+          name: 'Currency',
+          label: 'Currency',
+          type: 'abap.cuky',
+          length: 5,
+          isKey: false,
+          isMandatory: true,
+          semanticRole: 'CURRENCY_KEY',
+          provenance: 'INFERRED_PATTERN'
+        });
+        fields.push(cuky);
+      }
+      updated.cukyField = cuky.name;
+    }
     entity.fields = fields;
     entity.updatedAt = new Date().toISOString();
 
@@ -1351,6 +1383,11 @@ export class DataModelService {
     }
 
     fields.splice(fIdx, 1);
+    const hasRemainingAmount = fields.some((f) => String(f.type || '').toLowerCase() === 'abap.curr' || f.semanticRole === 'AMOUNT');
+    if (!hasRemainingAmount) {
+      const orphanIdx = fields.findIndex((f) => f.provenance === 'INFERRED_PATTERN' && String(f.type || '').toLowerCase() === 'abap.cuky');
+      if (orphanIdx !== -1) fields.splice(orphanIdx, 1);
+    }
     entity.updatedAt = new Date().toISOString();
 
     const nextSpec = {

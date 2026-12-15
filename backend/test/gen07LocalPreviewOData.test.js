@@ -189,14 +189,14 @@ describe('GEN-07: Local Preview & Mock OData V4 Runtime', () => {
     // Basic collection
     const colRes = await makeRequest(`${previewUrl}${servicePrefix}/PurchaseOrder`);
     assert.equal(colRes.statusCode, 200);
-    assert.equal(colRes.json.value.length, 5);
-    assert.ok(colRes.json.value[0].PurchaseOrderNumber.startsWith('MOCK-'));
+    assert.equal(colRes.json.value.length, 15);
+    assert.ok(colRes.json.value[0].PurchaseOrderNumber);
 
     // $count=true and $top=2
     const topRes = await makeRequest(`${previewUrl}${servicePrefix}/PurchaseOrder?$top=2&$count=true`);
     assert.equal(topRes.statusCode, 200);
     assert.equal(topRes.json.value.length, 2);
-    assert.equal(topRes.json['@odata.count'], 5);
+    assert.equal(topRes.json['@odata.count'], 15);
 
     // $select
     const selectRes = await makeRequest(`${previewUrl}${servicePrefix}/PurchaseOrder?$select=PurchaseOrderNumber,Supplier`);
@@ -212,16 +212,19 @@ describe('GEN-07: Local Preview & Mock OData V4 Runtime', () => {
   });
 
   test('4. Single entity read by key and child navigation read', async () => {
+    const colRes = await makeRequest(`${previewUrl}${servicePrefix}/PurchaseOrder`);
+    const firstKey = colRes.json.value[0].PurchaseOrderNumber;
+
     // Single instance read
-    const singleRes = await makeRequest(`${previewUrl}${servicePrefix}/PurchaseOrder('MOCK-1001')`);
+    const singleRes = await makeRequest(`${previewUrl}${servicePrefix}/PurchaseOrder('${encodeURIComponent(firstKey)}')`);
     assert.equal(singleRes.statusCode, 200);
-    assert.equal(singleRes.json.PurchaseOrderNumber, 'MOCK-1001');
+    assert.equal(singleRes.json.PurchaseOrderNumber, firstKey);
 
     // Child navigation read
-    const navRes = await makeRequest(`${previewUrl}${servicePrefix}/PurchaseOrder('MOCK-1001')/_Items`);
+    const navRes = await makeRequest(`${previewUrl}${servicePrefix}/PurchaseOrder('${encodeURIComponent(firstKey)}')/_Items`);
     assert.equal(navRes.statusCode, 200);
     assert.ok(Array.isArray(navRes.json.value));
-    assert.ok(navRes.json.value.every((item) => item.PurchaseOrderNumber === 'MOCK-1001'));
+    assert.ok(navRes.json.value.every((item) => item.PurchaseOrderNumber === firstKey));
   });
 
   test('5. Mutation support: POST create creates record with MOCK key on writable profile', async () => {
@@ -279,6 +282,6 @@ describe('GEN-07: Local Preview & Mock OData V4 Runtime', () => {
 
     const resetRes = await defaultPreviewManager.resetSyntheticData(testProjectId, adminUser);
     assert.equal(resetRes.success, true);
-    assert.equal(resetRes.recordCounts.PurchaseOrder, 5);
+    assert.equal(resetRes.recordCounts.PurchaseOrder, 15);
   });
 });

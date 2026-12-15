@@ -9,6 +9,7 @@ import { createFioriArtifact, FIORI_ARTIFACT_TYPES } from './fioriArtifactContra
 import { sanitizeActionName } from '../validation/inputGuardrails.js';
 import { formatCdsViewName, formatChildCdsViewName } from '../abap/cdsViewEntityGenerator.js';
 import { buildAppSpec } from '../spec/appSpecBuilder.js';
+import { resolveActionLifecycleRules } from '../requirements/ruleSpecEngine.js';
 
 export function generateFioriAnnotationsXml(project, architecture, uiConfig = {}) {
   const entities = project.dataModelSpec?.entities || [];
@@ -149,7 +150,13 @@ export function generateFioriAnnotationsXml(project, architecture, uiConfig = {}
   xml += `        <Annotation Term="UI.LineItem">\n`;
   xml += `          <Collection>\n`;
   const isCustomZ = project.generationMode === 'CUSTOM_EVIDENCE' || /^[ZY]/i.test(String(project.sourceTransactionCode || ''));
+  const actionRules = resolveActionLifecycleRules(project, fields);
+  const getActionTargetEntity = (title) => {
+    const ar = actionRules.find((x) => String(x.actionLabel || '').toLowerCase() === String(title || '').toLowerCase());
+    return ar?.targetEntity || rootEntity.name;
+  };
   const resolvedActions = [];
+  const childActionsMap = new Map();
   const seenActionNames = new Set();
   for (const act of [
     ...confirmedActions,
@@ -161,14 +168,20 @@ export function generateFioriAnnotationsXml(project, architecture, uiConfig = {}
     const actionName = isCustomZ ? sanitizeActionName(act.title) : `execute${cleanTitle}`.slice(0, 30);
     if (!actionName || seenActionNames.has(actionName.toUpperCase())) continue;
     seenActionNames.add(actionName.toUpperCase());
-    resolvedActions.push({ label: act.title, actionName });
-    xml += `            <Record Type="UI.DataFieldForAction">\n`;
-    xml += `              <PropertyValue Property="Label" String="${act.title}"/>\n`;
-    xml += `              <PropertyValue Property="Action" String="${serviceName}.${actionName}"/>\n`;
-    if (isWorklist) {
-      xml += `              <PropertyValue Property="Determining" Bool="false"/>\n`;
+    const targetEnt = getActionTargetEntity(act.title);
+    if (targetEnt !== rootEntity.name) {
+      if (!childActionsMap.has(targetEnt)) childActionsMap.set(targetEnt, []);
+      childActionsMap.get(targetEnt).push({ label: act.title, actionName });
+      continue;
     }
-    xml += `            </Record>\n`;
+    resolvedActions.push({ label: act.title, actionName });
+    if (isWorklist) {
+      xml += `            <Record Type="UI.DataFieldForAction">\n`;
+      xml += `              <PropertyValue Property="Label" String="${act.title}"/>\n`;
+      xml += `              <PropertyValue Property="Action" String="${serviceName}.${actionName}"/>\n`;
+      xml += `              <PropertyValue Property="Determining" Bool="false"/>\n`;
+      xml += `            </Record>\n`;
+    }
   }
   const appSpec = buildAppSpec(project);
   const calcTargetFields = new Set(
@@ -353,6 +366,9 @@ export function generateFioriAnnotationsXml(project, architecture, uiConfig = {}
     const lbl = resolveLabel(f);
     xml += `      <Annotations Target="${serviceName}.${rootEntity.name}/${f.name}">\n`;
     xml += `        <Annotation Term="Common.Label" String="${lbl}"/>\n`;
+    if (f.type === 'sysuuid_x16' || /uuid$/i.test(f.name || '')) {
+      xml += `        <Annotation Term="UI.Hidden" Bool="true"/>\n`;
+    }
     if (calcTargetFields.has(f.name) || f.readOnly) {
       xml += `        <Annotation Term="Core.Computed" Bool="true"/>\n`;
     }
@@ -379,6 +395,12 @@ export function generateFioriAnnotationsXml(project, architecture, uiConfig = {}
     xml += `        </Annotation>\n`;
     xml += `        <Annotation Term="UI.LineItem">\n`;
     xml += `          <Collection>\n`;
+    for (const cAct of (childActionsMap.get(child.name) || [])) {
+      xml += `            <Record Type="UI.DataFieldForAction">\n`;
+      xml += `              <PropertyValue Property="Label" String="${cAct.label}"/>\n`;
+      xml += `              <PropertyValue Property="Action" String="${serviceName}.${cAct.actionName}"/>\n`;
+      xml += `            </Record>\n`;
+    }
     for (const cf of (childNonTechFields.length > 0 ? childNonTechFields : childFields)) {
       xml += `            <Record Type="UI.DataField">\n`;
       xml += `              <PropertyValue Property="Value" Path="${cf.name}"/>\n`;

@@ -802,17 +802,33 @@ export class SapTransactionDiscoveryAdapter {
         const details = await this.fetchAdtTransactionDetails(cleanTcode, uriMatch ? uriMatch[1] : null);
         let resolvedProgram = details?.program || null;
 
-        // Read-only PROG fallback when TRAN metadata omits PGMNA but package is known (e.g. ZPKG_SARVESHP)
+        // Read-only PROG fallback when TRAN metadata omits PGMNA but package is known (e.g. ZPKG_SARVESHP or $TMP)
         if (!resolvedProgram && (details?.packageName || pkgName)) {
           const targetPkg = details?.packageName || pkgName;
           try {
-            const progRes = await this.btpAdapter.executeRequest({
-              path: `/sap/bc/adt/repository/informationsystem/search?operation=quickSearch&query=${encodeURIComponent('*')}&objectType=PROG&packageName=${encodeURIComponent(targetPkg)}&maxResults=50`,
+            const prefixTokens = cleanTcode.split('_').filter(Boolean);
+            const progPrefixQuery = prefixTokens.length >= 2
+              ? `${prefixTokens.slice(0, 2).join('_')}*`
+              : `${cleanTcode.slice(0, 8)}*`;
+            let progRes = await this.btpAdapter.executeRequest({
+              path: `/sap/bc/adt/repository/informationsystem/search?operation=quickSearch&query=${encodeURIComponent(progPrefixQuery)}&objectType=PROG&packageName=${encodeURIComponent(targetPkg)}&maxResults=100`,
               method: 'GET',
               headers: { Accept: 'application/xml, text/xml, */*' }
             });
-            if (progRes?.success && typeof progRes.data === 'string') {
-              const progTags = progRes.data.match(/<adtcore:objectReference\b[^>]*\/>/gi) || [];
+            let progTags = (progRes?.success && typeof progRes.data === 'string')
+              ? (progRes.data.match(/<adtcore:objectReference\b[^>]*\/>/gi) || [])
+              : [];
+            if (progTags.length === 0) {
+              progRes = await this.btpAdapter.executeRequest({
+                path: `/sap/bc/adt/repository/informationsystem/search?operation=quickSearch&query=${encodeURIComponent('*')}&objectType=PROG&packageName=${encodeURIComponent(targetPkg)}&maxResults=100`,
+                method: 'GET',
+                headers: { Accept: 'application/xml, text/xml, */*' }
+              });
+              progTags = (progRes?.success && typeof progRes.data === 'string')
+                ? (progRes.data.match(/<adtcore:objectReference\b[^>]*\/>/gi) || [])
+                : [];
+            }
+            if (progTags.length > 0) {
               const progNames = progTags
                 .map((t) => t.match(/adtcore:name="([^"]+)"/i)?.[1]?.trim().toUpperCase())
                 .filter(Boolean);
