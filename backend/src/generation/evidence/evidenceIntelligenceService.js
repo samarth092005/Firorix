@@ -501,11 +501,30 @@ export class EvidenceIntelligenceService {
           ...existingQuestions,
           ...openQuestions.filter((q) => !seenQIds.has(q.questionId || q.id))
         ];
+        const nowIso = new Date().toISOString();
+        const preservedSourceTypes = new Set(['SCREENSHOT', 'S21_ABAP', 'MANUAL_INPUT', 'FIT_GAP_FINDING', 'HUMAN_EDITED']);
+        const updatedExistingItems = newRequirements.length > 0
+          ? existingItems.map((r) =>
+              !r.isSuperseded &&
+              r.status === 'DRAFT' &&
+              !r.humanEdited &&
+              !preservedSourceTypes.has(String(r.sourceType || '').toUpperCase())
+                ? { ...r, isSuperseded: true, supersededReason: 'Superseded by screenshot-extracted requirements', supersededAt: nowIso }
+                : r
+            )
+          : existingItems;
+        const currentUiPrefs = updatedProject.requirementsSpec?.uiPreferences || {};
+        const hasTabsOrWizard = allFindings.some((f) => f.type === 'TAB' || /step|wizard/i.test(String(f.value?.label || f.value?.title || '')));
+        const nextUiPrefs =
+          currentUiPrefs.floorplan === 'FREESTYLE_WIZARD' && !hasTabsOrWizard
+            ? { ...currentUiPrefs, floorplan: 'LIST_REPORT_OBJECT_PAGE' }
+            : currentUiPrefs;
         await this.evidence.projectStore.updateProject(projectId, {
           requirementsSpec: {
             ...(updatedProject.requirementsSpec || {}),
-            items: [...existingItems, ...newRequirements],
-            clarificationQuestions: mergedQuestions
+            items: [...updatedExistingItems, ...newRequirements],
+            clarificationQuestions: mergedQuestions,
+            uiPreferences: nextUiPrefs
           }
         }, user);
       }

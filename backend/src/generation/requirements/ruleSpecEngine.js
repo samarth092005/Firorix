@@ -422,6 +422,88 @@ export function synthesizeAsIsRequirements(findings = [], entityFields = [], exi
     });
   }
 
+  // 2b. Display & Filter / Value Help / Action requirements from screenshot fields, tables & buttons
+  const screenFieldLabels = [...new Set(
+    findings
+      .filter((f) => (f.type === 'SCREEN_FIELD' || f.type === 'FIELD_DEFINITION') && f.value?.label)
+      .map((f) => String(f.value.label).trim())
+      .filter(Boolean)
+  )];
+  const tableColumns = [...new Set(
+    findings
+      .filter((f) => f.type === 'TABLE' && Array.isArray(f.value?.columns))
+      .flatMap((f) => f.value.columns)
+      .map((c) => String(c || '').trim())
+      .filter(Boolean)
+  )];
+  const allDataLabels = [...new Set([...screenFieldLabels, ...tableColumns])].slice(0, 14);
+  if (allDataLabels.length > 0) {
+    const key = `asisdisplay${allDataLabels.slice(0, 4).join('').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 40)}`;
+    if (!existingKeys.has(key)) {
+      existingKeys.add(key);
+      newRequirements.push({
+        requirementId: `REQ-ASIS-DISP-${newRequirements.length + 1}`,
+        title: `Display & Filter Screen Data (${allDataLabels.slice(0, 4).join(', ')})`,
+        description: `Display and filter extracted screen/table fields: ${allDataLabels.join(', ')}.`,
+        category: 'FUNCTIONAL',
+        priority: 'MUST_HAVE',
+        status: 'DRAFT',
+        sourceType: 'SCREENSHOT',
+        evidenceKey: key,
+        acceptanceCriteria: [
+          `Fiori UI exposes ${allDataLabels.slice(0, 6).join(', ')} with search and filtering.`
+        ]
+      });
+    }
+  }
+
+  const f4Labels = [...new Set(
+    findings
+      .filter((f) => (f.type === 'SCREEN_FIELD' || f.type === 'FIELD_DEFINITION') && f.value?.f4Help && f.value?.label)
+      .map((f) => String(f.value.label).trim())
+      .filter(Boolean)
+  )];
+  if (f4Labels.length > 0) {
+    const key = `asisf4${f4Labels.join('').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 40)}`;
+    if (!existingKeys.has(key)) {
+      existingKeys.add(key);
+      newRequirements.push({
+        requirementId: `REQ-ASIS-F4-${newRequirements.length + 1}`,
+        title: `Value Help (F4) for ${f4Labels.join(', ')}`,
+        description: `Provide F4 search/value help selection for ${f4Labels.join(', ')}.`,
+        category: 'UI',
+        priority: 'SHOULD_HAVE',
+        status: 'DRAFT',
+        sourceType: 'SCREENSHOT',
+        evidenceKey: key,
+        acceptanceCriteria: [`Value help dialog or dropdown available for ${f4Labels.join(', ')}.`]
+      });
+    }
+  }
+
+  const actionLabels = [...new Set(
+    findings
+      .filter((f) => f.type === 'ACTION_CANDIDATE' && (f.value?.label || f.text))
+      .map((f) => String(f.value?.label || f.text).trim())
+      .filter(Boolean)
+  )];
+  for (const actLabel of actionLabels) {
+    const key = `asisaction${actLabel.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 40)}`;
+    if (existingKeys.has(key)) continue;
+    existingKeys.add(key);
+    newRequirements.push({
+      requirementId: `REQ-ASIS-ACT-${newRequirements.length + 1}`,
+      title: actLabel,
+      description: `Execute "${actLabel}" action captured from SAP GUI toolbar/screen.`,
+      category: 'ACTION',
+      priority: 'MUST_HAVE',
+      status: 'DRAFT',
+      sourceType: 'SCREENSHOT',
+      evidenceKey: key,
+      acceptanceCriteria: [`Action "${actLabel}" executes cleanly and persists updated state.`]
+    });
+  }
+
   // 3. Status lifecycle & Open Questions from status indicators
   const statusTokens = [...new Set(
     findings

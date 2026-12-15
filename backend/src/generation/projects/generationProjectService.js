@@ -402,10 +402,15 @@ export class GenerationProjectService {
     const standardAnalysisDdicTables = extractDdicTablesFromStandardAnalysis(standardTransactionAnalysis);
     const effectiveDdicTables = (s21Extraction?.tables?.length ? s21Extraction.tables : standardAnalysisDdicTables) || [];
 
+    const isCustomZOrY = /^[ZY]/i.test(cleanTcode);
+    const hasCustomEvidenceOrContext =
+      effectiveDdicTables.length > 0 ||
+      Boolean(effectiveScreenshotBase64) ||
+      Boolean(effectiveBusinessContextText);
     const shouldAttemptAi =
       payload.useArchetype !== false &&
       payload.useAi !== false &&
-      (effectiveDdicTables.length === 0 || /^[ZY]/i.test(cleanTcode) || payload.useAi === true || Boolean(effectiveScreenshotBase64) || Boolean(effectiveBusinessContextText));
+      (payload.useAi === true || hasCustomEvidenceOrContext || !isCustomZOrY);
 
     let aiBlueprint = null;
     if (shouldAttemptAi) {
