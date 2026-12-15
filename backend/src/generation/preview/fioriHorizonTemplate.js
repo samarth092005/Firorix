@@ -1743,9 +1743,13 @@ export function buildInteractiveFioriPreviewHtml(project, serviceBasePath = '') 
       loadChildEntities(item);
     }
 
+    function closeChildModal() {
+      const m = document.getElementById('childDetailModal');
+      if (m) m.remove();
+    }
+
     function openChildObjectPage(childMeta, childRow, parentRow) {
-      const existing = document.getElementById('childDetailModal');
-      if (existing) existing.remove();
+      closeChildModal();
       const childActions = ACTION_RULES.filter(ar => ar.targetEntity === childMeta.name);
       const isCancelled = Boolean(childRow.Cancelled === true || childRow.Cancelled === 'X' || childRow.Cancelled === 'true');
       const modal = document.createElement('div');
@@ -1761,9 +1765,9 @@ export function buildInteractiveFioriPreviewHtml(project, serviceBasePath = '') 
         return '<button class="fiori-btn fiori-btn-primary" id="childActBtn_' + ar.actionLabel.replace(/[^a-zA-Z0-9]/g, '') + '" ' + disabledAttr + '>' + ar.actionLabel + '</button>';
       }).join(' ');
       modal.innerHTML = '<div class="fiori-dialog" style="max-width:640px;width:90%">'
-        + '<div class="fiori-dialog-header"><span>' + (childMeta.businessName || childMeta.name) + ' Details</span><button class="fiori-btn fiori-btn-secondary" onclick="document.getElementById(\'childDetailModal\').remove()">Close</button></div>'
+        + '<div class="fiori-dialog-header"><span>' + (childMeta.businessName || childMeta.name) + ' Details</span><button class="fiori-btn fiori-btn-secondary" onclick="closeChildModal()">Close</button></div>'
         + '<div class="fiori-dialog-body"><div class="fiori-form-grid">' + rowsHtml + '</div></div>'
-        + '<div class="fiori-dialog-footer">' + btnsHtml + ' <button class="fiori-btn fiori-btn-secondary" onclick="document.getElementById(\'childDetailModal\').remove()">Back</button></div>'
+        + '<div class="fiori-dialog-footer">' + btnsHtml + ' <button class="fiori-btn fiori-btn-secondary" onclick="closeChildModal()">Back</button></div>'
         + '</div>';
       document.body.appendChild(modal);
       childActions.forEach(ar => {
