@@ -450,9 +450,11 @@ export function generateBehaviorDefinition(project, architecture) {
         ? 'abap.dats'
         : p.type === 'abap.int4'
           ? 'abap.int4'
-          : p.type === 'abap.dec'
-            ? 'abap.dec(13,3)'
-            : 'abap.char(120)';
+          : String(p.type || '').startsWith('abap.dec(')
+            ? p.type
+            : p.type === 'abap.dec'
+              ? 'abap.dec(13,3)'
+              : 'abap.char(120)';
       return `  @EndUserText.label: '${pLabel}'\n  ${pName} : ${pType};`;
     }).join('\n');
     const abstractCds = `@EndUserText.label: 'Action Parameters: ${String(label || '').replace(/'/g, "''")}'\ndefine abstract entity ${paramEntityName}\n{\n${fieldLines}\n}\n`;

@@ -190,7 +190,7 @@ function ensureReferenceFields(fields) {
   const out = [...fields];
   const hasCurr = out.some((f) => String(f.type || '').toLowerCase() === 'abap.curr');
   if (hasCurr) {
-    let cuky = out.find((f) => String(f.type || '').toLowerCase() === 'abap.cuky');
+    let cuky = out.find((f) => String(f.type || '').toLowerCase() === 'abap.cuky' || /^(currency|currencycode|waers)$/i.test(f.name || ''));
     if (!cuky) {
       cuky = {
         name: 'Currency',

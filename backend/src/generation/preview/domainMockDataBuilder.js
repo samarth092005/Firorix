@@ -339,6 +339,7 @@ export function buildProjectMockDataMap(project, rootCount = 15, childrenPerRoot
 
   const rootEntity = entities.find((e) => e.entityType === 'ROOT' || e.isRoot) || entities[0];
   const rootKeys = (rootEntity.fields || []).filter((f) => f.isKey);
+  const rootUuidField = (rootEntity.fields || []).find((f) => f.type === 'sysuuid_x16' || /uuid$/i.test(f.name || '')) || rootKeys[0] || rootEntity.fields?.[0];
   const rootKeyField = rootKeys[0] || rootEntity.fields?.[0];
   const resolvedSpec = project?.requirementsSpec?.items?.length ? resolveProjectRuleSpecs(project) : { rules: [] };
   const calcRules = (resolvedSpec?.rules || []).filter((r) => r.ruleType === 'CALCULATION');
@@ -376,16 +377,22 @@ export function buildProjectMockDataMap(project, rootCount = 15, childrenPerRoot
     for (let pIdx = 0; pIdx < rootRows.length; pIdx++) {
       const parentRow = rootRows[pIdx];
       const parentVal = parentKeySource ? parentRow[parentKeySource] : null;
+      const parentUuidVal = rootUuidField ? parentRow[rootUuidField.name] : parentVal;
       for (let c = 0; c < childrenPerRoot; c++) {
         const cRow = {};
         for (const f of ent.fields || []) {
-          if (f.name === parentKeyTarget && parentVal !== undefined && parentVal !== null) {
+          if (/^parent_?uuid$/i.test(f.name) || String(f.semanticRole || '').toUpperCase() === 'PARENT_KEY') {
+            cRow[f.name] = parentUuidVal ?? parentVal;
+          } else if (f.name === parentKeyTarget && parentVal !== undefined && parentVal !== null) {
             cRow[f.name] = parentVal;
           } else if (rootKeyNames.has(f.name) && parentRow[f.name] !== undefined) {
             cRow[f.name] = parentRow[f.name];
           } else {
             cRow[f.name] = resolveDomainFieldValue(f, globalChildIdx, tcode, parentVal);
           }
+        }
+        if (parentUuidVal !== undefined && parentUuidVal !== null && cRow.ParentUUID === undefined) {
+          cRow.ParentUUID = parentUuidVal;
         }
         // Also propagate association mapping keys even if not explicitly in ent.fields
         for (const m of rel?.mapping || []) {

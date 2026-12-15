@@ -1980,10 +1980,6 @@ export function buildInteractiveFioriPreviewHtml(project, serviceBasePath = '') 
         showToast('Select at least one record first to run: ' + actionLabel);
         return;
       }
-      if (!statusField) {
-        showToast('Executed: ' + actionLabel);
-        return;
-      }
       let updatedCount = 0;
       for (const targetKey of targetKeys) {
         const rec = items.find(it => String(it[KEY_FIELD_NAME]) === String(targetKey));
@@ -2023,19 +2019,38 @@ export function buildInteractiveFioriPreviewHtml(project, serviceBasePath = '') 
           continue;
         }
         const patch = {};
-        patch[statusField.name] = targetStatus;
-        if (matchedActionRule?.promptFields?.length && typeof window.prompt === 'function') {
+        if (statusField && targetStatus && targetStatus !== 'Processed') {
+          patch[statusField.name] = targetStatus;
+        }
+        const paramDefs = (matchedActionRule?.parameters && matchedActionRule.parameters.length)
+          ? matchedActionRule.parameters
+          : (matchedActionRule?.promptFields || []).map(pf => ({ name: pf, label: pf }));
+        if (paramDefs.length && typeof window.prompt === 'function') {
           let missingPrompt = false;
-          for (const pf of matchedActionRule.promptFields) {
-            const ans = window.prompt('Enter ' + pf + ' for ' + actionLabel + ' (' + targetKey + '):');
+          const paramValues = {};
+          for (const pd of paramDefs) {
+            const pName = pd.name || pd;
+            const pLabel = pd.label || pName;
+            const ans = window.prompt('Enter ' + pLabel + ' for ' + actionLabel + ' (' + targetKey + '):');
             if (!ans || !ans.trim()) {
-              showToast(pf + ' is required for ' + actionLabel + '.');
+              showToast(pLabel + ' is required for ' + actionLabel + '.');
               missingPrompt = true;
               break;
             }
-            patch[pf] = isNaN(Number(ans.trim())) ? ans.trim() : Number(ans.trim());
+            const parsedVal = isNaN(Number(ans.trim())) ? ans.trim() : Number(ans.trim());
+            paramValues[pName] = parsedVal;
+            if (rec && Object.prototype.hasOwnProperty.call(rec, pName)) patch[pName] = parsedVal;
           }
           if (missingPrompt) continue;
+          if ((matchedActionRule?.formula === 'PERCENT_REDUCE' || matchedActionRule?.formula === 'PERCENT_INCREASE') && matchedActionRule?.targetField && rec) {
+            const pct = Number(paramValues.Percent ?? Object.values(paramValues)[0] ?? 0);
+            const curVal = Number(rec[matchedActionRule.targetField] || 0);
+            const factor = matchedActionRule.formula === 'PERCENT_INCREASE' ? (100 + pct) / 100 : (100 - pct) / 100;
+            patch[matchedActionRule.targetField] = Number((curVal * factor).toFixed(2));
+          }
+        }
+        if (matchedActionRule?.flagField && matchedActionRule?.flagValue !== undefined) {
+          patch[matchedActionRule.flagField] = matchedActionRule.flagValue === 'abap_true' ? true : matchedActionRule.flagValue;
         }
         // Auto-compute Net/Actual Weight = Gross - Tare and validate Tare < Gross
         const grossF = ALL_FIELDS.find(f => /gross.*weight|grosswt/i.test(f.name));

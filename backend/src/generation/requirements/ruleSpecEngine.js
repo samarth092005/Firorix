@@ -403,14 +403,17 @@ export function resolveActionLifecycleRules(project, entityFields = []) {
     const fullText = `${label} ${desc}`.trim();
     const fullLower = fullText.toLowerCase();
 
-    // Detect if action targets a child entity by name or business label
+    // Detect if action targets a child entity by name, label, or "on the <Child> page" / "child of"
     let targetEntity = null;
     let targetFields = entityFields;
     for (const child of childEntities) {
       const cName = String(child.name || '').replace(/^Z_[IC]_/i, '');
       const cLabel = String(child.businessName || child.label || '');
       const candidates = [cName, cLabel, child.name].filter((s) => s && s.length >= 3);
-      if (candidates.some((c) => new RegExp(`\\b${c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(fullText))) {
+      if (
+        candidates.some((c) => new RegExp(`\\b${c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(fullText)) ||
+        /\bon\s+the\s+child\b|\bchild\s+of\b/i.test(fullText)
+      ) {
         targetEntity = child.name;
         targetFields = child.fields || entityFields;
         break;
@@ -502,7 +505,11 @@ export function resolveActionLifecycleRules(project, entityFields = []) {
       const flagField = flagMatch
         ? (matchPhraseToField(flagMatch[1], targetFields) || findField(targetFields, [/cancel/i, /status/i]))
         : findField(targetFields, [/is.*cancel|cancelled/i]);
-      const flagValue = flagMatch ? flagMatch[2] : (flagField && /cancel/i.test(flagField) ? 'X' : null);
+      const rawFlagVal = flagMatch ? flagMatch[2] : (flagField && /cancel/i.test(flagField) ? 'abap_true' : null);
+      const flagValue = rawFlagVal && /^(true|x|abap_true)$/i.test(rawFlagVal) ? 'abap_true' : rawFlagVal;
+      const decrementParentField = targetEntity
+        ? findField(entityFields, [/occupied.*econ/i, /occupied/i, /booked/i])
+        : null;
       if (flagField && flagValue) {
         return {
           actionLabel: label,
@@ -510,6 +517,7 @@ export function resolveActionLifecycleRules(project, entityFields = []) {
           targetEntity,
           flagField,
           flagValue,
+          ...(decrementParentField ? { decrementParentField } : {}),
           blockedFromFlag: { field: flagField, value: flagValue },
           targetStatus: flagValue,
           blockedMessage: `${label} is disabled when ${flagField} is already ${flagValue}.`

@@ -55,12 +55,26 @@ export function generateFioriAnnotationsXml(project, architecture, uiConfig = {}
   xml += `          <Record Type="UI.HeaderInfoType">\n`;
   xml += `            <PropertyValue Property="TypeName" String="${typeLabel}"/>\n`;
   xml += `            <PropertyValue Property="TypeNamePlural" String="${/s$/i.test(typeLabel) ? typeLabel : `${typeLabel}s`}"/>\n`;
-  const titleField = fields.find((f) => f.semanticRole === 'DOCUMENT_NUMBER' || f.isKey)?.name || fields[0]?.name || 'ID';
+  const businessKeys = fields.filter((f) => f.isKey && !/uuid$/i.test(f.name || '') && f.type !== 'sysuuid_x16');
+  const titleField = fields.find((f) => f.semanticRole === 'DOCUMENT_NUMBER')?.name
+    || businessKeys[0]?.name
+    || fields.find((f) => f.isKey)?.name
+    || fields[0]?.name
+    || 'ID';
+  const descField = businessKeys[1]?.name
+    || fields.find((f) => f.name !== titleField && !/uuid$/i.test(f.name || '') && f.type !== 'sysuuid_x16')?.name;
   xml += `            <PropertyValue Property="Title">\n`;
   xml += `              <Record Type="UI.DataField">\n`;
   xml += `                <PropertyValue Property="Value" Path="${titleField}"/>\n`;
   xml += `              </Record>\n`;
   xml += `            </PropertyValue>\n`;
+  if (descField) {
+    xml += `            <PropertyValue Property="Description">\n`;
+    xml += `              <Record Type="UI.DataField">\n`;
+    xml += `                <PropertyValue Property="Value" Path="${descField}"/>\n`;
+    xml += `              </Record>\n`;
+    xml += `            </PropertyValue>\n`;
+  }
   xml += `          </Record>\n`;
   xml += `        </Annotation>\n\n`;
 
@@ -156,8 +170,14 @@ export function generateFioriAnnotationsXml(project, architecture, uiConfig = {}
     }
     xml += `            </Record>\n`;
   }
+  const appSpec = buildAppSpec(project);
+  const calcTargetFields = new Set(
+    (appSpec?.rules || [])
+      .filter((r) => r.type === 'FORMULA' && r.targetField)
+      .map((r) => r.targetField)
+  );
   const visibleCols = Array.isArray(uiPrefs.visibleColumns) && uiPrefs.visibleColumns.length > 0
-    ? fields.filter((f) => uiPrefs.visibleColumns.includes(f.name))
+    ? fields.filter((f) => uiPrefs.visibleColumns.includes(f.name) || calcTargetFields.has(f.name))
     : fields.filter((f) => !/uuid$/i.test(f.name || ''));
   const rawLineItemFields = visibleCols.length > 0 ? visibleCols : fields;
   const lineItemFields = rawLineItemFields;
@@ -233,7 +253,6 @@ export function generateFioriAnnotationsXml(project, architecture, uiConfig = {}
   xml += `        </Annotation>\n\n`;
 
   // Multi-Section Object Page UI.Facets (driven by appSpec.sections when available)
-  const appSpec = buildAppSpec(project);
   const specSections = (appSpec?.sections || []).filter((s) => Array.isArray(s.fields) && s.fields.length > 0);
   const TECH_FIELD_NAMES = new Set(['CreatedBy', 'CreatedAt', 'LastChangedBy', 'LastChangedAt', 'LocalLastChangedAt']);
   const nonTechFields = fields.filter((f) => !TECH_FIELD_NAMES.has(f.name) && !/uuid$/i.test(f.name || '') && f.type !== 'sysuuid_x16');
@@ -330,11 +349,6 @@ export function generateFioriAnnotationsXml(project, architecture, uiConfig = {}
   xml += `      </Annotations>\n`;
 
   // Common.Label annotations for Filter Bar (SelectionFields) & Properties (+ read-only for calculated fields)
-  const calcTargetFields = new Set(
-    (appSpec?.rules || [])
-      .filter((r) => r.type === 'FORMULA' && r.targetField)
-      .map((r) => r.targetField)
-  );
   for (const f of fields) {
     const lbl = resolveLabel(f);
     xml += `      <Annotations Target="${serviceName}.${rootEntity.name}/${f.name}">\n`;

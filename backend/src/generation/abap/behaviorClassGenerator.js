@@ -189,11 +189,19 @@ export function generateBehaviorImplementationClass(project, architecture, optio
   code += `  ENDMETHOD.\n\n`;
 
   if (featureControlledActions.length > 0) {
-    const featStatusField = (rootEntity.fields || []).find((f) => f.semanticRole === 'STATUS' || /status/i.test(f.name || ''))?.name || 'Status';
+    const featRules = featureControlledActions.map((fa) => actionRules.find((x) => String(x.actionLabel || '').toLowerCase() === String(fa.title || '').toLowerCase())).filter(Boolean);
+    const readFieldsSet = new Set();
+    const fallbackStatusField = (rootEntity.fields || []).find((f) => f.semanticRole === 'STATUS' || /status/i.test(f.name || ''))?.name || 'Status';
+    for (const ar of featRules) {
+      if (ar.blockedFromFlag?.field) readFieldsSet.add(sanitizeAbapIdent(ar.blockedFromFlag.field, 'Cancelled'));
+      else readFieldsSet.add(fallbackStatusField);
+    }
+    const featReadFields = [...readFieldsSet].join(' ');
+    const featEntityLower = (featRules.find((ar) => ar.targetEntity)?.targetEntity || rootEntity.name).toLowerCase();
     code += `  METHOD get_instance_features.\n`;
     code += `    READ ENTITIES OF ${rootInterfaceName.toLowerCase()} IN LOCAL MODE\n`;
-    code += `      ENTITY ${rootEntity.name.toLowerCase()}\n`;
-    code += `      FIELDS ( ${featStatusField} ) WITH CORRESPONDING #( keys )\n`;
+    code += `      ENTITY ${featEntityLower}\n`;
+    code += `      FIELDS ( ${featReadFields} ) WITH CORRESPONDING #( keys )\n`;
     code += `      RESULT DATA(lt_entities).\n\n`;
     code += `    result = VALUE #( FOR ls_ent IN lt_entities (\n`;
     code += `      %tky = ls_ent-%tky\n`;
@@ -201,15 +209,15 @@ export function generateBehaviorImplementationClass(project, architecture, optio
       const mName = toAbapMethodName('execute', fa.title).toLowerCase();
       const ar = actionRules.find((x) => String(x.actionLabel || '').toLowerCase() === String(fa.title || '').toLowerCase());
       if (ar?.allowedFrom?.length) {
-        const conds = ar.allowedFrom.map((s) => `ls_ent-${featStatusField} = '${String(s).replace(/'/g, "''")}'`).join(' OR ');
+        const conds = ar.allowedFrom.map((s) => `ls_ent-${fallbackStatusField} = '${String(s).replace(/'/g, "''")}'`).join(' OR ');
         code += `      %action-${mName} = COND #( WHEN ${conds} THEN if_abap_behv=>fc-o-enabled ELSE if_abap_behv=>fc-o-disabled )\n`;
       } else if (ar?.blockedFrom?.length) {
-        const conds = ar.blockedFrom.map((s) => `ls_ent-${featStatusField} = '${String(s).replace(/'/g, "''")}'`).join(' OR ');
+        const conds = ar.blockedFrom.map((s) => `ls_ent-${fallbackStatusField} = '${String(s).replace(/'/g, "''")}'`).join(' OR ');
         code += `      %action-${mName} = COND #( WHEN ${conds} THEN if_abap_behv=>fc-o-disabled ELSE if_abap_behv=>fc-o-enabled )\n`;
       } else if (ar?.blockedFromFlag?.field && ar?.blockedFromFlag?.value) {
-        const fField = sanitizeAbapIdent(ar.blockedFromFlag.field, featStatusField);
-        const fVal = String(ar.blockedFromFlag.value).replace(/'/g, "''");
-        code += `      %action-${mName} = COND #( WHEN ls_ent-${fField} = '${fVal}' THEN if_abap_behv=>fc-o-disabled ELSE if_abap_behv=>fc-o-enabled )\n`;
+        const fField = sanitizeAbapIdent(ar.blockedFromFlag.field, 'Cancelled');
+        const rhs = ar.blockedFromFlag.value === 'abap_true' ? 'abap_true' : `'${String(ar.blockedFromFlag.value).replace(/'/g, "''")}'`;
+        code += `      %action-${mName} = COND #( WHEN ls_ent-${fField} = ${rhs} THEN if_abap_behv=>fc-o-disabled ELSE if_abap_behv=>fc-o-enabled )\n`;
       }
     }
     code += `    ) ).\n`;
@@ -466,9 +474,12 @@ export function generateBehaviorImplementationClass(project, architecture, optio
         } else if (cr.formula === 'MULTIPLY') {
           code += `      ls_upd-${cr.targetField} = <ls_ent>-${cr.leftField} * <ls_ent>-${cr.rightField}.\n`;
         } else if (cr.formula === 'DIVIDE' || cr.formula === 'PERCENT_RATIO') {
-          const f = cr.formula === 'PERCENT_RATIO' ? ' * 100' : '';
           code += `      IF <ls_ent>-${cr.rightField} <> 0.\n`;
-          code += `        ls_upd-${cr.targetField} = <ls_ent>-${cr.leftField} / <ls_ent>-${cr.rightField}${f}.\n`;
+          if (cr.formula === 'PERCENT_RATIO') {
+            code += `        ls_upd-${cr.targetField} = <ls_ent>-${cr.leftField} * 100 / <ls_ent>-${cr.rightField}.\n`;
+          } else {
+            code += `        ls_upd-${cr.targetField} = <ls_ent>-${cr.leftField} / <ls_ent>-${cr.rightField}.\n`;
+          }
           code += `      ENDIF.\n`;
         } else if (cr.formula === 'PERCENT_DIFF') {
           code += `      IF <ls_ent>-${cr.rightField} > 0.\n`;
@@ -576,17 +587,31 @@ export function generateBehaviorImplementationClass(project, architecture, optio
       code += `      %param = CORRESPONDING #( ls_updated )\n`;
       code += `    ) ).\n`;
     } else if (matchedRule?.flagField && matchedRule?.flagValue) {
-      const fField = sanitizeAbapIdent(matchedRule.flagField, '');
-      const fVal = String(matchedRule.flagValue).replace(/'/g, "''");
+      const fField = sanitizeAbapIdent(matchedRule.flagField, 'Cancelled');
+      const rhs = matchedRule.flagValue === 'abap_true' ? 'abap_true' : `'${String(matchedRule.flagValue).replace(/'/g, "''")}'`;
       code += `    MODIFY ENTITIES OF ${rootInterfaceName.toLowerCase()} IN LOCAL MODE\n`;
       code += `      ENTITY ${targetEntLower}\n`;
       code += `      UPDATE FIELDS ( ${fField} )\n`;
       code += `      WITH VALUE #( FOR ls_ent IN lt_entities (\n`;
       code += `        %tky = ls_ent-%tky\n`;
-      code += `        ${fField} = '${fVal}'\n`;
+      code += `        ${fField} = ${rhs}\n`;
       code += `      ) )\n`;
       code += `      FAILED DATA(lt_mod_failed)\n`;
       code += `      REPORTED DATA(lt_mod_reported).\n\n`;
+      if (matchedRule.decrementParentField && matchedRule.targetEntity) {
+        const decField = sanitizeAbapIdent(matchedRule.decrementParentField, 'OccupiedEcon');
+        code += `    READ ENTITIES OF ${rootInterfaceName.toLowerCase()} IN LOCAL MODE\n`;
+        code += `      ENTITY ${targetEntLower} BY \\_${rootEntity.name.toLowerCase()}\n`;
+        code += `      FIELDS ( ${decField} ) WITH CORRESPONDING #( keys )\n`;
+        code += `      RESULT DATA(lt_parents).\n\n`;
+        code += `    MODIFY ENTITIES OF ${rootInterfaceName.toLowerCase()} IN LOCAL MODE\n`;
+        code += `      ENTITY ${rootEntity.name.toLowerCase()}\n`;
+        code += `      UPDATE FIELDS ( ${decField} )\n`;
+        code += `      WITH VALUE #( FOR ls_parent IN lt_parents WHERE ( ${decField} > 0 ) (\n`;
+        code += `        %tky = ls_parent-%tky\n`;
+        code += `        ${decField} = ls_parent-${decField} - 1\n`;
+        code += `      ) ).\n\n`;
+      }
       code += `    READ ENTITIES OF ${rootInterfaceName.toLowerCase()} IN LOCAL MODE\n`;
       code += `      ENTITY ${targetEntLower}\n`;
       code += `      ALL FIELDS WITH CORRESPONDING #( keys )\n`;

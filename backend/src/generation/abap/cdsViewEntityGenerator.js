@@ -121,14 +121,19 @@ export function generateCdsEntities(project, architecture) {
       }
     }
 
-    // If child, add association to parent using actual root key
+    // If child, add association to parent using ParentUUID -> RootUUID (never join ItemNo to root UUID)
     if (!isRoot && parentRel) {
       const parentNames = entityNames.get(parentRel.sourceEntityId);
       const parentCds = parentNames?.interfaceName || rootInterfaceName;
-      const rootKeyField = (rootEntity.fields || []).find((f) => f.isKey)?.name || `${rootEntity.name}UUID`;
-      const parentField = parentRel.mapping?.[0]?.sourceField || rootKeyField;
-      const childParentKey = (ent.fields || []).find((f) => f.semanticRole === 'PARENT_KEY' || f.name === parentField || /^parent_?uuid$/i.test(f.name))?.name || parentField;
-      const childField = parentRel.mapping?.[0]?.targetField || childParentKey;
+      const rootUuidField = (rootEntity.fields || []).find((f) => f.type === 'sysuuid_x16' || /uuid$/i.test(f.name))?.name
+        || (rootEntity.fields || []).find((f) => f.isKey)?.name
+        || `${rootEntity.name}UUID`;
+      const childParentKey = (ent.fields || []).find((f) => f.semanticRole === 'PARENT_KEY' || /^parent_?uuid$/i.test(f.name))?.name || 'ParentUUID';
+      const mappedSource = parentRel.mapping?.[0]?.sourceField;
+      const mappedTarget = parentRel.mapping?.[0]?.targetField;
+      const isBadItemJoin = mappedTarget && (/itemno|itemid|lineitem|bookingid/i.test(mappedTarget) || (/uuid/i.test(rootUuidField) && !/uuid/i.test(mappedTarget)));
+      const parentField = (!mappedSource || isBadItemJoin) ? rootUuidField : mappedSource;
+      const childField = (!mappedTarget || isBadItemJoin) ? childParentKey : mappedTarget;
       cds += `  association to parent ${parentCds} as _${rootEntity.name}\n`;
       cds += `    on $projection.${childField} = _${rootEntity.name}.${parentField}\n`;
     }

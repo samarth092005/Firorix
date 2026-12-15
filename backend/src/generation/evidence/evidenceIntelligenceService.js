@@ -650,23 +650,47 @@ export class EvidenceIntelligenceService {
       };
       const items = [...register.items];
       items[index] = nextItem;
-      await this.evidence.projectStore.updateProject(projectId, {
+      const updatePatch = {
         evidenceRegister: { ...register, items, revision: (register.revision || 1) + 1, updatedAt: now }
-      }, user);
+      };
+      if (target === FINDING_REVIEW_STATUSES.REJECTED) {
+        const v = original.correctedValue || original.value || {};
+        const rejectedLabels = new Set(
+          [v.name, v.label, ...(Array.isArray(v.columns) ? v.columns : [])]
+            .filter(Boolean)
+            .map((s) => String(s).toLowerCase().replace(/[^a-z0-9]/g, ''))
+        );
+        const curCols = project.requirementsSpec?.uiPreferences?.visibleColumns;
+        if (rejectedLabels.size > 0 && Array.isArray(curCols) && curCols.length > 0) {
+          const filteredCols = curCols.filter(
+            (c) => !rejectedLabels.has(String(c).toLowerCase().replace(/[^a-z0-9]/g, ''))
+          );
+          if (filteredCols.length !== curCols.length) {
+            updatePatch.requirementsSpec = {
+              ...(project.requirementsSpec || {}),
+              uiPreferences: {
+                ...(project.requirementsSpec?.uiPreferences || {}),
+                visibleColumns: filteredCols
+              }
+            };
+          }
+        }
+      }
+      await this.evidence.projectStore.updateProject(projectId, updatePatch, user);
       return updated;
     });
   }
 
   // ---------------------------------------------------------- intelligence
 
-  /** All usable findings of a project (rejected findings and evidence excluded, cross-screen deduplicated). */
-  collectFindings(project) {
+  /** All usable findings of a project (rejected findings and evidence excluded unless includeRejected=true, cross-screen deduplicated). */
+  collectFindings(project, { includeRejected = false } = {}) {
     const register = this.evidence._register(project);
     const raw = [];
     for (const item of register.items) {
       if ([EVIDENCE_REVIEW_STATUSES.WITHDRAWN, EVIDENCE_REVIEW_STATUSES.REJECTED].includes(item.reviewStatus)) continue;
       for (const f of item.extraction?.findings || []) {
-        if (f.reviewStatus === FINDING_REVIEW_STATUSES.REJECTED) continue;
+        if (!includeRejected && f.reviewStatus === FINDING_REVIEW_STATUSES.REJECTED) continue;
         raw.push({ ...f, effectiveValue: f.correctedValue || f.value, evidenceFilename: item.originalFilename });
       }
     }
@@ -808,7 +832,7 @@ export class EvidenceIntelligenceService {
   async getIntelligence(projectId, user) {
     const project = await this.evidence._getProject(projectId, user);
     const register = this.evidence._register(project);
-    const findings = this.collectFindings(project);
+    const findings = this.collectFindings(project, { includeRejected: true });
     const requirements = project.requirementsSpec?.items || [];
     const byType = {};
     const byConfidence = {};

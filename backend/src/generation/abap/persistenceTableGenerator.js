@@ -29,10 +29,16 @@ function mapAbapTypeToDictionary(type, length, precision, scale) {
       return 'abap.int4';
     case 'abap.int8':
       return 'abap.int8';
-    case 'abap.dec':
-      return `abap.dec(${precision || 15},${scale || 2})`;
-    case 'abap.curr':
-      return `abap.curr(${precision || 15},${scale || 2})`;
+    case 'abap.dec': {
+      const p = Math.min(31, Number(precision) || 15);
+      const s = Math.min(Math.max(0, p - 1), Number(scale) ?? 2);
+      return `abap.dec(${p},${s})`;
+    }
+    case 'abap.curr': {
+      const p = Math.min(31, Number(precision) || 15);
+      const s = Math.min(Math.max(0, p - 1), Number(scale) ?? 2);
+      return `abap.curr(${p},${s})`;
+    }
     case 'abap.quan':
       return `abap.quan(${precision || 13},${scale || 3})`;
     case 'abap.cuky':
@@ -80,21 +86,47 @@ export function generatePersistenceTables(project, architecture) {
     const lowerTable = tableName.toLowerCase();
     const rawFields = entity.fields || [];
 
-    // Ensure child tables carry parent key columns for CDS association to parent
+    // Ensure child tables carry parent_uuid (sysuuid_x16) key + child uuid key + parent key columns
     let fields = [...rawFields];
     const isTechUuidKey = (f) => Boolean(f?.isKey && (f.type === 'sysuuid_x16' || /uuid$/i.test(f.name || '')));
     const effectiveRootKeys = rootKeys.some((f) => f.isKey && !isTechUuidKey(f))
       ? rootKeys.filter((f) => !isTechUuidKey(f))
       : rootKeys;
-    if (!isRoot && effectiveRootKeys.length > 0) {
+    if (!isRoot) {
       const existingCols = new Set(fields.map((f) => toDdicFieldName(f.name)));
-      for (const pk of effectiveRootKeys) {
-        if (!existingCols.has(toDdicFieldName(pk.name))) {
-          fields.unshift({ ...pk, isKey: true, isMandatory: true });
+      if (!existingCols.has('parent_uuid')) {
+        fields.unshift({
+          name: 'ParentUUID',
+          label: 'Parent UUID',
+          type: 'sysuuid_x16',
+          length: 16,
+          isKey: true,
+          isMandatory: true,
+          semanticRole: 'PARENT_KEY'
+        });
+        existingCols.add('parent_uuid');
+      }
+      const hasChildUuidKey = fields.some((f) => f.isKey && (f.type === 'sysuuid_x16' || /uuid$/i.test(f.name || '')) && toDdicFieldName(f.name) !== 'parent_uuid');
+      if (!hasChildUuidKey) {
+        const childUuidName = `${entity.name.replace(/^Z_I_/i, '').slice(0, 14)}UUID`;
+        if (!existingCols.has(toDdicFieldName(childUuidName))) {
+          fields.splice(1, 0, {
+            name: childUuidName,
+            label: `${entity.businessName || entity.name} UUID`,
+            type: 'sysuuid_x16',
+            length: 16,
+            isKey: true,
+            isMandatory: true,
+            semanticRole: 'KEY'
+          });
         }
       }
-    }
-    if (fields.some((f) => f.isKey && !isTechUuidKey(f))) {
+      for (const pk of effectiveRootKeys) {
+        if (!existingCols.has(toDdicFieldName(pk.name))) {
+          fields.push({ ...pk, isKey: false, isMandatory: true });
+        }
+      }
+    } else if (fields.some((f) => f.isKey && !isTechUuidKey(f))) {
       fields = fields.filter((f) => !isTechUuidKey(f));
     }
 

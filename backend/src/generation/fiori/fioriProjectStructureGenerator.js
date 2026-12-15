@@ -83,15 +83,13 @@ export function generateFioriProjectScaffolding(project, architecture, uiConfig 
     ...(uiConfig || {})
   };
   const floorplan = String(uiPrefs.floorplan || '').toUpperCase();
-  const tcodeUpper = String(project.sourceTransactionCode || project.sourceTcode || project.tcode || '').trim().toUpperCase();
-  const isCustomZOrStandalone = /^Z|^Y/i.test(tcodeUpper) || String(project.origin || '').toUpperCase() === 'STANDALONE';
-  const isFreestylePattern =
+  const explicitFreestyle =
     String(uiPrefs.uiType || '').toUpperCase() === 'FREESTYLE' ||
     floorplan === 'WORKLIST' ||
     floorplan === 'ANALYTICAL_LIST_PAGE' ||
     floorplan === 'OVERVIEW_PAGE' ||
-    floorplan === 'FREESTYLE_WIZARD' ||
-    (isCustomZOrStandalone && String(uiPrefs.uiType || '').toUpperCase() !== 'FIORI_ELEMENTS_ONLY');
+    floorplan === 'FREESTYLE_WIZARD';
+  const isFreestylePattern = explicitFreestyle;
   const artifacts = [];
 
   // 1. webapp/Component.js
@@ -928,7 +926,7 @@ function findFreePort(preferredPort = 0) {
   const ACTUAL_UI_PORT = process.env.VCAP_APPLICATION ? UI_PORT : await findFreePort(UI_PORT);
   const DEST_NAME = (process.env.SAP_DESTINATION_NAME || '').trim();
   const IS_PLACEHOLDER_DEST = !DEST_NAME || DEST_NAME === '<YOUR_SAP_DESTINATION>';
-  const BACKEND_URL_ENV = (process.env.SAP_BACKEND_URL || '').trim();
+  const BACKEND_URL_ENV = (process.env.SAP_URL || process.env.SAP_BACKEND_URL || '').trim();
   const SAP_CLIENT = (process.env.SAP_CLIENT || '${project.sourceClient || '200'}').trim();
 
   let vcapServices = {};
@@ -938,7 +936,7 @@ function findFreePort(preferredPort = 0) {
   const destService = (vcapServices.destination && vcapServices.destination[0] && vcapServices.destination[0].credentials) || null;
   const connService = (vcapServices.connectivity && vcapServices.connectivity[0] && vcapServices.connectivity[0].credentials) || null;
 
-  const LIVE_SAP_MODE = Boolean((!IS_PLACEHOLDER_DEST && destService) || BACKEND_URL_ENV);
+  const LIVE_SAP_MODE = Boolean(BACKEND_URL_ENV || (process.env.VCAP_APPLICATION && !IS_PLACEHOLDER_DEST && destService));
 
   let MOCK_PORT = 0;
   let mock = null;
