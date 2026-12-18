@@ -253,6 +253,27 @@ export class TransactionRegistryProvider {
       }
 
       if (adtProbe.accessible && (!options.adtTx || !options.adtTx.found)) {
+        if (options.adtTx?.sourceError) {
+          return {
+            state: TRANSACTION_EXISTENCE_STATES.BACKEND_UNAVAILABLE,
+            exists: null,
+            sourceError: true,
+            tcode: cleanTcode,
+            classification: syntax.isCustom ? 'CUSTOM' : (syntax.pattern === 'PARTNER_NAMESPACE' ? 'PARTNER' : 'STANDARD'),
+            reason: options.adtTx.error || `ADT search for "${cleanTcode}" returned an error (SOURCE_ERROR).`,
+            provenance: 'LIVE_SAP_S21_ADT_ERROR'
+          };
+        }
+        if (options.adtTx?.accessBlocked) {
+          return {
+            state: TRANSACTION_EXISTENCE_STATES.AUTHORIZATION_BLOCKED,
+            exists: null,
+            tcode: cleanTcode,
+            classification: syntax.isCustom ? 'CUSTOM' : (syntax.pattern === 'PARTNER_NAMESPACE' ? 'PARTNER' : 'STANDARD'),
+            reason: options.adtTx.error || `ADT search for "${cleanTcode}" was blocked (HTTP ${options.adtTx.httpStatus || 403}).`,
+            provenance: 'LIVE_SAP_S21_ADT_RESTRICTED'
+          };
+        }
         // Never mark a valid SAP transaction as CONFIRMED_NON_EXISTENT solely from quickSearch miss.
         // Only return CONFIRMED_NON_EXISTENT when explicitly confirmed absent or in test fixtures.
         if (options.adtTx && options.adtTx.explicitlyNotFound) {

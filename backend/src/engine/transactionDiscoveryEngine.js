@@ -437,23 +437,24 @@ export class TransactionDiscoveryEngine {
 
       if (!isCustomNamespace) {
         return {
-          success: false,
-          statusCode: 'NOT_FOUND',
-          httpStatus: 404,
+          success: true,
+          statusCode: 'UNKNOWN_OFFLINE',
+          httpStatus: 200,
           tcode,
           transactionCode: tcode,
-          exists: false,
-          verificationStatus: 'NOT_FOUND',
+          exists: null,
+          existence: 'UNKNOWN',
+          verificationStatus: 'UNKNOWN',
           routing: {
-            workflow: 'STOP_NOT_FOUND',
+            workflow: 'STANDARD_FIORI_MATCHING',
             requiresScreenshot: false,
             requiresCustomerRequirements: false
           },
           transactionIdentity,
           description: null,
           transactionDescription: null,
-          classification: 'NON_EXISTENT',
-          classificationDetails: { conflictsDetected: [], rulesApplied: ['UNINDEXED_NON_CUSTOM_NOT_FOUND'] },
+          classification: 'STANDARD',
+          classificationDetails: { conflictsDetected: [], rulesApplied: ['UNINDEXED_OFFLINE_EXISTENCE_UNKNOWN'] },
           program: null,
           programName: null,
           package: null,
@@ -471,11 +472,10 @@ export class TransactionDiscoveryEngine {
           evidence: evidenceCollection.evidence,
           technicalEvidence: evidenceCollection.evidence,
           missingEvidence: evidenceCollection.missingEvidence,
-          errorMessage: `Transaction code "${tcode}" was not found in SAP dictionary or verified snapshot.`,
           warnings: [
-            `Transaction "${tcode}" has no entry in TSTC/TSTCT or verified snapshot.`
+            `SAP S21 is offline/unreachable and "${tcode}" is not in the local snapshot. Existence is UNKNOWN ("Not verified"); cannot confirm NOT_FOUND without a live authoritative SAP lookup.`
           ],
-          evidenceSources: ['Mock DDIC repository fixtures'],
+          evidenceSources: ['Mock DDIC repository fixtures (offline)'],
           evidenceConfidence: CONFIDENCE_LEVELS.UNKNOWN,
           provenance: PROVENANCE_CATEGORIES.UNAVAILABLE,
           canonicalProvenance: CANONICAL_PROVENANCE.UNKNOWN,

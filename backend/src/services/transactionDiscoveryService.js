@@ -153,33 +153,7 @@ export class TransactionDiscoveryService {
         }
       }
 
-      // Add custom transactions for testing/custom scope
-      const customSample = [
-        { tcode: 'ZPAY_BATCH', description: 'Custom Payment Batch Run', program: 'ZPAY_BATCH_PRG', packageName: 'ZFIN', classification: 'CUSTOM', complexity: 'HIGH', hasUserExits: true },
-        { tcode: 'ZINV_PRINT', description: 'Custom Invoice Print Utility', program: 'ZINV_PRINT_PRG', packageName: 'ZSD', classification: 'CUSTOM', complexity: 'LOW', hasUserExits: false },
-        { tcode: 'ZMM_STOCK_ADJ', description: 'Material Stock Reconciliation', program: 'ZMM_ADJUST_PRG', packageName: 'ZMM', classification: 'CUSTOM', complexity: 'MEDIUM', hasUserExits: true }
-      ];
-
-      for (const c of customSample) {
-        rawCandidates.push({
-          tcode: c.tcode,
-          description: c.description,
-          program: c.program,
-          screenNumber: '1000',
-          packageName: c.packageName,
-          originalSystem: 'LOCAL',
-          softwareComponent: 'LOCAL',
-          classification: 'CUSTOM',
-          systemId: sys?.systemId || 'S21',
-          client: sys?.client || '200',
-          language: 'EN',
-          complexity: c.complexity,
-          hasUserExits: c.hasUserExits,
-          badiCount: 1,
-          screenCount: 2,
-          authorizationObjects: ['S_TCODE', 'Z_CUSTOM_AUTH']
-        });
-      }
+      // Custom transactions must be discovered from real SAP ADT/DDIC sources (never inject hardcoded Z samples).
 
       // Filter according to scope
       let filtered = rawCandidates;
@@ -281,26 +255,7 @@ export class TransactionDiscoveryService {
           });
         }
 
-        // 4. Correlated OData Service / Gateway
-        const knownServices = STANDARD_TRANSACTION_CATALOG[tx.tcode]?.correlatedServiceKeywords || [];
-        for (const kw of knownServices) {
-          techObjects.push({
-            objectType: 'ODATA_SERVICE',
-            objectName: `${kw}_SRV`,
-            relationshipType: 'SERVICE_GATEWAY',
-            confidence: 0.90
-          });
-        }
-
-        // 5. CDS View for modern S/4HANA transactions
-        if (['F1612', 'F0771', 'F0773', 'VA01', 'ME21N'].includes(tx.tcode) || tx.tcode.startsWith('F')) {
-          techObjects.push({
-            objectType: 'CDS_VIEW',
-            objectName: `C_${tx.tcode.replace(/[^A-Za-z0-9]/g, '')}_CDS`,
-            relationshipType: 'DATA_MODEL',
-            confidence: 0.85
-          });
-        }
+        // Do not invent OData service names (${kw}_SRV) or CDS view names (C_${tx.tcode}_CDS); only persist verified objects.
 
         // Persist technical objects
         for (const obj of techObjects) {

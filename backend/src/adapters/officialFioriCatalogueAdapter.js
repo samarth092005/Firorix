@@ -627,11 +627,12 @@ export class OfficialFioriCatalogueAdapter {
           }
         }
 
-        // Check any apps in memory cache that explicitly declare this T-Code
+        // Check any apps in memory cache that explicitly declare this T-Code or use it as App ID (e.g. SAP GUI entries MMBE, F-58, FF_3)
         for (const cachedApp of this.memoryCache.values()) {
           const leading = (cachedApp.leadingTransactionCodes || []).map(t => t.toUpperCase());
           const related = (cachedApp.relatedTCodes || []).map(t => t.toUpperCase());
-          if (leading.includes(cleanTcode) || related.includes(cleanTcode)) {
+          const appIdUpper = (cachedApp.appId || '').toUpperCase();
+          if (appIdUpper === cleanTcode || leading.includes(cleanTcode) || related.includes(cleanTcode)) {
             collectedResults.push(cachedApp);
           }
         }

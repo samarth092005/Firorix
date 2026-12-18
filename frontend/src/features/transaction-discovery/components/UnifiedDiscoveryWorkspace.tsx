@@ -426,10 +426,16 @@ export const UnifiedDiscoveryWorkspace: React.FC<UnifiedDiscoveryWorkspaceProps>
           : `Clean Core RAP modernization required due to 0 standard Fiori matches in official catalogue.`
       };
 
-      // 1. Check existing assessments and sync latest discovery metadata & verdict if found
+      // 1. Check existing assessments and sync latest discovery metadata & verdict if found (keyed on tcode + systemId + client + targetRelease)
       try {
         const existingAssessments = await assessmentService.getAssessments();
-        const existing = existingAssessments.find((a) => (a?.tcode || '').trim().toUpperCase() === cleanTcode.toUpperCase());
+        const existing = existingAssessments.find(
+          (a) =>
+            (a?.tcode || '').trim().toUpperCase() === cleanTcode.toUpperCase() &&
+            (!a?.systemId || a.systemId === systemId) &&
+            (!a?.client || a.client === client) &&
+            (!a?.targetRelease || a.targetRelease === targetRelease)
+        );
         if (existing) {
           try {
             await assessmentService.updateAssessment(existing.id, {
@@ -490,27 +496,15 @@ export const UnifiedDiscoveryWorkspace: React.FC<UnifiedDiscoveryWorkspaceProps>
           : `Transaction ${cleanTcode}`
       );
 
-      // 2. Auto-create assessment if not already existing
+      // 2. Auto-create assessment if not already existing (never fabricate SAP program/package when unverified)
       let targetId = '';
       try {
-        const knownPrograms: Record<string, { program: string; package: string; description: string; role: string }> = {
-          MIGO: { program: 'SAPLMIGO', package: 'MB', description: 'Goods Movement', role: 'SAP_BR_WAREHOUSE_CLERK' },
-          ME21N: { program: 'SAPLMEGUI', package: 'ME', description: 'Create Purchase Order', role: 'SAP_BR_PURCHASER' },
-          VA01: { program: 'SAPMV45A', package: 'VA', description: 'Create Sales Order', role: 'SAP_BR_INTERNAL_SALES_REP' },
-          FB01: { program: 'SAPMF05A', package: 'FBAS', description: 'Post Document', role: 'SAP_BR_GL_ACCOUNTANT' },
-          FB50: { program: 'SAPMF05A', package: 'FBAS', description: 'Enter G/L Account Document', role: 'SAP_BR_GL_ACCOUNTANT' },
-          'F-53': { program: 'SAPMF05A', package: 'FBAS', description: 'Post Outgoing Payments - For Suppliers', role: 'SAP_BR_AP_ACCOUNTANT' },
-          'F-28': { program: 'SAPMF05A', package: 'FBAS', description: 'Post Incoming Payments - For Customers', role: 'SAP_BR_AR_ACCOUNTANT' },
-          ST22: { program: 'SAPMS380', package: 'SABP', description: 'ABAP Dump Analysis (ABAP Runtime Errors)', role: 'SAP_BR_ADMINISTRATOR' },
-          BP: { program: 'SAPLBUS_LOCATOR', package: 'BUPA', description: 'Maintain Business Partner', role: 'SAP_BR_MASTER_DATA_SPECIALIST' },
-          MIRO: { program: 'SAPLMR1M', package: 'MRM', description: 'Enter Incoming Invoice', role: 'SAP_BR_AP_ACCOUNTANT' }
-        };
-        const known = knownPrograms[cleanTcode.toUpperCase()];
-        const rawProg = metadata.programName && metadata.programName !== 'Pending DDIC Read' ? metadata.programName : null;
-        const rawPkg = metadata.packageName && metadata.packageName !== 'Pending DDIC Read' ? metadata.packageName : null;
-        const effectiveProgram = rawProg || known?.program || (cleanTcode.startsWith('Z') || cleanTcode.startsWith('Y') ? `Z_${cleanTcode}` : 'PENDING_VERIFICATION');
-        const effectivePackage = rawPkg || known?.package || (cleanTcode.startsWith('Z') || cleanTcode.startsWith('Y') ? 'Z_CUSTOM' : 'PENDING_VERIFICATION');
-        const effectiveDescription = (known?.description && tcodeDescription.startsWith('Transaction ')) ? known.description : tcodeDescription;
+        const rawProg = metadata.programName && metadata.programName !== 'Pending DDIC Read' && metadata.programName !== 'PENDING_VERIFICATION' ? metadata.programName : null;
+        const rawPkg = metadata.packageName && metadata.packageName !== 'Pending DDIC Read' && metadata.packageName !== 'PENDING_VERIFICATION' ? metadata.packageName : null;
+        const effectiveProgram = rawProg || 'PENDING_VERIFICATION';
+        const effectivePackage = rawPkg || 'PENDING_VERIFICATION';
+        const effectiveDescription = tcodeDescription;
+        const known = { role: '' };
 
         const created = await assessmentService.createAssessment({
           tcode: cleanTcode,
@@ -523,7 +517,7 @@ export const UnifiedDiscoveryWorkspace: React.FC<UnifiedDiscoveryWorkspaceProps>
           assessmentResult: resolvedAssessmentResult,
           status: 'IN_PROGRESS',
           lifecycleStatus: candidateApp ? 'MATCHING_IN_PROGRESS' : 'EVALUATION_IN_PROGRESS',
-          businessArea: known?.package === 'MB' ? 'Materials Management (MM)' : (metadata?.classification === 'CUSTOM' ? 'Custom Extension' : 'Core Enterprise Process'),
+          businessArea: effectivePackage === 'MB' ? 'Materials Management (MM)' : (metadata?.classification === 'CUSTOM' ? 'Custom Extension' : 'Core Enterprise Process'),
           classification: metadata?.classification || (cleanTcode.startsWith('Z') || cleanTcode.startsWith('Y') ? 'CUSTOM' : 'STANDARD'),
           programName: effectiveProgram,
           packageName: effectivePackage,

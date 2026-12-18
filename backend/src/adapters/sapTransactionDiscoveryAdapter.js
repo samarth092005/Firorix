@@ -758,6 +758,9 @@ export class SapTransactionDiscoveryAdapter {
 
     try {
       let bestTag = null;
+      let anyHttp200 = false;
+      let sourceError = null;
+      let accessBlocked = null;
       for (const searchPath of searchPaths) {
         const response = await this.btpAdapter.executeRequest({
           path: searchPath,
@@ -768,7 +771,26 @@ export class SapTransactionDiscoveryAdapter {
         });
 
         console.info(`[S21 ADT Search] tcode=${cleanTcode} path=${searchPath} httpStatus=${response?.httpStatus} success=${Boolean(response?.success)}`);
-        if (response && response.success && response.data) {
+        if (response?.httpStatus === 401 || response?.httpStatus === 403) {
+          accessBlocked = {
+            httpStatus: response.httpStatus,
+            error: response.errorMessage || `ADT search returned HTTP ${response.httpStatus}`
+          };
+          continue;
+        }
+        if (!response || !response.success) {
+          const status = Number(response?.httpStatus || 0);
+          if (status >= 500 || status === 0 || response?.error) {
+            sourceError = {
+              httpStatus: status || 500,
+              error: response?.errorMessage || `ADT search failed with HTTP ${status || 'error'}`
+            };
+          }
+          continue;
+        }
+
+        anyHttp200 = true;
+        if (response.data) {
           const raw = typeof response.data === 'string' ? response.data : JSON.stringify(response.data);
           const tagRegex = /<adtcore:objectReference\b[^>]*\/>/gi;
           const tags = raw.match(tagRegex) || [];
@@ -782,9 +804,6 @@ export class SapTransactionDiscoveryAdapter {
               if (type.startsWith('TRAN')) {
                 bestTag = tag;
                 break;
-              }
-              if (!bestTag) {
-                bestTag = tag;
               }
             }
           }
@@ -886,9 +905,34 @@ export class SapTransactionDiscoveryAdapter {
         };
       }
 
+      if (sourceError) {
+        return {
+          found: false,
+          sourceError: true,
+          httpStatus: sourceError.httpStatus,
+          error: sourceError.error
+        };
+      }
+      if (accessBlocked) {
+        return {
+          found: false,
+          accessBlocked: true,
+          httpStatus: accessBlocked.httpStatus,
+          error: accessBlocked.error
+        };
+      }
+      if (!anyHttp200) {
+        return {
+          found: false,
+          sourceError: true,
+          httpStatus: 500,
+          error: 'ADT search did not return an HTTP 200 response.'
+        };
+      }
+
       return { found: false, explicitlyNotFound: true };
-    } catch {
-      return { found: false };
+    } catch (err) {
+      return { found: false, sourceError: true, error: err?.message || 'ADT search failed' };
     }
   }
 
