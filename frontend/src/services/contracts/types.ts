@@ -538,6 +538,8 @@ export interface GenerationHandoffPayload {
   proposedAppType?: string;
   cleanCoreJustification?: string;
   currentStage?: string;
+  standardTransactionAnalysis?: any;
+  s21Extraction?: any;
 }
 
 export type ChecklistItemStatus = 'VERIFIED' | 'PENDING' | 'BLOCKED' | 'NOT_APPLICABLE' | 'NOT_VERIFIED';

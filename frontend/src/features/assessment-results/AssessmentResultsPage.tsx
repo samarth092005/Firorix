@@ -237,15 +237,22 @@ export const AssessmentResultsPage: React.FC = () => {
             }
             return rawAction;
           };
-          const finalRec: AssessmentRecommendation = hasNoStandardApp
-            ? {
-                ...rec,
-                recommendedAction: sanitizeAction(rec.recommendedAction),
-                outcome: 'BUILD',
-                canonicalOutcome: 'BUILD',
-                businessOutcome: 'BUILD'
-              }
-            : target.recommendation?.outcome
+          const backendOutcome = target.recommendation?.outcome;
+          const isBackendHoldState =
+            target?.status !== 'APPROVED' &&
+            (backendOutcome === 'REVIEW' ||
+              backendOutcome === 'PENDING_VERIFICATION' ||
+              backendOutcome === 'INSUFFICIENT_EVIDENCE');
+          const finalRec: AssessmentRecommendation =
+            hasNoStandardApp && !isBackendHoldState
+              ? {
+                  ...rec,
+                  recommendedAction: sanitizeAction(rec.recommendedAction),
+                  outcome: 'BUILD',
+                  canonicalOutcome: 'BUILD',
+                  businessOutcome: 'BUILD'
+                }
+              : target.recommendation?.outcome
             ? {
                 outcome: target.recommendation.outcome,
                 canonicalOutcome: target.recommendation.canonicalOutcome || evidenceEngine.mapToCanonicalOutcome(target.recommendation.outcome, sysAvail),

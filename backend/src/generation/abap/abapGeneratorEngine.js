@@ -67,8 +67,12 @@ export class AbapGeneratorEngine {
       }
     }
 
-    // Apply central input parameter guardrails for Custom Z* projects only
-    if (project.generationMode === 'CUSTOM_EVIDENCE' || /^[ZY]/i.test(String(project.sourceTransactionCode || ''))) {
+    // Apply central input parameter guardrails for Custom Z* and STANDARD_NO_APP projects
+    if (
+      project.generationMode === 'CUSTOM_EVIDENCE' ||
+      project.generationMode === 'STANDARD_NO_APP' ||
+      /^[ZY]/i.test(String(project.sourceTransactionCode || ''))
+    ) {
       project.dataModelSpec = sanitizeCustomDataModel(project.dataModelSpec);
     }
 

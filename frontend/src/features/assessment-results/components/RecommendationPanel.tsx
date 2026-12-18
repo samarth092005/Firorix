@@ -90,8 +90,12 @@ export const RecommendationPanel: React.FC<RecommendationPanelProps> = ({
             packageName: assessment.packageName,
             softwareComponent: assessment.softwareComponent,
             originalSystem: assessment.originalSystem
-          }
-        });
+          },
+          standardTransactionAnalysis:
+            (assessment as any).standardTransactionAnalysis ||
+            (assessment as any).discoveryMetadata?.standardTransactionAnalysis ||
+            undefined
+        } as any);
         if (handoff && handoff.handoffId) {
           setCreatedHandoffId(handoff.handoffId);
         }

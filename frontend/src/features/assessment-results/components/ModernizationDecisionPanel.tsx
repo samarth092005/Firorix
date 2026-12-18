@@ -397,7 +397,11 @@ export const ModernizationDecisionPanel: React.FC<ModernizationDecisionPanelProp
         odataVersion: 'ODATA_V4',
         uiPattern: 'FIORI_ELEMENTS_LIST_REPORT_OBJECT_PAGE',
         cleanCoreTier: 'TIER_2_CLOUD_DEVELOPER'
-      }
+      },
+      standardTransactionAnalysis:
+        (assessment as any).standardTransactionAnalysis ||
+        (assessment as any).discoveryMetadata?.standardTransactionAnalysis ||
+        undefined
     };
 
     try {

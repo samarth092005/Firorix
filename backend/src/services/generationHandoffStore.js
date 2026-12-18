@@ -382,6 +382,11 @@ export class GenerationHandoffStore {
           packageName: assessment.packageName || 'PENDING_VERIFICATION',
           softwareComponent: assessment.softwareComponent || 'S4CORE 108 SP0003'
         },
+        standardTransactionAnalysis:
+          payload.standardTransactionAnalysis ||
+          assessment.standardTransactionAnalysis ||
+          assessment.discoveryMetadata?.standardTransactionAnalysis ||
+          null,
         businessContextText: typeof payload.businessContextText === 'string' ? payload.businessContextText.slice(0, 8000) : '',
         screenshotBase64: typeof payload.screenshotBase64 === 'string' ? payload.screenshotBase64 : null,
         screenshotMimeType: typeof payload.screenshotMimeType === 'string' ? payload.screenshotMimeType : 'image/png',

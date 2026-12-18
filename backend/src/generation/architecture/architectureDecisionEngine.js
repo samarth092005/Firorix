@@ -111,6 +111,10 @@ export class ArchitectureDecisionEngine {
     const s21Archetype = project.assessmentContext?.s21Extraction?.analysis?.archetype || project.s21Extraction?.analysis?.archetype || null;
     const isStandardNonZ = Boolean(sourceTcode && !/^[ZY]/i.test(sourceTcode));
     const standardSapMeta = isStandardNonZ ? getSapTechnicalMetadata(sourceTcode) : null;
+    const usesOnlyExistingSapTables =
+      isStandardNonZ &&
+      entities.length > 0 &&
+      entities.every((e) => e.persistenceStrategy === 'EXISTING_TABLE');
 
     if (entities.length === 0) {
       selectedProfile = RAP_PROFILES.ARCHITECTURE_REVIEW_REQUIRED;
@@ -127,13 +131,15 @@ export class ArchitectureDecisionEngine {
           ? PERSISTENCE_APPROACHES.ANALYTICAL_QUERY_ONLY
           : (selectedProfile === RAP_PROFILES.UNMANAGED_RAP ? PERSISTENCE_APPROACHES.UNMANAGED_LEGACY_API : PERSISTENCE_APPROACHES.CUSTOM_TABLES)
       );
-    } else if (s21Archetype === 'BAPI_HEAVY_UNMANAGED' || requiresLegacyBapi || (isStandardNonZ && standardSapMeta?.bapi)) {
+    } else if (s21Archetype === 'BAPI_HEAVY_UNMANAGED' || requiresLegacyBapi || (isStandardNonZ && standardSapMeta?.bapi) || (usesOnlyExistingSapTables && isTransactional)) {
       selectedProfile = RAP_PROFILES.UNMANAGED_RAP;
       rationale = (isStandardNonZ && standardSapMeta?.bapi)
         ? `Standard SAP transaction ${sourceTcode} writes to standard SAP tables (${(standardSapMeta.tables || []).join(', ')}). Unmanaged RAP delegates to ${standardSapMeta.bapi} instead of creating duplicate Z-tables.`
-        : (s21Archetype === 'BAPI_HEAVY_UNMANAGED'
-          ? 'S21 ABAP code analysis detected BAPI_* calls on save. Unmanaged RAP delegates transactional buffer and save execution to the existing BAPI.'
-          : 'Requirements integrate with existing legacy business logic / BAPIs. Unmanaged RAP delegates transactional buffer and save execution to the existing API.');
+        : usesOnlyExistingSapTables
+          ? `Data model references existing standard SAP DDIC tables for ${sourceTcode}. Unmanaged RAP delegates persistence to released SAP APIs/BAPIs rather than mutating core tables via Managed RAP.`
+          : (s21Archetype === 'BAPI_HEAVY_UNMANAGED'
+            ? 'S21 ABAP code analysis detected BAPI_* calls on save. Unmanaged RAP delegates transactional buffer and save execution to the existing BAPI.'
+            : 'Requirements integrate with existing legacy business logic / BAPIs. Unmanaged RAP delegates transactional buffer and save execution to the existing API.');
       persistenceApproach = PERSISTENCE_APPROACHES.UNMANAGED_LEGACY_API;
       draftEnabled = false;
     } else if (s21Archetype === 'ALV_READ_ONLY_REPORT' || (isMonitoringOrReporting && !hasCreate && !hasDelete)) {

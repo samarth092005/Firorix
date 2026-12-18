@@ -557,10 +557,12 @@ export const DataModelDesigner: React.FC<DataModelDesignerProps> = ({
     setError(null);
     try {
       const rawEntName = newEntity.name.trim().replace(/[^A-Za-z0-9_]/g, '');
-      const isCustomProj =
-        project.generationMode === 'CUSTOM_EVIDENCE' || /^[ZY]/i.test(String(project.sourceTransactionCode || ''));
+      const requiresCustomerNamespace =
+        project.generationMode === 'CUSTOM_EVIDENCE' ||
+        project.generationMode === 'STANDARD_NO_APP' ||
+        /^[ZY]/i.test(String(project.sourceTransactionCode || ''));
       const safeEntName =
-        isCustomProj && rawEntName && !/^(Z|Y|I_|C_)/i.test(rawEntName)
+        requiresCustomerNamespace && rawEntName && !/^(Z|Y|I_|C_)/i.test(rawEntName)
           ? `Z_${rawEntName}`.slice(0, 30)
           : rawEntName;
       const payload: Partial<GenerationEntity> = {

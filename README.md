@@ -173,25 +173,43 @@ npm --prefix frontend run build
 
 ---
 
-## 📚 Technical Documentation Suite
+## Technical Documentation Suite
 
-Detailed architectural, technical, operational, and security specifications are organized in `docs/`:
+All active architectural, technical, operational, and security specifications are maintained in `docs/`:
 
+### Architecture
 - [System Architecture](docs/architecture/SYSTEM_ARCHITECTURE.md)
 - [Backend Architecture](docs/architecture/BACKEND_ARCHITECTURE.md)
 - [Frontend Architecture](docs/architecture/FRONTEND_ARCHITECTURE.md)
 - [SAP Integration Architecture](docs/architecture/SAP_INTEGRATION_ARCHITECTURE.md)
+
+### Database & Persistence
 - [Database Design & Schema](docs/database/DATABASE_DESIGN.md)
 - [Entity Relationships](docs/database/ENTITY_RELATIONSHIPS.md)
+- [SAP HANA Cloud Production Setup](docs/database/HANA_CLOUD_PRODUCTION_SETUP.md)
+
+### Security & Governance
 - [Security Architecture](docs/security/SECURITY_ARCHITECTURE.md)
+- [API Authorization Matrix](docs/security/API_AUTHORIZATION_MATRIX.md)
+- [Tenant Isolation Design](docs/security/TENANT_ISOLATION_DESIGN.md)
+
+### APIs, SAP & Discovery
 - [API Reference Manual](docs/api/API_REFERENCE.md)
+- [Discovery Engine Architecture](docs/discovery/01_DISCOVERY_ARCHITECTURE.md)
+- [Local SAP System Setup (S21)](docs/sap/LOCAL_SAP_SYSTEM_SETUP.md)
+
+### Generation Studio & UX
+- [Generation Studio End-to-End Guide](docs/generation/GENERATION_STUDIO_END_TO_END_GUIDE.md)
+- [Generation API Contract](docs/generation/GENERATION_API_CONTRACT.md)
 - [RAP Generation Design](docs/generation/RAP_GENERATION_DESIGN.md)
+- [Design System (SAP Horizon)](docs/ux/design-system.md)
+
+### Deployment & Operations
 - [Cloud Foundry Deployment Guide](docs/deployment/CLOUDFOUNDRY_DEPLOYMENT_GUIDE.md)
 - [Environment Configuration Inventory](docs/deployment/ENVIRONMENT_CONFIGURATION.md)
 - [Rollback & Disaster Recovery](docs/deployment/ROLLBACK_AND_RECOVERY.md)
 - [Monitoring & Logging](docs/operations/MONITORING_AND_LOGGING.md)
 - [Capacity & Cost Model](docs/operations/CAPACITY_AND_COST_MODEL.md)
-- [Consolidated Release Engineering Report](docs/reports/CONSOLIDATED_RELEASE_REPORT.md)
 
 ---
 

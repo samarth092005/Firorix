@@ -566,6 +566,18 @@ export const UnifiedDiscoveryWorkspace: React.FC<UnifiedDiscoveryWorkspaceProps>
             originalSystem: metadata.originalSystem || 'SAP',
             softwareComponent: metadata.softwareComponent || 'S4CORE 108',
             standardTransactionAnalysis: mcpPipelineResult?.standardTransactionAnalysis || null,
+            ...(!candidateApp && mcpPipelineResult?.matching?.matchClassification === 'NO_MATCH_CONFIRMED'
+              ? {
+                  catalogueSearch: {
+                    status: 'COMPLETED_ZERO_MATCHES',
+                    noMatchFound: true,
+                    query: cleanTcode,
+                    targetRelease,
+                    standardAlternativesEvaluated: true,
+                    executedAt: new Date().toISOString()
+                  }
+                }
+              : {}),
             ...((metadata as any).s21Extraction ? { s21Extraction: (metadata as any).s21Extraction } : {})
           },
           catalogueReference: selectedCandidate
