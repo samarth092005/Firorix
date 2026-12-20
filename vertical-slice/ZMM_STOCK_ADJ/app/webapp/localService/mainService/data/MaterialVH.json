@@ -1,0 +1,32 @@
+[
+  {
+    "Material": "MAT-1001",
+    "MaterialName": "Precision Bearing 6205",
+    "BaseUnit": "PC"
+  },
+  {
+    "Material": "MAT-1002",
+    "MaterialName": "Hydraulic Valve HV-40",
+    "BaseUnit": "PC"
+  },
+  {
+    "Material": "MAT-1003",
+    "MaterialName": "Industrial Lubricant L20",
+    "BaseUnit": "L"
+  },
+  {
+    "Material": "MAT-1004",
+    "MaterialName": "Stainless Bolt M12",
+    "BaseUnit": "PC"
+  },
+  {
+    "Material": "MAT-1005",
+    "MaterialName": "Servo Motor Drive 2kW",
+    "BaseUnit": "PC"
+  },
+  {
+    "Material": "MAT-1006",
+    "MaterialName": "Copper Cable Coil 50m",
+    "BaseUnit": "ROL"
+  }
+]

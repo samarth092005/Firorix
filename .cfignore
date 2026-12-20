@@ -46,3 +46,6 @@ frontend/node_modules/
 .env
 .env.*
 *.env
+
+# Local UI5 vertical-slice benchmark & screenshots (not required in CF droplet)
+vertical-slice/

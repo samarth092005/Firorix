@@ -1,0 +1,330 @@
+<?xml version="1.0" encoding="utf-8"?>
+<edmx:Edmx Version="4.0" xmlns:edmx="http://docs.oasis-open.org/odata/ns/edmx">
+<edmx:Reference Uri="https://sap.github.io/odata-vocabularies/vocabularies/Common.xml"><edmx:Include Namespace="com.sap.vocabularies.Common.v1" Alias="Common"/></edmx:Reference>
+<edmx:Reference Uri="https://oasis-tcs.github.io/odata-vocabularies/vocabularies/Org.OData.Core.V1.xml"><edmx:Include Namespace="Org.OData.Core.V1" Alias="Core"/></edmx:Reference>
+<edmx:Reference Uri="https://oasis-tcs.github.io/odata-vocabularies/vocabularies/Org.OData.Capabilities.V1.xml"><edmx:Include Namespace="Org.OData.Capabilities.V1" Alias="Capabilities"/></edmx:Reference>
+<edmx:Reference Uri="https://oasis-tcs.github.io/odata-vocabularies/vocabularies/Org.OData.Measures.V1.xml"><edmx:Include Namespace="Org.OData.Measures.V1" Alias="Measures"/></edmx:Reference>
+<edmx:DataServices>
+<Schema Namespace="com.sap.gateway.srvd.zui_stockadj.v0001" Alias="SELF" xmlns="http://docs.oasis-open.org/odata/ns/edm">
+<EntityType Name="StockAdjustmentType">
+<Key><PropertyRef Name="AdjustmentUUID"/><PropertyRef Name="IsActiveEntity"/></Key>
+<Property Name="AdjustmentUUID" Type="Edm.Guid" Nullable="false"/>
+<Property Name="AdjustmentNumber" Type="Edm.String" MaxLength="10"/>
+<Property Name="AdjustmentText" Type="Edm.String" MaxLength="60"/>
+<Property Name="Plant" Type="Edm.String" MaxLength="4"/>
+<Property Name="PlantName" Type="Edm.String" MaxLength="30"/>
+<Property Name="StorageLocation" Type="Edm.String" MaxLength="4"/>
+<Property Name="StorageLocationName" Type="Edm.String" MaxLength="16"/>
+<Property Name="DocumentDate" Type="Edm.Date"/>
+<Property Name="PostingDate" Type="Edm.Date"/>
+<Property Name="AdjustmentReason" Type="Edm.String" MaxLength="4"/>
+<Property Name="AdjustmentReasonText" Type="Edm.String" MaxLength="60"/>
+<Property Name="ReferenceDocument" Type="Edm.String" MaxLength="16"/>
+<Property Name="AdjustmentStatus" Type="Edm.String" MaxLength="2"/>
+<Property Name="AdjustmentStatusText" Type="Edm.String" MaxLength="60"/>
+<Property Name="StatusCriticality" Type="Edm.Int32"/>
+<Property Name="ItemCount" Type="Edm.Int32"/>
+<Property Name="TotalDifferenceValue" Type="Edm.Decimal" Precision="15" Scale="2"/>
+<Property Name="DifferenceCriticality" Type="Edm.Int32"/>
+<Property Name="Currency" Type="Edm.String" MaxLength="3"/>
+<Property Name="MaterialDocument" Type="Edm.String" MaxLength="10"/>
+<Property Name="MaterialDocumentYear" Type="Edm.String" MaxLength="4"/>
+<Property Name="ReversalDocument" Type="Edm.String" MaxLength="10"/>
+<Property Name="ReversalDocumentYear" Type="Edm.String" MaxLength="4"/>
+<Property Name="SubmittedBy" Type="Edm.String" MaxLength="12"/>
+<Property Name="SubmittedAt" Type="Edm.DateTimeOffset" Precision="7"/>
+<Property Name="ApprovedBy" Type="Edm.String" MaxLength="12"/>
+<Property Name="ApprovedAt" Type="Edm.DateTimeOffset" Precision="7"/>
+<Property Name="CreatedBy" Type="Edm.String" MaxLength="12"/>
+<Property Name="CreatedAt" Type="Edm.DateTimeOffset" Precision="7"/>
+<Property Name="LastChangedBy" Type="Edm.String" MaxLength="12"/>
+<Property Name="LastChangedAt" Type="Edm.DateTimeOffset" Precision="7"/>
+<Property Name="LocalLastChangedAt" Type="Edm.DateTimeOffset" Precision="7"/>
+<Property Name="IsActiveEntity" Type="Edm.Boolean" Nullable="false"/>
+<Property Name="HasDraftEntity" Type="Edm.Boolean" Nullable="false"/>
+<Property Name="HasActiveEntity" Type="Edm.Boolean" Nullable="false"/>
+<Property Name="__EntityControl" Type="com.sap.gateway.srvd.zui_stockadj.v0001.EntityControl"/>
+<Property Name="__OperationControl" Type="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentOperationControl"/>
+<NavigationProperty Name="_Item" Type="Collection(com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentItemType)" Partner="_Header"><OnDelete Action="Cascade"/></NavigationProperty>
+<NavigationProperty Name="_StatusLog" Type="Collection(com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentStatusLogType)" Partner="_Header"><OnDelete Action="Cascade"/></NavigationProperty>
+<NavigationProperty Name="_Note" Type="Collection(com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentNoteType)" Partner="_Header"><OnDelete Action="Cascade"/></NavigationProperty>
+<NavigationProperty Name="_Attachment" Type="Collection(com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentAttachmentType)" Partner="_Header"><OnDelete Action="Cascade"/></NavigationProperty>
+<NavigationProperty Name="SiblingEntity" Type="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentType"/>
+<NavigationProperty Name="DraftAdministrativeData" Type="com.sap.gateway.srvd.zui_stockadj.v0001.DraftAdministrativeDataType" ContainsTarget="true"/>
+</EntityType>
+<EntityType Name="StockAdjustmentItemType">
+<Key><PropertyRef Name="ItemUUID"/><PropertyRef Name="IsActiveEntity"/></Key>
+<Property Name="ItemUUID" Type="Edm.Guid" Nullable="false"/>
+<Property Name="AdjustmentUUID" Type="Edm.Guid"/>
+<Property Name="ItemNumber" Type="Edm.String" MaxLength="4"/>
+<Property Name="Material" Type="Edm.String" MaxLength="40"/>
+<Property Name="MaterialName" Type="Edm.String" MaxLength="40"/>
+<Property Name="Batch" Type="Edm.String" MaxLength="10"/>
+<Property Name="BookQuantity" Type="Edm.Decimal" Precision="13" Scale="3"/>
+<Property Name="CountedQuantity" Type="Edm.Decimal" Precision="13" Scale="3"/>
+<Property Name="DifferenceQuantity" Type="Edm.Decimal" Precision="13" Scale="3"/>
+<Property Name="DifferenceCriticality" Type="Edm.Int32"/>
+<Property Name="BaseUnit" Type="Edm.String" MaxLength="3"/>
+<Property Name="ValuationPrice" Type="Edm.Decimal" Precision="15" Scale="2"/>
+<Property Name="PriceUnit" Type="Edm.Int32"/>
+<Property Name="DifferenceValue" Type="Edm.Decimal" Precision="15" Scale="2"/>
+<Property Name="Currency" Type="Edm.String" MaxLength="3"/>
+<Property Name="MovementType" Type="Edm.String" MaxLength="3"/>
+<Property Name="HasCountRounds" Type="Edm.Boolean"/>
+<Property Name="ItemText" Type="Edm.String" MaxLength="50"/>
+<Property Name="IsActiveEntity" Type="Edm.Boolean" Nullable="false"/>
+<Property Name="HasDraftEntity" Type="Edm.Boolean" Nullable="false"/>
+<Property Name="HasActiveEntity" Type="Edm.Boolean" Nullable="false"/>
+<Property Name="__FieldControl" Type="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentItemFieldControl"/>
+<NavigationProperty Name="_Header" Type="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentType" Partner="_Item"><ReferentialConstraint Property="AdjustmentUUID" ReferencedProperty="AdjustmentUUID"/></NavigationProperty>
+<NavigationProperty Name="_CountRound" Type="Collection(com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentCountType)" Partner="_Item"><OnDelete Action="Cascade"/></NavigationProperty>
+<NavigationProperty Name="SiblingEntity" Type="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentItemType"/>
+<NavigationProperty Name="DraftAdministrativeData" Type="com.sap.gateway.srvd.zui_stockadj.v0001.DraftAdministrativeDataType" ContainsTarget="true"/>
+</EntityType>
+<ComplexType Name="StockAdjustmentItemFieldControl"><Property Name="CountedQuantity" Type="Edm.Byte"/></ComplexType>
+<EntityType Name="StockAdjustmentCountType">
+<Key><PropertyRef Name="CountUUID"/><PropertyRef Name="IsActiveEntity"/></Key>
+<Property Name="CountUUID" Type="Edm.Guid" Nullable="false"/>
+<Property Name="ItemUUID" Type="Edm.Guid"/>
+<Property Name="AdjustmentUUID" Type="Edm.Guid"/>
+<Property Name="RoundNumber" Type="Edm.Int32"/>
+<Property Name="CountedQuantity" Type="Edm.Decimal" Precision="13" Scale="3"/>
+<Property Name="BaseUnit" Type="Edm.String" MaxLength="3"/>
+<Property Name="CountedBy" Type="Edm.String" MaxLength="12"/>
+<Property Name="CountedOn" Type="Edm.Date"/>
+<Property Name="CountText" Type="Edm.String" MaxLength="100"/>
+<Property Name="IsActiveEntity" Type="Edm.Boolean" Nullable="false"/>
+<Property Name="HasDraftEntity" Type="Edm.Boolean" Nullable="false"/>
+<Property Name="HasActiveEntity" Type="Edm.Boolean" Nullable="false"/>
+<NavigationProperty Name="_Item" Type="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentItemType" Partner="_CountRound"><ReferentialConstraint Property="ItemUUID" ReferencedProperty="ItemUUID"/></NavigationProperty>
+<NavigationProperty Name="SiblingEntity" Type="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentCountType"/>
+<NavigationProperty Name="DraftAdministrativeData" Type="com.sap.gateway.srvd.zui_stockadj.v0001.DraftAdministrativeDataType" ContainsTarget="true"/>
+</EntityType>
+<EntityType Name="StockAdjustmentStatusLogType">
+<Key><PropertyRef Name="LogUUID"/><PropertyRef Name="IsActiveEntity"/></Key>
+<Property Name="LogUUID" Type="Edm.Guid" Nullable="false"/>
+<Property Name="AdjustmentUUID" Type="Edm.Guid"/>
+<Property Name="OldStatus" Type="Edm.String" MaxLength="2"/>
+<Property Name="OldStatusText" Type="Edm.String" MaxLength="60"/>
+<Property Name="NewStatus" Type="Edm.String" MaxLength="2"/>
+<Property Name="NewStatusText" Type="Edm.String" MaxLength="60"/>
+<Property Name="NewStatusCriticality" Type="Edm.Int32"/>
+<Property Name="LogComment" Type="Edm.String" MaxLength="255"/>
+<Property Name="ChangedBy" Type="Edm.String" MaxLength="12"/>
+<Property Name="ChangedAt" Type="Edm.DateTimeOffset" Precision="7"/>
+<Property Name="IsActiveEntity" Type="Edm.Boolean" Nullable="false"/>
+<Property Name="HasDraftEntity" Type="Edm.Boolean" Nullable="false"/>
+<Property Name="HasActiveEntity" Type="Edm.Boolean" Nullable="false"/>
+<NavigationProperty Name="_Header" Type="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentType" Partner="_StatusLog"><ReferentialConstraint Property="AdjustmentUUID" ReferencedProperty="AdjustmentUUID"/></NavigationProperty>
+<NavigationProperty Name="SiblingEntity" Type="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentStatusLogType"/>
+<NavigationProperty Name="DraftAdministrativeData" Type="com.sap.gateway.srvd.zui_stockadj.v0001.DraftAdministrativeDataType" ContainsTarget="true"/>
+</EntityType>
+<EntityType Name="StockAdjustmentNoteType">
+<Key><PropertyRef Name="NoteUUID"/><PropertyRef Name="IsActiveEntity"/></Key>
+<Property Name="NoteUUID" Type="Edm.Guid" Nullable="false"/>
+<Property Name="AdjustmentUUID" Type="Edm.Guid"/>
+<Property Name="NoteText" Type="Edm.String" MaxLength="1000"/>
+<Property Name="CreatedBy" Type="Edm.String" MaxLength="12"/>
+<Property Name="CreatedAt" Type="Edm.DateTimeOffset" Precision="7"/>
+<Property Name="IsActiveEntity" Type="Edm.Boolean" Nullable="false"/>
+<Property Name="HasDraftEntity" Type="Edm.Boolean" Nullable="false"/>
+<Property Name="HasActiveEntity" Type="Edm.Boolean" Nullable="false"/>
+<NavigationProperty Name="_Header" Type="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentType" Partner="_Note"><ReferentialConstraint Property="AdjustmentUUID" ReferencedProperty="AdjustmentUUID"/></NavigationProperty>
+<NavigationProperty Name="SiblingEntity" Type="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentNoteType"/>
+<NavigationProperty Name="DraftAdministrativeData" Type="com.sap.gateway.srvd.zui_stockadj.v0001.DraftAdministrativeDataType" ContainsTarget="true"/>
+</EntityType>
+<EntityType Name="StockAdjustmentAttachmentType">
+<Key><PropertyRef Name="AttachmentUUID"/><PropertyRef Name="IsActiveEntity"/></Key>
+<Property Name="AttachmentUUID" Type="Edm.Guid" Nullable="false"/>
+<Property Name="AdjustmentUUID" Type="Edm.Guid"/>
+<Property Name="FileContent" Type="Edm.Stream"/>
+<Property Name="FileName" Type="Edm.String" MaxLength="128"/>
+<Property Name="MimeType" Type="Edm.String" MaxLength="128"/>
+<Property Name="AttachmentText" Type="Edm.String" MaxLength="60"/>
+<Property Name="CreatedBy" Type="Edm.String" MaxLength="12"/>
+<Property Name="CreatedAt" Type="Edm.DateTimeOffset" Precision="7"/>
+<Property Name="IsActiveEntity" Type="Edm.Boolean" Nullable="false"/>
+<Property Name="HasDraftEntity" Type="Edm.Boolean" Nullable="false"/>
+<Property Name="HasActiveEntity" Type="Edm.Boolean" Nullable="false"/>
+<NavigationProperty Name="_Header" Type="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentType" Partner="_Attachment"><ReferentialConstraint Property="AdjustmentUUID" ReferencedProperty="AdjustmentUUID"/></NavigationProperty>
+<NavigationProperty Name="SiblingEntity" Type="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentAttachmentType"/>
+<NavigationProperty Name="DraftAdministrativeData" Type="com.sap.gateway.srvd.zui_stockadj.v0001.DraftAdministrativeDataType" ContainsTarget="true"/>
+</EntityType>
+<EntityType Name="PlantVHType"><Key><PropertyRef Name="Plant"/></Key><Property Name="Plant" Type="Edm.String" MaxLength="4" Nullable="false"/><Property Name="PlantName" Type="Edm.String" MaxLength="30"/></EntityType>
+<EntityType Name="StorageLocationVHType"><Key><PropertyRef Name="Plant"/><PropertyRef Name="StorageLocation"/></Key><Property Name="Plant" Type="Edm.String" MaxLength="4" Nullable="false"/><Property Name="StorageLocation" Type="Edm.String" MaxLength="4" Nullable="false"/><Property Name="StorageLocationName" Type="Edm.String" MaxLength="16"/></EntityType>
+<EntityType Name="MaterialVHType"><Key><PropertyRef Name="Material"/></Key><Property Name="Material" Type="Edm.String" MaxLength="40" Nullable="false"/><Property Name="MaterialName" Type="Edm.String" MaxLength="40"/><Property Name="BaseUnit" Type="Edm.String" MaxLength="3"/></EntityType>
+<EntityType Name="BatchVHType"><Key><PropertyRef Name="Material"/><PropertyRef Name="Batch"/></Key><Property Name="Material" Type="Edm.String" MaxLength="40" Nullable="false"/><Property Name="Batch" Type="Edm.String" MaxLength="10" Nullable="false"/></EntityType>
+<EntityType Name="ReasonVHType"><Key><PropertyRef Name="AdjustmentReason"/></Key><Property Name="AdjustmentReason" Type="Edm.String" MaxLength="4" Nullable="false"/><Property Name="AdjustmentReasonText" Type="Edm.String" MaxLength="60"/></EntityType>
+<EntityType Name="StatusVHType"><Key><PropertyRef Name="AdjustmentStatus"/></Key><Property Name="AdjustmentStatus" Type="Edm.String" MaxLength="2" Nullable="false"/><Property Name="AdjustmentStatusText" Type="Edm.String" MaxLength="60"/></EntityType>
+<EntityType Name="DraftAdministrativeDataType"><Key><PropertyRef Name="DraftUUID"/></Key><Property Name="DraftUUID" Type="Edm.Guid" Nullable="false"/><Property Name="CreationDateTime" Type="Edm.DateTimeOffset" Precision="7"/><Property Name="CreatedByUser" Type="Edm.String" MaxLength="12"/><Property Name="LastChangeDateTime" Type="Edm.DateTimeOffset" Precision="7"/><Property Name="LastChangedByUser" Type="Edm.String" MaxLength="12"/><Property Name="InProcessByUser" Type="Edm.String" MaxLength="12"/><Property Name="DraftIsCreatedByMe" Type="Edm.Boolean"/><Property Name="DraftIsLastChangedByMe" Type="Edm.Boolean"/><Property Name="DraftIsProcessedByMe" Type="Edm.Boolean"/></EntityType>
+<ComplexType Name="EntityControl"><Property Name="Updatable" Type="Edm.Boolean"/><Property Name="Deletable" Type="Edm.Boolean"/></ComplexType>
+<ComplexType Name="StockAdjustmentOperationControl"><Property Name="Submit" Type="Edm.Boolean"/><Property Name="Approve" Type="Edm.Boolean"/><Property Name="Reject" Type="Edm.Boolean"/><Property Name="PostAdjustment" Type="Edm.Boolean"/><Property Name="ReversePosting" Type="Edm.Boolean"/><Property Name="CancelAdjustment" Type="Edm.Boolean"/></ComplexType>
+<Action Name="Submit" IsBound="true" EntitySetPath="_it"><Parameter Name="_it" Type="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentType" Nullable="false"/><ReturnType Type="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentType" Nullable="false"/></Action>
+<Action Name="Approve" IsBound="true" EntitySetPath="_it"><Parameter Name="_it" Type="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentType" Nullable="false"/><Parameter Name="ActionComment" Type="Edm.String" MaxLength="255" Nullable="true"/><ReturnType Type="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentType" Nullable="false"/></Action>
+<Action Name="Reject" IsBound="true" EntitySetPath="_it"><Parameter Name="_it" Type="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentType" Nullable="false"/><Parameter Name="ActionComment" Type="Edm.String" MaxLength="255" Nullable="false"/><ReturnType Type="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentType" Nullable="false"/></Action>
+<Action Name="PostAdjustment" IsBound="true" EntitySetPath="_it"><Parameter Name="_it" Type="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentType" Nullable="false"/><Parameter Name="PostingDate" Type="Edm.Date" Nullable="false"/><ReturnType Type="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentType" Nullable="false"/></Action>
+<Action Name="ReversePosting" IsBound="true" EntitySetPath="_it"><Parameter Name="_it" Type="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentType" Nullable="false"/><Parameter Name="PostingDate" Type="Edm.Date" Nullable="false"/><Parameter Name="ActionComment" Type="Edm.String" MaxLength="255" Nullable="false"/><ReturnType Type="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentType" Nullable="false"/></Action>
+<Action Name="CancelAdjustment" IsBound="true" EntitySetPath="_it"><Parameter Name="_it" Type="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentType" Nullable="false"/><ReturnType Type="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentType" Nullable="false"/></Action>
+<Action Name="Edit" IsBound="true" EntitySetPath="_it"><Parameter Name="_it" Type="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentType" Nullable="false"/><Parameter Name="PreserveChanges" Type="Edm.Boolean"/><ReturnType Type="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentType" Nullable="false"/></Action>
+<Action Name="Activate" IsBound="true" EntitySetPath="_it"><Parameter Name="_it" Type="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentType" Nullable="false"/><ReturnType Type="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentType" Nullable="false"/></Action>
+<Action Name="Prepare" IsBound="true" EntitySetPath="_it"><Parameter Name="_it" Type="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentType" Nullable="false"/><Parameter Name="SideEffectsQualifier" Type="Edm.String"/><ReturnType Type="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentType" Nullable="false"/></Action>
+<Action Name="Resume" IsBound="true" EntitySetPath="_it"><Parameter Name="_it" Type="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentType" Nullable="false"/><ReturnType Type="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentType" Nullable="false"/></Action>
+<Action Name="Discard" IsBound="true"><Parameter Name="_it" Type="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentType" Nullable="false"/></Action>
+<EntityContainer Name="Container">
+<EntitySet Name="StockAdjustment" EntityType="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentType">
+<NavigationPropertyBinding Path="SiblingEntity" Target="StockAdjustment"/>
+<NavigationPropertyBinding Path="_Item" Target="StockAdjustmentItem"/>
+<NavigationPropertyBinding Path="_StatusLog" Target="StockAdjustmentStatusLog"/>
+<NavigationPropertyBinding Path="_Note" Target="StockAdjustmentNote"/>
+<NavigationPropertyBinding Path="_Attachment" Target="StockAdjustmentAttachment"/>
+</EntitySet>
+<EntitySet Name="StockAdjustmentItem" EntityType="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentItemType">
+<NavigationPropertyBinding Path="SiblingEntity" Target="StockAdjustmentItem"/>
+<NavigationPropertyBinding Path="_Header" Target="StockAdjustment"/>
+<NavigationPropertyBinding Path="_CountRound" Target="StockAdjustmentCount"/>
+</EntitySet>
+<EntitySet Name="StockAdjustmentCount" EntityType="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentCountType">
+<NavigationPropertyBinding Path="SiblingEntity" Target="StockAdjustmentCount"/>
+<NavigationPropertyBinding Path="_Item" Target="StockAdjustmentItem"/>
+</EntitySet>
+<EntitySet Name="StockAdjustmentStatusLog" EntityType="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentStatusLogType">
+<NavigationPropertyBinding Path="SiblingEntity" Target="StockAdjustmentStatusLog"/>
+<NavigationPropertyBinding Path="_Header" Target="StockAdjustment"/>
+</EntitySet>
+<EntitySet Name="StockAdjustmentNote" EntityType="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentNoteType">
+<NavigationPropertyBinding Path="SiblingEntity" Target="StockAdjustmentNote"/>
+<NavigationPropertyBinding Path="_Header" Target="StockAdjustment"/>
+</EntitySet>
+<EntitySet Name="StockAdjustmentAttachment" EntityType="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentAttachmentType">
+<NavigationPropertyBinding Path="SiblingEntity" Target="StockAdjustmentAttachment"/>
+<NavigationPropertyBinding Path="_Header" Target="StockAdjustment"/>
+</EntitySet>
+<EntitySet Name="PlantVH" EntityType="com.sap.gateway.srvd.zui_stockadj.v0001.PlantVHType"/>
+<EntitySet Name="StorageLocationVH" EntityType="com.sap.gateway.srvd.zui_stockadj.v0001.StorageLocationVHType"/>
+<EntitySet Name="MaterialVH" EntityType="com.sap.gateway.srvd.zui_stockadj.v0001.MaterialVHType"/>
+<EntitySet Name="BatchVH" EntityType="com.sap.gateway.srvd.zui_stockadj.v0001.BatchVHType"/>
+<EntitySet Name="ReasonVH" EntityType="com.sap.gateway.srvd.zui_stockadj.v0001.ReasonVHType"/>
+<EntitySet Name="StatusVH" EntityType="com.sap.gateway.srvd.zui_stockadj.v0001.StatusVHType"/>
+</EntityContainer>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentType/AdjustmentUUID"><Annotation Term="Common.Label" String="Adjustment UUID"/><Annotation Term="Core.Computed" Bool="true"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentType/AdjustmentNumber"><Annotation Term="Common.Label" String="Adjustment"/><Annotation Term="Core.Computed" Bool="true"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentType/AdjustmentText"><Annotation Term="Common.Label" String="Description"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentType/Plant"><Annotation Term="Common.Label" String="Plant"/><Annotation Term="Core.Immutable" Bool="true"/><Annotation Term="Common.FieldControl" EnumMember="Common.FieldControlType/Mandatory"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentType/PlantName"><Annotation Term="Common.Label" String="Plant Name"/><Annotation Term="Core.Computed" Bool="true"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentType/StorageLocation"><Annotation Term="Common.Label" String="Storage Location"/><Annotation Term="Core.Immutable" Bool="true"/><Annotation Term="Common.FieldControl" EnumMember="Common.FieldControlType/Mandatory"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentType/StorageLocationName"><Annotation Term="Common.Label" String="Storage Location Name"/><Annotation Term="Core.Computed" Bool="true"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentType/DocumentDate"><Annotation Term="Common.Label" String="Document Date"/><Annotation Term="Common.FieldControl" EnumMember="Common.FieldControlType/Mandatory"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentType/PostingDate"><Annotation Term="Common.Label" String="Posting Date"/><Annotation Term="Common.FieldControl" EnumMember="Common.FieldControlType/Mandatory"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentType/AdjustmentReason"><Annotation Term="Common.Label" String="Reason"/><Annotation Term="Common.FieldControl" EnumMember="Common.FieldControlType/Mandatory"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentType/AdjustmentReasonText"><Annotation Term="Common.Label" String="Reason Text"/><Annotation Term="Core.Computed" Bool="true"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentType/ReferenceDocument"><Annotation Term="Common.Label" String="Reference"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentType/AdjustmentStatus"><Annotation Term="Common.Label" String="Status"/><Annotation Term="Core.Computed" Bool="true"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentType/AdjustmentStatusText"><Annotation Term="Common.Label" String="Status Text"/><Annotation Term="Core.Computed" Bool="true"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentType/StatusCriticality"><Annotation Term="Common.Label" String="Status Criticality"/><Annotation Term="Core.Computed" Bool="true"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentType/ItemCount"><Annotation Term="Common.Label" String="Items"/><Annotation Term="Core.Computed" Bool="true"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentType/TotalDifferenceValue"><Annotation Term="Common.Label" String="Total Difference Value"/><Annotation Term="Core.Computed" Bool="true"/><Annotation Term="Measures.ISOCurrency" Path="Currency"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentType/DifferenceCriticality"><Annotation Term="Common.Label" String="Difference Criticality"/><Annotation Term="Core.Computed" Bool="true"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentType/Currency"><Annotation Term="Common.Label" String="Currency"/><Annotation Term="Core.Computed" Bool="true"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentType/MaterialDocument"><Annotation Term="Common.Label" String="Material Document"/><Annotation Term="Core.Computed" Bool="true"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentType/MaterialDocumentYear"><Annotation Term="Common.Label" String="Material Document Year"/><Annotation Term="Core.Computed" Bool="true"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentType/ReversalDocument"><Annotation Term="Common.Label" String="Reversal Document"/><Annotation Term="Core.Computed" Bool="true"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentType/ReversalDocumentYear"><Annotation Term="Common.Label" String="Reversal Document Year"/><Annotation Term="Core.Computed" Bool="true"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentType/SubmittedBy"><Annotation Term="Common.Label" String="Submitted By"/><Annotation Term="Core.Computed" Bool="true"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentType/SubmittedAt"><Annotation Term="Common.Label" String="Submitted On"/><Annotation Term="Core.Computed" Bool="true"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentType/ApprovedBy"><Annotation Term="Common.Label" String="Approved By"/><Annotation Term="Core.Computed" Bool="true"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentType/ApprovedAt"><Annotation Term="Common.Label" String="Approved On"/><Annotation Term="Core.Computed" Bool="true"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentType/CreatedBy"><Annotation Term="Common.Label" String="Created By"/><Annotation Term="Core.Computed" Bool="true"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentType/CreatedAt"><Annotation Term="Common.Label" String="Created On"/><Annotation Term="Core.Computed" Bool="true"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentType/LastChangedBy"><Annotation Term="Common.Label" String="Last Changed By"/><Annotation Term="Core.Computed" Bool="true"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentType/LastChangedAt"><Annotation Term="Common.Label" String="Last Changed On"/><Annotation Term="Core.Computed" Bool="true"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentType/LocalLastChangedAt"><Annotation Term="Common.Label" String="Local Last Changed On"/><Annotation Term="Core.Computed" Bool="true"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.Container/StockAdjustment"><Annotation Term="Common.DraftRoot"><Record Type="Common.DraftRootType"><PropertyValue Property="ActivationAction" String="com.sap.gateway.srvd.zui_stockadj.v0001.Activate"/><PropertyValue Property="EditAction" String="com.sap.gateway.srvd.zui_stockadj.v0001.Edit"/><PropertyValue Property="PreparationAction" String="com.sap.gateway.srvd.zui_stockadj.v0001.Prepare"/><PropertyValue Property="DiscardAction" String="com.sap.gateway.srvd.zui_stockadj.v0001.Discard"/></Record></Annotation><Annotation Term="Capabilities.InsertRestrictions"><Record><PropertyValue Property="Insertable" Bool="true"/></Record></Annotation><Annotation Term="Capabilities.UpdateRestrictions"><Record><PropertyValue Property="Updatable" Path="__EntityControl/Updatable"/></Record></Annotation><Annotation Term="Capabilities.DeleteRestrictions"><Record><PropertyValue Property="Deletable" Path="__EntityControl/Deletable"/></Record></Annotation><Annotation Term="Capabilities.NavigationRestrictions"><Record><PropertyValue Property="RestrictedProperties"><Collection><Record><PropertyValue Property="NavigationProperty" NavigationPropertyPath="_Item"/><PropertyValue Property="InsertRestrictions"><Record><PropertyValue Property="Insertable" Bool="true"/></Record></PropertyValue></Record><Record><PropertyValue Property="NavigationProperty" NavigationPropertyPath="_StatusLog"/><PropertyValue Property="InsertRestrictions"><Record><PropertyValue Property="Insertable" Bool="false"/></Record></PropertyValue></Record><Record><PropertyValue Property="NavigationProperty" NavigationPropertyPath="_Note"/><PropertyValue Property="InsertRestrictions"><Record><PropertyValue Property="Insertable" Bool="true"/></Record></PropertyValue></Record><Record><PropertyValue Property="NavigationProperty" NavigationPropertyPath="_Attachment"/><PropertyValue Property="InsertRestrictions"><Record><PropertyValue Property="Insertable" Bool="true"/></Record></PropertyValue></Record></Collection></PropertyValue></Record></Annotation></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentItemType/ItemUUID"><Annotation Term="Common.Label" String="Item UUID"/><Annotation Term="Core.Computed" Bool="true"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentItemType/AdjustmentUUID"><Annotation Term="Common.Label" String="Adjustment UUID"/><Annotation Term="Core.Computed" Bool="true"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentItemType/ItemNumber"><Annotation Term="Common.Label" String="Item"/><Annotation Term="Core.Computed" Bool="true"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentItemType/Material"><Annotation Term="Common.Label" String="Material"/><Annotation Term="Common.FieldControl" EnumMember="Common.FieldControlType/Mandatory"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentItemType/MaterialName"><Annotation Term="Common.Label" String="Material Description"/><Annotation Term="Core.Computed" Bool="true"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentItemType/Batch"><Annotation Term="Common.Label" String="Batch"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentItemType/BookQuantity"><Annotation Term="Common.Label" String="Book Quantity"/><Annotation Term="Core.Computed" Bool="true"/><Annotation Term="Measures.Unit" Path="BaseUnit"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentItemType/CountedQuantity"><Annotation Term="Common.Label" String="Counted Quantity"/><Annotation Term="Common.FieldControl" Path="__FieldControl/CountedQuantity"/><Annotation Term="Measures.Unit" Path="BaseUnit"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentItemType/DifferenceQuantity"><Annotation Term="Common.Label" String="Difference"/><Annotation Term="Core.Computed" Bool="true"/><Annotation Term="Measures.Unit" Path="BaseUnit"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentItemType/DifferenceCriticality"><Annotation Term="Common.Label" String="Difference Criticality"/><Annotation Term="Core.Computed" Bool="true"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentItemType/BaseUnit"><Annotation Term="Common.Label" String="Base Unit"/><Annotation Term="Core.Computed" Bool="true"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentItemType/ValuationPrice"><Annotation Term="Common.Label" String="Valuation Price"/><Annotation Term="Core.Computed" Bool="true"/><Annotation Term="Measures.ISOCurrency" Path="Currency"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentItemType/PriceUnit"><Annotation Term="Common.Label" String="Price Unit"/><Annotation Term="Core.Computed" Bool="true"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentItemType/DifferenceValue"><Annotation Term="Common.Label" String="Difference Value"/><Annotation Term="Core.Computed" Bool="true"/><Annotation Term="Measures.ISOCurrency" Path="Currency"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentItemType/Currency"><Annotation Term="Common.Label" String="Currency"/><Annotation Term="Core.Computed" Bool="true"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentItemType/MovementType"><Annotation Term="Common.Label" String="Movement Type"/><Annotation Term="Core.Computed" Bool="true"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentItemType/HasCountRounds"><Annotation Term="Common.Label" String="Has Count Rounds"/><Annotation Term="Core.Computed" Bool="true"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentItemType/ItemText"><Annotation Term="Common.Label" String="Item Text"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.Container/StockAdjustmentItem"><Annotation Term="Common.DraftNode"><Record Type="Common.DraftNodeType"/></Annotation><Annotation Term="Capabilities.InsertRestrictions"><Record><PropertyValue Property="Insertable" Bool="false"/></Record></Annotation><Annotation Term="Capabilities.UpdateRestrictions"><Record><PropertyValue Property="Updatable" Bool="true"/></Record></Annotation><Annotation Term="Capabilities.DeleteRestrictions"><Record><PropertyValue Property="Deletable" Bool="true"/></Record></Annotation><Annotation Term="Capabilities.NavigationRestrictions"><Record><PropertyValue Property="RestrictedProperties"><Collection><Record><PropertyValue Property="NavigationProperty" NavigationPropertyPath="_CountRound"/><PropertyValue Property="InsertRestrictions"><Record><PropertyValue Property="Insertable" Bool="true"/></Record></PropertyValue></Record></Collection></PropertyValue></Record></Annotation></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentCountType/CountUUID"><Annotation Term="Common.Label" String="Count UUID"/><Annotation Term="Core.Computed" Bool="true"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentCountType/ItemUUID"><Annotation Term="Common.Label" String="Item UUID"/><Annotation Term="Core.Computed" Bool="true"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentCountType/AdjustmentUUID"><Annotation Term="Common.Label" String="Adjustment UUID"/><Annotation Term="Core.Computed" Bool="true"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentCountType/RoundNumber"><Annotation Term="Common.Label" String="Round"/><Annotation Term="Core.Computed" Bool="true"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentCountType/CountedQuantity"><Annotation Term="Common.Label" String="Counted Quantity"/><Annotation Term="Common.FieldControl" EnumMember="Common.FieldControlType/Mandatory"/><Annotation Term="Measures.Unit" Path="BaseUnit"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentCountType/BaseUnit"><Annotation Term="Common.Label" String="Base Unit"/><Annotation Term="Core.Computed" Bool="true"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentCountType/CountedBy"><Annotation Term="Common.Label" String="Counted By"/><Annotation Term="Common.FieldControl" EnumMember="Common.FieldControlType/Mandatory"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentCountType/CountedOn"><Annotation Term="Common.Label" String="Counted On"/><Annotation Term="Common.FieldControl" EnumMember="Common.FieldControlType/Mandatory"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentCountType/CountText"><Annotation Term="Common.Label" String="Remark"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.Container/StockAdjustmentCount"><Annotation Term="Common.DraftNode"><Record Type="Common.DraftNodeType"/></Annotation><Annotation Term="Capabilities.InsertRestrictions"><Record><PropertyValue Property="Insertable" Bool="false"/></Record></Annotation><Annotation Term="Capabilities.UpdateRestrictions"><Record><PropertyValue Property="Updatable" Bool="true"/></Record></Annotation><Annotation Term="Capabilities.DeleteRestrictions"><Record><PropertyValue Property="Deletable" Bool="true"/></Record></Annotation></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentStatusLogType/LogUUID"><Annotation Term="Common.Label" String="Log UUID"/><Annotation Term="Core.Computed" Bool="true"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentStatusLogType/AdjustmentUUID"><Annotation Term="Common.Label" String="Adjustment UUID"/><Annotation Term="Core.Computed" Bool="true"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentStatusLogType/OldStatus"><Annotation Term="Common.Label" String="Old Status"/><Annotation Term="Core.Computed" Bool="true"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentStatusLogType/OldStatusText"><Annotation Term="Common.Label" String="Old Status Text"/><Annotation Term="Core.Computed" Bool="true"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentStatusLogType/NewStatus"><Annotation Term="Common.Label" String="New Status"/><Annotation Term="Core.Computed" Bool="true"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentStatusLogType/NewStatusText"><Annotation Term="Common.Label" String="New Status Text"/><Annotation Term="Core.Computed" Bool="true"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentStatusLogType/NewStatusCriticality"><Annotation Term="Common.Label" String="New Status Criticality"/><Annotation Term="Core.Computed" Bool="true"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentStatusLogType/LogComment"><Annotation Term="Common.Label" String="Comment"/><Annotation Term="Core.Computed" Bool="true"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentStatusLogType/ChangedBy"><Annotation Term="Common.Label" String="Changed By"/><Annotation Term="Core.Computed" Bool="true"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentStatusLogType/ChangedAt"><Annotation Term="Common.Label" String="Changed On"/><Annotation Term="Core.Computed" Bool="true"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.Container/StockAdjustmentStatusLog"><Annotation Term="Common.DraftNode"><Record Type="Common.DraftNodeType"/></Annotation><Annotation Term="Capabilities.InsertRestrictions"><Record><PropertyValue Property="Insertable" Bool="false"/></Record></Annotation><Annotation Term="Capabilities.UpdateRestrictions"><Record><PropertyValue Property="Updatable" Bool="false"/></Record></Annotation><Annotation Term="Capabilities.DeleteRestrictions"><Record><PropertyValue Property="Deletable" Bool="false"/></Record></Annotation></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentNoteType/NoteUUID"><Annotation Term="Common.Label" String="Note UUID"/><Annotation Term="Core.Computed" Bool="true"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentNoteType/AdjustmentUUID"><Annotation Term="Common.Label" String="Adjustment UUID"/><Annotation Term="Core.Computed" Bool="true"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentNoteType/NoteText"><Annotation Term="Common.Label" String="Note"/><Annotation Term="Common.FieldControl" EnumMember="Common.FieldControlType/Mandatory"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentNoteType/CreatedBy"><Annotation Term="Common.Label" String="Created By"/><Annotation Term="Core.Computed" Bool="true"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentNoteType/CreatedAt"><Annotation Term="Common.Label" String="Created On"/><Annotation Term="Core.Computed" Bool="true"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.Container/StockAdjustmentNote"><Annotation Term="Common.DraftNode"><Record Type="Common.DraftNodeType"/></Annotation><Annotation Term="Capabilities.InsertRestrictions"><Record><PropertyValue Property="Insertable" Bool="false"/></Record></Annotation><Annotation Term="Capabilities.UpdateRestrictions"><Record><PropertyValue Property="Updatable" Bool="true"/></Record></Annotation><Annotation Term="Capabilities.DeleteRestrictions"><Record><PropertyValue Property="Deletable" Bool="true"/></Record></Annotation></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentAttachmentType/AttachmentUUID"><Annotation Term="Common.Label" String="Attachment UUID"/><Annotation Term="Core.Computed" Bool="true"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentAttachmentType/AdjustmentUUID"><Annotation Term="Common.Label" String="Adjustment UUID"/><Annotation Term="Core.Computed" Bool="true"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentAttachmentType/FileContent"><Annotation Term="Common.Label" String="File"/><Annotation Term="Core.MediaType" Path="MimeType"/><Annotation Term="Core.AcceptableMediaTypes"><Collection><String>application/pdf</String><String>image/jpeg</String><String>image/png</String></Collection></Annotation><Annotation Term="Core.ContentDisposition"><Record Type="Core.ContentDispositionType"><PropertyValue Property="Filename" Path="FileName"/></Record></Annotation></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentAttachmentType/FileName"><Annotation Term="Common.Label" String="File Name"/><Annotation Term="Core.Computed" Bool="true"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentAttachmentType/MimeType"><Annotation Term="Common.Label" String="File Type"/><Annotation Term="Core.Computed" Bool="true"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentAttachmentType/AttachmentText"><Annotation Term="Common.Label" String="Description"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentAttachmentType/CreatedBy"><Annotation Term="Common.Label" String="Uploaded By"/><Annotation Term="Core.Computed" Bool="true"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentAttachmentType/CreatedAt"><Annotation Term="Common.Label" String="Uploaded On"/><Annotation Term="Core.Computed" Bool="true"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.Container/StockAdjustmentAttachment"><Annotation Term="Common.DraftNode"><Record Type="Common.DraftNodeType"/></Annotation><Annotation Term="Capabilities.InsertRestrictions"><Record><PropertyValue Property="Insertable" Bool="false"/></Record></Annotation><Annotation Term="Capabilities.UpdateRestrictions"><Record><PropertyValue Property="Updatable" Bool="true"/></Record></Annotation><Annotation Term="Capabilities.DeleteRestrictions"><Record><PropertyValue Property="Deletable" Bool="true"/></Record></Annotation></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.PlantVHType/Plant"><Annotation Term="Common.Label" String="Plant"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.PlantVHType/PlantName"><Annotation Term="Common.Label" String="Plant Name"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.Container/PlantVH"><Annotation Term="Capabilities.InsertRestrictions"><Record><PropertyValue Property="Insertable" Bool="false"/></Record></Annotation><Annotation Term="Capabilities.UpdateRestrictions"><Record><PropertyValue Property="Updatable" Bool="false"/></Record></Annotation><Annotation Term="Capabilities.DeleteRestrictions"><Record><PropertyValue Property="Deletable" Bool="false"/></Record></Annotation></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StorageLocationVHType/Plant"><Annotation Term="Common.Label" String="Plant"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StorageLocationVHType/StorageLocation"><Annotation Term="Common.Label" String="Storage Location"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StorageLocationVHType/StorageLocationName"><Annotation Term="Common.Label" String="Storage Location Name"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.Container/StorageLocationVH"><Annotation Term="Capabilities.InsertRestrictions"><Record><PropertyValue Property="Insertable" Bool="false"/></Record></Annotation><Annotation Term="Capabilities.UpdateRestrictions"><Record><PropertyValue Property="Updatable" Bool="false"/></Record></Annotation><Annotation Term="Capabilities.DeleteRestrictions"><Record><PropertyValue Property="Deletable" Bool="false"/></Record></Annotation></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.MaterialVHType/Material"><Annotation Term="Common.Label" String="Material"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.MaterialVHType/MaterialName"><Annotation Term="Common.Label" String="Material Description"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.MaterialVHType/BaseUnit"><Annotation Term="Common.Label" String="Base Unit"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.Container/MaterialVH"><Annotation Term="Capabilities.InsertRestrictions"><Record><PropertyValue Property="Insertable" Bool="false"/></Record></Annotation><Annotation Term="Capabilities.UpdateRestrictions"><Record><PropertyValue Property="Updatable" Bool="false"/></Record></Annotation><Annotation Term="Capabilities.DeleteRestrictions"><Record><PropertyValue Property="Deletable" Bool="false"/></Record></Annotation></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.BatchVHType/Material"><Annotation Term="Common.Label" String="Material"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.BatchVHType/Batch"><Annotation Term="Common.Label" String="Batch"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.Container/BatchVH"><Annotation Term="Capabilities.InsertRestrictions"><Record><PropertyValue Property="Insertable" Bool="false"/></Record></Annotation><Annotation Term="Capabilities.UpdateRestrictions"><Record><PropertyValue Property="Updatable" Bool="false"/></Record></Annotation><Annotation Term="Capabilities.DeleteRestrictions"><Record><PropertyValue Property="Deletable" Bool="false"/></Record></Annotation></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.ReasonVHType/AdjustmentReason"><Annotation Term="Common.Label" String="Reason"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.ReasonVHType/AdjustmentReasonText"><Annotation Term="Common.Label" String="Reason Text"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.Container/ReasonVH"><Annotation Term="Capabilities.InsertRestrictions"><Record><PropertyValue Property="Insertable" Bool="false"/></Record></Annotation><Annotation Term="Capabilities.UpdateRestrictions"><Record><PropertyValue Property="Updatable" Bool="false"/></Record></Annotation><Annotation Term="Capabilities.DeleteRestrictions"><Record><PropertyValue Property="Deletable" Bool="false"/></Record></Annotation></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StatusVHType/AdjustmentStatus"><Annotation Term="Common.Label" String="Status"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.StatusVHType/AdjustmentStatusText"><Annotation Term="Common.Label" String="Status Text"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.Container/StatusVH"><Annotation Term="Capabilities.InsertRestrictions"><Record><PropertyValue Property="Insertable" Bool="false"/></Record></Annotation><Annotation Term="Capabilities.UpdateRestrictions"><Record><PropertyValue Property="Updatable" Bool="false"/></Record></Annotation><Annotation Term="Capabilities.DeleteRestrictions"><Record><PropertyValue Property="Deletable" Bool="false"/></Record></Annotation></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.Submit(com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentType)"><Annotation Term="Common.Label" String="Submit"/><Annotation Term="Core.OperationAvailable" Path="_it/__OperationControl/Submit"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.Approve(com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentType)"><Annotation Term="Common.Label" String="Approve"/><Annotation Term="Core.OperationAvailable" Path="_it/__OperationControl/Approve"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.Approve(com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentType)/ActionComment"><Annotation Term="Common.Label" String="Comment"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.Reject(com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentType)"><Annotation Term="Common.Label" String="Reject"/><Annotation Term="Core.OperationAvailable" Path="_it/__OperationControl/Reject"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.Reject(com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentType)/ActionComment"><Annotation Term="Common.Label" String="Reason for Rejection"/><Annotation Term="Common.FieldControl" EnumMember="Common.FieldControlType/Mandatory"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.PostAdjustment(com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentType)"><Annotation Term="Common.Label" String="Post"/><Annotation Term="Core.OperationAvailable" Path="_it/__OperationControl/PostAdjustment"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.PostAdjustment(com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentType)/PostingDate"><Annotation Term="Common.Label" String="Posting Date"/><Annotation Term="Common.FieldControl" EnumMember="Common.FieldControlType/Mandatory"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.ReversePosting(com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentType)"><Annotation Term="Common.Label" String="Reverse"/><Annotation Term="Core.OperationAvailable" Path="_it/__OperationControl/ReversePosting"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.ReversePosting(com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentType)/PostingDate"><Annotation Term="Common.Label" String="Reversal Posting Date"/><Annotation Term="Common.FieldControl" EnumMember="Common.FieldControlType/Mandatory"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.ReversePosting(com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentType)/ActionComment"><Annotation Term="Common.Label" String="Reason for Reversal"/><Annotation Term="Common.FieldControl" EnumMember="Common.FieldControlType/Mandatory"/></Annotations>
+<Annotations Target="com.sap.gateway.srvd.zui_stockadj.v0001.CancelAdjustment(com.sap.gateway.srvd.zui_stockadj.v0001.StockAdjustmentType)"><Annotation Term="Common.Label" String="Cancel Adjustment"/><Annotation Term="Core.OperationAvailable" Path="_it/__OperationControl/CancelAdjustment"/></Annotations>
+</Schema>
+</edmx:DataServices>
+</edmx:Edmx>

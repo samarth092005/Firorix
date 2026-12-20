@@ -1,0 +1,30 @@
+[
+  {
+    "AdjustmentStatus": "01",
+    "AdjustmentStatusText": "In Preparation"
+  },
+  {
+    "AdjustmentStatus": "02",
+    "AdjustmentStatusText": "Submitted"
+  },
+  {
+    "AdjustmentStatus": "03",
+    "AdjustmentStatusText": "Approved"
+  },
+  {
+    "AdjustmentStatus": "04",
+    "AdjustmentStatusText": "Posted"
+  },
+  {
+    "AdjustmentStatus": "05",
+    "AdjustmentStatusText": "Rejected"
+  },
+  {
+    "AdjustmentStatus": "06",
+    "AdjustmentStatusText": "Cancelled"
+  },
+  {
+    "AdjustmentStatus": "07",
+    "AdjustmentStatusText": "Reversed"
+  }
+]

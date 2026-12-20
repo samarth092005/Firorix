@@ -1,0 +1,26 @@
+[
+  {
+    "AdjustmentReason": "CNT",
+    "AdjustmentReasonText": "Count Difference"
+  },
+  {
+    "AdjustmentReason": "DMG",
+    "AdjustmentReasonText": "Damaged Stock"
+  },
+  {
+    "AdjustmentReason": "EXP",
+    "AdjustmentReasonText": "Expired Stock"
+  },
+  {
+    "AdjustmentReason": "LOST",
+    "AdjustmentReasonText": "Missing Stock"
+  },
+  {
+    "AdjustmentReason": "FND",
+    "AdjustmentReasonText": "Found Stock"
+  },
+  {
+    "AdjustmentReason": "UOM",
+    "AdjustmentReasonText": "Unit of Measure Error"
+  }
+]

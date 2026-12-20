@@ -1,0 +1,112 @@
+{
+  "blueprintVersion": "1.0.0",
+  "appId": "ZMM_STOCK_ADJ",
+  "blueprintSha256": "d97f0d6739cbc43a64b99f2f7e3ef156322dc75b8e9516f04fbd73e2821ea592",
+  "metadataSha256": "203bd3a7d6ba63b08a7d720ff2fcde4a045245530e7b80441c644203c6fd2ff4",
+  "namingResolved": {
+    "app": {
+      "package": "ZMM_STOCK_ADJ",
+      "bspApplication": "ZMM_STOCK_ADJ",
+      "sapAppId": "zmm.stockadj",
+      "semanticObject": "ZStockAdj",
+      "serviceDefinition": "ZUI_STOCKADJ",
+      "serviceBinding": "ZUI_STOCKADJ_O4",
+      "behaviorClass": "ZBP_I_STOCKADJHEADER",
+      "messageClass": "ZMM_STOCKADJ",
+      "numberRangeObject": "ZMMSTKADJ",
+      "authorizationObject": "ZMM_STKADJ"
+    },
+    "entity": {
+      "Header": {
+        "table": "ZMMSTKADJ_H",
+        "draftTable": "ZMMSTKADJ_H_D",
+        "interfaceCds": "ZI_StockAdjHeader",
+        "projectionCds": "ZC_StockAdjHeader",
+        "interfaceDcl": "ZI_StockAdjHeader",
+        "projectionDcl": "ZC_StockAdjHeader"
+      },
+      "Item": {
+        "table": "ZMMSTKADJ_I",
+        "draftTable": "ZMMSTKADJ_I_D",
+        "interfaceCds": "ZI_StockAdjItem",
+        "projectionCds": "ZC_StockAdjItem",
+        "interfaceDcl": "ZI_StockAdjItem",
+        "projectionDcl": "ZC_StockAdjItem"
+      },
+      "CountRound": {
+        "table": "ZMMSTKADJ_C",
+        "draftTable": "ZMMSTKADJ_C_D",
+        "interfaceCds": "ZI_StockAdjCountRound",
+        "projectionCds": "ZC_StockAdjCountRound",
+        "interfaceDcl": "ZI_StockAdjCountRound",
+        "projectionDcl": "ZC_StockAdjCountRound"
+      },
+      "StatusLog": {
+        "table": "ZMMSTKADJ_L",
+        "draftTable": "ZMMSTKADJ_L_D",
+        "interfaceCds": "ZI_StockAdjStatusLog",
+        "projectionCds": "ZC_StockAdjStatusLog",
+        "interfaceDcl": "ZI_StockAdjStatusLog",
+        "projectionDcl": "ZC_StockAdjStatusLog"
+      },
+      "Note": {
+        "table": "ZMMSTKADJ_N",
+        "draftTable": "ZMMSTKADJ_N_D",
+        "interfaceCds": "ZI_StockAdjNote",
+        "projectionCds": "ZC_StockAdjNote",
+        "interfaceDcl": "ZI_StockAdjNote",
+        "projectionDcl": "ZC_StockAdjNote"
+      },
+      "Attachment": {
+        "table": "ZMMSTKADJ_A",
+        "draftTable": "ZMMSTKADJ_A_D",
+        "interfaceCds": "ZI_StockAdjAttachment",
+        "projectionCds": "ZC_StockAdjAttachment",
+        "interfaceDcl": "ZI_StockAdjAttachment",
+        "projectionDcl": "ZC_StockAdjAttachment"
+      }
+    },
+    "action": {
+      "Approve": {
+        "parameterEntity": "ZA_StockAdjApprove"
+      },
+      "Reject": {
+        "parameterEntity": "ZA_StockAdjReject"
+      },
+      "PostAdjustment": {
+        "parameterEntity": "ZA_StockAdjPostAdjustment"
+      },
+      "ReversePosting": {
+        "parameterEntity": "ZA_StockAdjReversePosting"
+      }
+    },
+    "valueHelp": {
+      "PlantVH": {
+        "valueHelpCds": "ZI_StockAdjPlantVH"
+      },
+      "StorageLocationVH": {
+        "valueHelpCds": "ZI_StockAdjStorageLocationVH"
+      },
+      "MaterialVH": {
+        "valueHelpCds": "ZI_StockAdjMaterialVH"
+      },
+      "BatchVH": {
+        "valueHelpCds": "ZI_StockAdjBatchVH"
+      },
+      "ReasonVH": {
+        "valueHelpCds": "ZI_StockAdjReasonVH"
+      },
+      "StatusVH": {
+        "valueHelpCds": "ZI_StockAdjStatusVH"
+      }
+    },
+    "codeList": {
+      "AdjustmentStatus": {
+        "domain": "ZMM_ADJUSTMENTSTATUS"
+      },
+      "AdjustmentReason": {
+        "domain": "ZMM_ADJUSTMENTREASON"
+      }
+    }
+  }
+}

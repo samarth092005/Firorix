@@ -1,0 +1,7 @@
+_tools/
+_ref_check/
+**/node_modules/
+**/dist/
+screenshots/debug_*.png
+contract/metadata.uploaded.xml
+contract/metadata.derived.xml

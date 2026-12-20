@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Manage Stock Adjustments</title>
+  <script>
+    window["sap-ushell-config"] = {
+      defaultRenderer: "fiori2",
+      applications: {
+        "ZStockAdj-manage": {
+          title: "Manage Stock Adjustments",
+          description: "Record counted stock, review differences, approve and post the adjustment",
+          additionalInformation: "SAPUI5.Component=zmm.stockadj",
+          applicationType: "URL",
+          url: "../",
+          navigationMode: "embedded"
+        }
+      }
+    };
+  </script>
+  <script src="../test-resources/sap/ushell/bootstrap/sandbox.js" id="sap-ushell-bootstrap"></script>
+  <script id="sap-ui-bootstrap"
+    src="../resources/sap-ui-core.js"
+    data-sap-ui-libs="sap.m,sap.ui.core,sap.fe.templates,sap.ushell"
+    data-sap-ui-async="true"
+    data-sap-ui-preload="async"
+    data-sap-ui-theme="sap_horizon"
+    data-sap-ui-compatVersion="edge"
+    data-sap-ui-resourceroots='{"zmm.stockadj": "../"}'
+    data-sap-ui-frameOptions="allow"></script>
+  <script>
+    sap.ui.getCore().attachInit(function () {
+      sap.ushell.Container.createRenderer(null, true).then(function (oRenderer) {
+        oRenderer.placeAt("content");
+      });
+    });
+  </script>
+</head>
+<body class="sapUiBody" id="content"></body>
+</html>

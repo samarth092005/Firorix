@@ -1,0 +1,32 @@
+[
+  {
+    "Plant": "1010",
+    "StorageLocation": "101A",
+    "StorageLocationName": "Main Warehouse"
+  },
+  {
+    "Plant": "1010",
+    "StorageLocation": "101B",
+    "StorageLocationName": "Bulk Storage"
+  },
+  {
+    "Plant": "1710",
+    "StorageLocation": "171A",
+    "StorageLocationName": "Finished Goods"
+  },
+  {
+    "Plant": "1710",
+    "StorageLocation": "171B",
+    "StorageLocationName": "Returns Area"
+  },
+  {
+    "Plant": "2010",
+    "StorageLocation": "201A",
+    "StorageLocationName": "Cold Storage"
+  },
+  {
+    "Plant": "2010",
+    "StorageLocation": "201B",
+    "StorageLocationName": "Staging Bin"
+  }
+]

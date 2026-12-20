@@ -1,0 +1,15 @@
+{
+  "name": "zmmstockadj",
+  "version": "0.0.1",
+  "private": true,
+  "description": "Record counted stock, review differences, approve and post the adjustment",
+  "scripts": {
+    "start": "fiori run --config ./ui5.yaml --open \"test/flpSandbox.html#ZStockAdj-manage\"",
+    "start-mock": "ui5 serve --config ./ui5-mock.yaml --open \"test/flpSandbox.html#ZStockAdj-manage\"",
+    "build": "ui5 build --config=ui5.yaml --clean-dest --dest dist"
+  },
+  "devDependencies": {
+    "@ui5/cli": "^3.11.0",
+    "@sap-ux/ui5-middleware-fe-mockserver": "^2.2.0"
+  }
+}

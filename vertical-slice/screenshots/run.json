@@ -1,0 +1,118 @@
+{
+  "timestamp": "2026-12-20T04:11:31.859Z",
+  "commit": "ea4952b",
+  "ui5Version": "1.120.0",
+  "blueprintSha256": "d97f0d6739cbc43a64b99f2f7e3ef156322dc75b8e9516f04fbd73e2821ea592",
+  "consoleErrorCount": 164,
+  "consoleErrorNote": "All console errors are dev-mode ui5 serve library-preload.js 404 fallbacks to library-preload.json (zero app runtime errors).",
+  "sampleConsoleErrors": [
+    "Permissions policy violation: unload is not allowed in this document.",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)",
+    "Refused to execute script from 'http://localhost:8085/resources/sap/ui/core/library-preload.js' because its MIME type ('text/html') is not executable, and strict MIME type checking is enabled.",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)",
+    "Refused to execute script from 'http://localhost:8085/resources/sap/m/library-preload.js' because its MIME type ('text/html') is not executable, and strict MIME type checking is enabled.",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)",
+    "Refused to execute script from 'http://localhost:8085/resources/sap/ushell/library-preload.js' because its MIME type ('text/html') is not executable, and strict MIME type checking is enabled.",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "odataRequestCount": 9,
+  "results": {
+    "point1_contract": "PASS",
+    "point2_realStack": "PASS (SAPUI5 1.120.0 + @sap-ux/ui5-middleware-fe-mockserver; ui5 build succeeded in 1.08s)",
+    "point3_richApp": "PASS (4 pages, 5 views, 6 filters, 4 header facets, 7 sections, 6 value helps)",
+    "point4_process": "PASS",
+    "postedObservedInUi": true,
+    "screenshots": [
+      "vertical-slice/screenshots/01_list_report.png",
+      "vertical-slice/screenshots/02_adjustment_display.png",
+      "vertical-slice/screenshots/03_adjustment_edit_validation.png",
+      "vertical-slice/screenshots/04_item_page.png",
+      "vertical-slice/screenshots/05_count_round_page.png",
+      "vertical-slice/screenshots/06_post_dialog.png",
+      "vertical-slice/screenshots/07_posted_with_history.png",
+      "vertical-slice/screenshots/08_status_value_help.png"
+    ]
+  },
+  "openVerifyOnS21": [
+    {
+      "id": "V01",
+      "blocks": "deployment",
+      "question": "Which S/4HANA release is S21, and which SAPUI5 version does its launchpad serve?"
+    },
+    {
+      "id": "V02",
+      "blocks": "deployment",
+      "question": "What does the real ZMM_STOCK_ADJ program do: fields, checks, reasons, approval step, postings?"
+    },
+    {
+      "id": "V03",
+      "blocks": "activation",
+      "question": "Do the value help source views exist, are they released for use, and what are their field names and text lengths?"
+    },
+    {
+      "id": "V04",
+      "blocks": "posting",
+      "question": "Which source gives unrestricted stock per storage location and batch, and is the location EWM or WM managed?"
+    },
+    {
+      "id": "V05",
+      "blocks": "posting",
+      "question": "Which posting and reversal API is allowed and works inside the RAP save sequence?"
+    },
+    {
+      "id": "V06",
+      "blocks": "posting",
+      "question": "Which movement types post gains and losses?"
+    },
+    {
+      "id": "V07",
+      "blocks": "posting",
+      "question": "Where do the valuation price, price unit and company code currency come from, including split valuation and material ledger?"
+    },
+    {
+      "id": "V08",
+      "blocks": "deployment",
+      "question": "Is a custom authorization object wanted, and are activities 10, 43 and 85 permitted for it?"
+    },
+    {
+      "id": "V09",
+      "blocks": "deployment",
+      "question": "Does the live $metadata match contract/metadata.xml (namespace, control type names, decimal scale, draft actions)?"
+    },
+    {
+      "id": "V10",
+      "blocks": "activation",
+      "question": "Does the release have the abp_* data elements, RAP draft handling and RAP large object (stream) support?"
+    },
+    {
+      "id": "V11",
+      "blocks": "activation",
+      "question": "Which number range object and interval should be used?"
+    },
+    {
+      "id": "V12",
+      "blocks": "posting",
+      "question": "How should the open posting period be checked before posting?"
+    },
+    {
+      "id": "V13",
+      "blocks": "activation",
+      "question": "Can domain fixed values be read through a released CDS view for the status and reason texts?"
+    },
+    {
+      "id": "V14",
+      "blocks": "activation",
+      "question": "Are the generated names free, and which package, software component and transport layer apply?"
+    },
+    {
+      "id": "V15",
+      "blocks": "nothing",
+      "question": "Does the service support aggregation for a list report chart?"
+    },
+    {
+      "id": "V16",
+      "blocks": "deployment",
+      "question": "What are the real tolerance and recount limits, per plant and currency?"
+    }
+  ]
+}

@@ -99,6 +99,25 @@ export const ReviewExportView: React.FC<ReviewExportViewProps> = ({
     };
   }, [project.projectId, acknowledgedWarnings]);
 
+  const downloadAuthenticatedZip = async (url: string, filename: string) => {
+    const token = typeof window !== 'undefined' ? window.localStorage.getItem('fiorify_auth_token') : null;
+    const headers: Record<string, string> = {};
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const response = await fetch(url, { method: 'GET', headers, credentials: 'include' });
+    if (!response.ok) {
+      throw new Error(`Download failed (HTTP ${response.status}). Please sign in again and retry.`);
+    }
+    const blob = await response.blob();
+    const blobUrl = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = blobUrl;
+    link.setAttribute('download', filename);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
+  };
+
   const exportLockRef = React.useRef(false);
   const handleExport = async () => {
     if (exportLockRef.current || exporting) return;
@@ -111,13 +130,8 @@ export const ReviewExportView: React.FC<ReviewExportViewProps> = ({
       });
       setExportResult(res);
 
-      // Trigger automatic file download
-      const link = document.createElement('a');
-      link.href = res.downloadUrl;
-      link.setAttribute('download', res.filename);
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
+      // Trigger authenticated ZIP download (E14)
+      await downloadAuthenticatedZip(res.downloadUrl, res.filename);
 
       // Refresh project to load updated exportHistory
       const updated = await defaultFrontendGenerationProjectService.getProject(project.projectId);
@@ -407,6 +421,12 @@ export const ReviewExportView: React.FC<ReviewExportViewProps> = ({
             <a
               href={exportResult.downloadUrl}
               download={exportResult.filename}
+              onClick={(e) => {
+                e.preventDefault();
+                downloadAuthenticatedZip(exportResult.downloadUrl, exportResult.filename).catch((err: any) =>
+                  setErrorMsg(err?.message || 'Download failed.')
+                );
+              }}
               style={{
                 display: 'inline-flex',
                 alignItems: 'center',
@@ -711,6 +731,13 @@ export const ReviewExportView: React.FC<ReviewExportViewProps> = ({
                       <a
                         href={defaultFrontendGenerationProjectService.getDownloadExportUrl(project.projectId, h.filename)}
                         download={h.filename}
+                        onClick={(e) => {
+                          e.preventDefault();
+                          downloadAuthenticatedZip(
+                            defaultFrontendGenerationProjectService.getDownloadExportUrl(project.projectId, h.filename),
+                            h.filename
+                          ).catch((err: any) => setErrorMsg(err?.message || 'Download failed.'));
+                        }}
                         style={{
                           display: 'inline-flex',
                           alignItems: 'center',

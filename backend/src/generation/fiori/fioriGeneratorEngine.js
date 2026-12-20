@@ -20,6 +20,8 @@ import { generateDesignDrivenUi5App, toArtifacts } from './designDrivenUi5Genera
 import { validateDesignDrivenUi5 } from './designDrivenUi5Validator.js';
 import { resolveLockfile } from '../runtime/dependencyToolchain.js';
 import { ApplicationReleaseService } from '../runtime/applicationReleaseService.js';
+import { buildBlueprintFromProject } from '../blueprint/blueprintBuilder.js';
+import { emitFioriAppFiles } from '../blueprint/blueprintFioriEmitter.js';
 
 export class FioriGeneratorEngine {
   constructor(projectStore = defaultGenerationProjectStore, archEngine = defaultArchitectureDecisionEngine, options = {}) {
@@ -117,6 +119,49 @@ export class FioriGeneratorEngine {
       }
     }
 
+    // 5. AppBlueprint contract artifacts (blueprint.json, derived metadata.xml, lock.json, INR default)
+    try {
+      const bpInput = {
+        tcode: tcodeUpper || project.projectId,
+        title: project.projectName || project.title || `Manage ${tcodeUpper || project.projectId}`,
+        description: project.description || `Fiori Elements V4 application for ${tcodeUpper || project.projectId}`,
+        defaultCurrency: uiConfig.defaultCurrency || project.requirementsSpec?.defaultCurrency || project.defaultCurrency || 'INR',
+        ui5Version: uiPrefs.ui5Version || '1.120.0',
+        entities: (project.dataModelSpec?.entities || []).map((e, idx) => ({
+          name: e.entityName || e.name || (idx === 0 ? 'Header' : `Item${idx}`),
+          role: (e.entityType === 'ROOT' || e.isRoot || idx === 0) ? 'root' : 'item',
+          label: e.label || e.entityName || e.name,
+          labelPlural: e.labelPlural || `${e.label || e.entityName || e.name}s`,
+          fields: (e.fields || []).map((f) => ({
+            name: f.fieldName || f.name,
+            label: f.label || f.fieldName || f.name,
+            edmType: f.edmType,
+            type: f.dataType || f.type,
+            maxLength: f.length || f.maxLength,
+            mandatory: Boolean(f.isMandatory || f.mandatory),
+            semanticKey: Boolean(f.isSemanticKey || f.semanticKey),
+          })),
+        })),
+      };
+      const blueprint = buildBlueprintFromProject(bpInput);
+      const emittedBp = emitFioriAppFiles(blueprint);
+      for (const [relPath, fileContent] of Object.entries(emittedBp.files)) {
+        if (!relPath.startsWith('contract/')) continue;
+        fioriArtifacts.push(createFioriArtifact({
+          projectId: project.projectId,
+          artifactType: FIORI_ARTIFACT_TYPES.FIORI_DOCUMENTATION,
+          objectName: relPath.split('/').pop(),
+          filePath: relPath,
+          content: fileContent,
+          language: relPath.endsWith('.xml') ? 'XML' : 'JSON',
+          sourceEntityIds: rootEntity ? [rootEntity.entityId] : [],
+        }));
+      }
+      project.blueprintSpec = blueprint;
+    } catch {
+      // Non-blocking: legacy Fiori artifacts remain intact if project model lacks fields
+    }
+
     // Prune obsolete floorplan artifacts when switching between Freestyle and Fiori Elements
     if (project.artifactRegistry?.artifacts) {
       const obsoletePaths = isFreestylePattern
@@ -168,6 +213,41 @@ export class FioriGeneratorEngine {
       artifacts: Object.values(registry.artifacts).filter((a) => a.filePath.startsWith('webapp/') || a.filePath.includes('ui5.yaml') || a.filePath.includes('ui5-mock.yaml') || a.filePath === 'mockserver.js' || a.filePath === 'start.js' || a.filePath === 'LOCAL_SETUP.md' || a.filePath === 'RUNBOOK.md' || a.filePath === 'manifest.yml' || a.objectName === 'README_FIORI' || a.filePath === 'package.json'),
       runRecord
     };
+  }
+
+  /**
+   * Generates a complete AppBlueprint-driven SAPUI5 1.120.0 Fiori Elements V4 app package.
+   */
+  async generateFromBlueprint(projectId, uiConfig = {}, userContext = null) {
+    const project = await this.projectStore.getProject(projectId, userContext);
+    if (!project) {
+      const err = new Error(`Generation project "${projectId}" not found.`);
+      err.code = 'NOT_FOUND';
+      throw err;
+    }
+    const blueprint = project.blueprintSpec || buildBlueprintFromProject({
+      tcode: project.sourceTransactionCode || project.sourceTcode || project.tcode || project.projectId,
+      title: project.projectName || project.title,
+      defaultCurrency: uiConfig.defaultCurrency || project.defaultCurrency || 'INR',
+      entities: (project.dataModelSpec?.entities || []).map((e, idx) => ({
+        name: e.entityName || e.name || (idx === 0 ? 'Header' : `Item${idx}`),
+        role: (e.entityType === 'ROOT' || e.isRoot || idx === 0) ? 'root' : 'item',
+        label: e.label || e.entityName || e.name,
+        fields: e.fields || [],
+      })),
+    });
+    const emitted = emitFioriAppFiles(blueprint);
+    const artifacts = Object.entries(emitted.files).map(([filePath, content]) =>
+      createFioriArtifact({
+        projectId: project.projectId,
+        artifactType: FIORI_ARTIFACT_TYPES.FIORI_DOCUMENTATION,
+        objectName: filePath.split('/').pop(),
+        filePath,
+        content,
+        language: filePath.endsWith('.xml') ? 'XML' : filePath.endsWith('.js') ? 'JS' : filePath.endsWith('.html') ? 'HTML' : 'JSON',
+      })
+    );
+    return { success: true, projectId, blueprint, defaultCurrency: emitted.defaultCurrency, routeCount: emitted.routeCount, artifacts };
   }
 
   /**

@@ -1,0 +1,676 @@
+{
+  "$schema": "./app-blueprint.schema.json",
+  "blueprintVersion": "1.0.0",
+  "app": {
+    "id": "ZMM_STOCK_ADJ",
+    "title": "Manage Stock Adjustments",
+    "description": "Record counted stock, review differences, approve and post the adjustment",
+    "module": "MM",
+    "tcode": "ZMM_STOCK_ADJ",
+    "tcodeKind": "custom",
+    "decision": "BUILD",
+    "decisionReason": "Custom Z transaction with its own count, approval and posting flow. Re-check against standard physical inventory apps once the real program has been read (V02).",
+    "evidence": [
+      { "kind": "user_statement", "ref": "AppBlueprint request", "supports": "Stock Adjustment is the golden benchmark; rich multi-page app required" },
+      { "kind": "reference_app", "ref": "stock-adjustment-reference-app.zip", "supports": "SAPUI5 1.120.0 baseline only. The ZIP contents were not available when this blueprint was written." },
+      { "kind": "assumption", "ref": "Typical stock adjustment process", "supports": "All fields, statuses, approval step, validations and tolerances below", "verifyRef": "V02" }
+    ]
+  },
+  "target": { "backendSystem": "S21", "ui5Version": "1.120.0", "odataVersion": "4.0", "floorplan": "ListReportObjectPage", "theme": "sap_horizon", "languages": ["en"], "verifyRef": "V01" },
+  "naming": {
+    "tokens": { "ns": "Z", "module": "MM", "objCamel": "StockAdj", "objShort": "STKADJ" },
+    "rules": {
+      "package": { "template": "{appId}", "maxLength": 30, "scope": "app", "case": "upper" },
+      "bspApplication": { "template": "{appId}", "maxLength": 15, "scope": "app", "case": "upper" },
+      "sapAppId": { "template": "{ns}{module}.{objCamel}", "maxLength": 70, "scope": "app", "case": "lower" },
+      "semanticObject": { "template": "{ns}{objCamel}", "maxLength": 30, "scope": "app" },
+      "serviceDefinition": { "template": "{ns}UI_{objCamel}", "maxLength": 30, "scope": "app", "case": "upper" },
+      "serviceBinding": { "template": "{ns}UI_{objCamel}_O4", "maxLength": 26, "scope": "app", "case": "upper" },
+      "behaviorClass": { "template": "{ns}BP_I_{objCamel}Header", "maxLength": 30, "scope": "app", "case": "upper", "note": "One behavior pool for the whole business object." },
+      "messageClass": { "template": "{ns}{module}_{objCamel}", "maxLength": 20, "scope": "app", "case": "upper" },
+      "numberRangeObject": { "template": "{ns}{module}{objShort}", "maxLength": 10, "scope": "app", "case": "upper" },
+      "authorizationObject": { "template": "{ns}{module}_{objShort}", "maxLength": 10, "scope": "app", "case": "upper" },
+      "table": { "template": "{ns}{module}{objShort}_{tableSuffix}", "maxLength": 16, "scope": "entity", "case": "upper" },
+      "draftTable": { "template": "{ns}{module}{objShort}_{tableSuffix}_D", "maxLength": 16, "scope": "entity", "case": "upper" },
+      "interfaceCds": { "template": "{ns}I_{objCamel}{entity}", "maxLength": 30, "scope": "entity", "note": "Behavior definition has the name of the root view." },
+      "projectionCds": { "template": "{ns}C_{objCamel}{entity}", "maxLength": 30, "scope": "entity" },
+      "interfaceDcl": { "template": "{ns}I_{objCamel}{entity}", "maxLength": 30, "scope": "entity", "note": "Same name as the protected view. Children inherit from the root." },
+      "projectionDcl": { "template": "{ns}C_{objCamel}{entity}", "maxLength": 30, "scope": "entity" },
+      "parameterEntity": { "template": "{ns}A_{objCamel}{action}", "maxLength": 30, "scope": "action" },
+      "valueHelpCds": { "template": "{ns}I_{objCamel}{valueHelp}", "maxLength": 30, "scope": "valueHelp", "note": "Thin wrapper, so a different SAP source on S21 changes one line only." },
+      "domain": { "template": "{ns}{module}_{codeList}", "maxLength": 30, "scope": "codeList", "case": "upper" }
+    },
+    "resolved": {
+      "app": {
+        "package": "ZMM_STOCK_ADJ",
+        "bspApplication": "ZMM_STOCK_ADJ",
+        "sapAppId": "zmm.stockadj",
+        "semanticObject": "ZStockAdj",
+        "serviceDefinition": "ZUI_STOCKADJ",
+        "serviceBinding": "ZUI_STOCKADJ_O4",
+        "behaviorClass": "ZBP_I_STOCKADJHEADER",
+        "messageClass": "ZMM_STOCKADJ",
+        "numberRangeObject": "ZMMSTKADJ",
+        "authorizationObject": "ZMM_STKADJ"
+      },
+      "entity": {
+        "Header": {
+          "table": "ZMMSTKADJ_H",
+          "draftTable": "ZMMSTKADJ_H_D",
+          "interfaceCds": "ZI_StockAdjHeader",
+          "projectionCds": "ZC_StockAdjHeader",
+          "interfaceDcl": "ZI_StockAdjHeader",
+          "projectionDcl": "ZC_StockAdjHeader"
+        },
+        "Item": {
+          "table": "ZMMSTKADJ_I",
+          "draftTable": "ZMMSTKADJ_I_D",
+          "interfaceCds": "ZI_StockAdjItem",
+          "projectionCds": "ZC_StockAdjItem",
+          "interfaceDcl": "ZI_StockAdjItem",
+          "projectionDcl": "ZC_StockAdjItem"
+        },
+        "CountRound": {
+          "table": "ZMMSTKADJ_C",
+          "draftTable": "ZMMSTKADJ_C_D",
+          "interfaceCds": "ZI_StockAdjCountRound",
+          "projectionCds": "ZC_StockAdjCountRound",
+          "interfaceDcl": "ZI_StockAdjCountRound",
+          "projectionDcl": "ZC_StockAdjCountRound"
+        },
+        "StatusLog": {
+          "table": "ZMMSTKADJ_L",
+          "draftTable": "ZMMSTKADJ_L_D",
+          "interfaceCds": "ZI_StockAdjStatusLog",
+          "projectionCds": "ZC_StockAdjStatusLog",
+          "interfaceDcl": "ZI_StockAdjStatusLog",
+          "projectionDcl": "ZC_StockAdjStatusLog"
+        },
+        "Note": {
+          "table": "ZMMSTKADJ_N",
+          "draftTable": "ZMMSTKADJ_N_D",
+          "interfaceCds": "ZI_StockAdjNote",
+          "projectionCds": "ZC_StockAdjNote",
+          "interfaceDcl": "ZI_StockAdjNote",
+          "projectionDcl": "ZC_StockAdjNote"
+        },
+        "Attachment": {
+          "table": "ZMMSTKADJ_A",
+          "draftTable": "ZMMSTKADJ_A_D",
+          "interfaceCds": "ZI_StockAdjAttachment",
+          "projectionCds": "ZC_StockAdjAttachment",
+          "interfaceDcl": "ZI_StockAdjAttachment",
+          "projectionDcl": "ZC_StockAdjAttachment"
+        }
+      },
+      "action": {
+        "Approve": {
+          "parameterEntity": "ZA_StockAdjApprove"
+        },
+        "Reject": {
+          "parameterEntity": "ZA_StockAdjReject"
+        },
+        "PostAdjustment": {
+          "parameterEntity": "ZA_StockAdjPostAdjustment"
+        },
+        "ReversePosting": {
+          "parameterEntity": "ZA_StockAdjReversePosting"
+        }
+      },
+      "valueHelp": {
+        "PlantVH": {
+          "valueHelpCds": "ZI_StockAdjPlantVH"
+        },
+        "StorageLocationVH": {
+          "valueHelpCds": "ZI_StockAdjStorageLocationVH"
+        },
+        "MaterialVH": {
+          "valueHelpCds": "ZI_StockAdjMaterialVH"
+        },
+        "BatchVH": {
+          "valueHelpCds": "ZI_StockAdjBatchVH"
+        },
+        "ReasonVH": {
+          "valueHelpCds": "ZI_StockAdjReasonVH"
+        },
+        "StatusVH": {
+          "valueHelpCds": "ZI_StockAdjStatusVH"
+        }
+      },
+      "codeList": {
+        "AdjustmentStatus": {
+          "domain": "ZMM_ADJUSTMENTSTATUS"
+        },
+        "AdjustmentReason": {
+          "domain": "ZMM_ADJUSTMENTREASON"
+        }
+      }
+    }
+  },
+  "entities": [
+    {
+      "name": "Header", "entitySet": "StockAdjustment", "label": "Stock Adjustment", "labelPlural": "Stock Adjustments", "role": "root", "tableSuffix": "H",
+      "operations": { "create": true, "update": true, "delete": true },
+      "fields": [
+        { "name": "AdjustmentUUID", "dbField": "adjustment_uuid", "label": "Adjustment UUID", "edmType": "Edm.Guid", "abapType": "sysuuid_x16", "key": true, "control": "readonly", "hidden": true },
+        { "name": "AdjustmentNumber", "dbField": "adjustment_number", "label": "Adjustment", "edmType": "Edm.String", "maxLength": 10, "abapType": "abap.char(10)", "control": "readonly", "semanticKey": true, "verifyRef": "V11" },
+        { "name": "AdjustmentText", "dbField": "adjustment_text", "label": "Description", "edmType": "Edm.String", "maxLength": 60, "abapType": "abap.char(60)" },
+        { "name": "Plant", "dbField": "plant", "label": "Plant", "edmType": "Edm.String", "maxLength": 4, "abapType": "werks_d", "mandatory": true, "control": "createonly", "textField": "PlantName", "textArrangement": "TextFirst" },
+        { "name": "PlantName", "dbField": null, "label": "Plant Name", "edmType": "Edm.String", "maxLength": 30, "abapType": "abap.char(30)", "control": "readonly", "hidden": true, "verifyRef": "V03" },
+        { "name": "StorageLocation", "dbField": "storage_location", "label": "Storage Location", "edmType": "Edm.String", "maxLength": 4, "abapType": "lgort_d", "mandatory": true, "control": "createonly", "textField": "StorageLocationName", "textArrangement": "TextFirst" },
+        { "name": "StorageLocationName", "dbField": null, "label": "Storage Location Name", "edmType": "Edm.String", "maxLength": 16, "abapType": "abap.char(16)", "control": "readonly", "hidden": true, "verifyRef": "V03" },
+        { "name": "DocumentDate", "dbField": "document_date", "label": "Document Date", "edmType": "Edm.Date", "abapType": "bldat", "mandatory": true },
+        { "name": "PostingDate", "dbField": "posting_date", "label": "Posting Date", "edmType": "Edm.Date", "abapType": "budat", "mandatory": true },
+        { "name": "AdjustmentReason", "dbField": "adjustment_reason", "label": "Reason", "edmType": "Edm.String", "maxLength": 4, "abapType": "abap.char(4)", "mandatory": true, "textField": "AdjustmentReasonText", "textArrangement": "TextOnly" },
+        { "name": "AdjustmentReasonText", "dbField": null, "label": "Reason Text", "edmType": "Edm.String", "maxLength": 60, "abapType": "abap.char(60)", "control": "readonly", "hidden": true },
+        { "name": "ReferenceDocument", "dbField": "reference_document", "label": "Reference", "edmType": "Edm.String", "maxLength": 16, "abapType": "abap.char(16)" },
+        { "name": "AdjustmentStatus", "dbField": "adjustment_status", "label": "Status", "edmType": "Edm.String", "maxLength": 2, "abapType": "abap.char(2)", "control": "readonly", "textField": "AdjustmentStatusText", "textArrangement": "TextOnly", "criticality": { "field": "StatusCriticality", "codeList": "AdjustmentStatus" } },
+        { "name": "AdjustmentStatusText", "dbField": null, "label": "Status Text", "edmType": "Edm.String", "maxLength": 60, "abapType": "abap.char(60)", "control": "readonly", "hidden": true },
+        { "name": "StatusCriticality", "dbField": null, "label": "Status Criticality", "edmType": "Edm.Int32", "abapType": "abap.int4", "control": "readonly", "hidden": true },
+        { "name": "ItemCount", "dbField": "item_count", "label": "Items", "edmType": "Edm.Int32", "abapType": "abap.int4", "control": "readonly" },
+        { "name": "TotalDifferenceValue", "dbField": "total_difference_value", "label": "Total Difference Value", "edmType": "Edm.Decimal", "precision": 15, "scale": 2, "abapType": "abap.curr(15,2)", "control": "readonly", "currencyField": "Currency", "criticality": { "field": "DifferenceCriticality", "ranges": [ { "when": "TotalDifferenceValue eq 0", "level": "neutral" }, { "when": "abs(TotalDifferenceValue) lt 1000", "level": "critical" }, { "level": "negative" } ] }, "verifyRef": "V16" },
+        { "name": "DifferenceCriticality", "dbField": null, "label": "Difference Criticality", "edmType": "Edm.Int32", "abapType": "abap.int4", "control": "readonly", "hidden": true },
+        { "name": "Currency", "dbField": "currency", "label": "Currency", "edmType": "Edm.String", "maxLength": 3, "abapType": "waers", "control": "readonly" },
+        { "name": "MaterialDocument", "dbField": "material_document", "label": "Material Document", "edmType": "Edm.String", "maxLength": 10, "abapType": "mblnr", "control": "readonly" },
+        { "name": "MaterialDocumentYear", "dbField": "material_document_year", "label": "Material Document Year", "edmType": "Edm.String", "maxLength": 4, "abapType": "mjahr", "control": "readonly" },
+        { "name": "ReversalDocument", "dbField": "reversal_document", "label": "Reversal Document", "edmType": "Edm.String", "maxLength": 10, "abapType": "mblnr", "control": "readonly" },
+        { "name": "ReversalDocumentYear", "dbField": "reversal_document_year", "label": "Reversal Document Year", "edmType": "Edm.String", "maxLength": 4, "abapType": "mjahr", "control": "readonly" },
+        { "name": "SubmittedBy", "dbField": "submitted_by", "label": "Submitted By", "edmType": "Edm.String", "maxLength": 12, "abapType": "syuname", "control": "readonly" },
+        { "name": "SubmittedAt", "dbField": "submitted_at", "label": "Submitted On", "edmType": "Edm.DateTimeOffset", "abapType": "timestampl", "control": "readonly" },
+        { "name": "ApprovedBy", "dbField": "approved_by", "label": "Approved By", "edmType": "Edm.String", "maxLength": 12, "abapType": "syuname", "control": "readonly" },
+        { "name": "ApprovedAt", "dbField": "approved_at", "label": "Approved On", "edmType": "Edm.DateTimeOffset", "abapType": "timestampl", "control": "readonly" },
+        { "name": "CreatedBy", "dbField": "created_by", "label": "Created By", "edmType": "Edm.String", "maxLength": 12, "abapType": "abp_creation_user", "control": "readonly", "admin": "createdBy", "verifyRef": "V10" },
+        { "name": "CreatedAt", "dbField": "created_at", "label": "Created On", "edmType": "Edm.DateTimeOffset", "abapType": "abp_creation_tstmpl", "control": "readonly", "admin": "createdAt", "verifyRef": "V10" },
+        { "name": "LastChangedBy", "dbField": "last_changed_by", "label": "Last Changed By", "edmType": "Edm.String", "maxLength": 12, "abapType": "abp_lastchange_user", "control": "readonly", "admin": "lastChangedBy", "verifyRef": "V10" },
+        { "name": "LastChangedAt", "dbField": "last_changed_at", "label": "Last Changed On", "edmType": "Edm.DateTimeOffset", "abapType": "abp_lastchange_tstmpl", "control": "readonly", "admin": "lastChangedAt", "verifyRef": "V10" },
+        { "name": "LocalLastChangedAt", "dbField": "local_last_changed_at", "label": "Local Last Changed On", "edmType": "Edm.DateTimeOffset", "abapType": "abp_locinst_lastchange_tstmpl", "control": "readonly", "hidden": true, "admin": "localLastChangedAt", "verifyRef": "V10" }
+      ],
+      "compositions": [
+        { "entity": "Item", "navigation": "_Item", "cardinality": "0..*" },
+        { "entity": "StatusLog", "navigation": "_StatusLog", "cardinality": "0..*" },
+        { "entity": "Note", "navigation": "_Note", "cardinality": "0..*" },
+        { "entity": "Attachment", "navigation": "_Attachment", "cardinality": "0..*" }
+      ]
+    },
+    {
+      "name": "Item", "entitySet": "StockAdjustmentItem", "label": "Adjustment Item", "labelPlural": "Adjustment Items", "role": "item", "tableSuffix": "I",
+      "parent": { "entity": "Header", "foreignKey": "AdjustmentUUID", "navigation": "_Header", "rootForeignKey": "AdjustmentUUID" },
+      "operations": { "create": true, "update": true, "delete": true },
+      "fields": [
+        { "name": "ItemUUID", "dbField": "item_uuid", "label": "Item UUID", "edmType": "Edm.Guid", "abapType": "sysuuid_x16", "key": true, "control": "readonly", "hidden": true },
+        { "name": "AdjustmentUUID", "dbField": "adjustment_uuid", "label": "Adjustment UUID", "edmType": "Edm.Guid", "abapType": "sysuuid_x16", "control": "readonly", "hidden": true },
+        { "name": "ItemNumber", "dbField": "item_number", "label": "Item", "edmType": "Edm.String", "maxLength": 4, "abapType": "abap.numc(4)", "control": "readonly", "semanticKey": true },
+        { "name": "Material", "dbField": "material", "label": "Material", "edmType": "Edm.String", "maxLength": 40, "abapType": "matnr", "mandatory": true, "textField": "MaterialName", "textArrangement": "TextFirst" },
+        { "name": "MaterialName", "dbField": null, "label": "Material Description", "edmType": "Edm.String", "maxLength": 40, "abapType": "maktx", "control": "readonly", "hidden": true, "verifyRef": "V03" },
+        { "name": "Batch", "dbField": "batch", "label": "Batch", "edmType": "Edm.String", "maxLength": 10, "abapType": "charg_d" },
+        { "name": "BookQuantity", "dbField": "book_quantity", "label": "Book Quantity", "edmType": "Edm.Decimal", "precision": 13, "scale": 3, "abapType": "abap.quan(13,3)", "control": "readonly", "unitField": "BaseUnit", "verifyRef": "V04" },
+        { "name": "CountedQuantity", "dbField": "counted_quantity", "label": "Counted Quantity", "edmType": "Edm.Decimal", "precision": 13, "scale": 3, "abapType": "abap.quan(13,3)", "unitField": "BaseUnit", "readonlyWhen": "HasCountRounds eq true" },
+        { "name": "DifferenceQuantity", "dbField": "difference_quantity", "label": "Difference", "edmType": "Edm.Decimal", "precision": 13, "scale": 3, "abapType": "abap.quan(13,3)", "control": "readonly", "unitField": "BaseUnit", "criticality": { "field": "DifferenceCriticality", "ranges": [ { "when": "DifferenceQuantity eq 0", "level": "positive" }, { "when": "abs(DifferenceValue) lt 1000", "level": "critical" }, { "level": "negative" } ] }, "verifyRef": "V16" },
+        { "name": "DifferenceCriticality", "dbField": null, "label": "Difference Criticality", "edmType": "Edm.Int32", "abapType": "abap.int4", "control": "readonly", "hidden": true },
+        { "name": "BaseUnit", "dbField": "base_unit", "label": "Base Unit", "edmType": "Edm.String", "maxLength": 3, "abapType": "meins", "control": "readonly" },
+        { "name": "ValuationPrice", "dbField": "valuation_price", "label": "Valuation Price", "edmType": "Edm.Decimal", "precision": 15, "scale": 2, "abapType": "abap.curr(15,2)", "control": "readonly", "currencyField": "Currency", "verifyRef": "V07" },
+        { "name": "PriceUnit", "dbField": "price_unit", "label": "Price Unit", "edmType": "Edm.Int32", "abapType": "abap.int4", "control": "readonly", "verifyRef": "V07" },
+        { "name": "DifferenceValue", "dbField": "difference_value", "label": "Difference Value", "edmType": "Edm.Decimal", "precision": 15, "scale": 2, "abapType": "abap.curr(15,2)", "control": "readonly", "currencyField": "Currency" },
+        { "name": "Currency", "dbField": "currency", "label": "Currency", "edmType": "Edm.String", "maxLength": 3, "abapType": "waers", "control": "readonly" },
+        { "name": "MovementType", "dbField": "movement_type", "label": "Movement Type", "edmType": "Edm.String", "maxLength": 3, "abapType": "bwart", "control": "readonly", "verifyRef": "V06" },
+        { "name": "HasCountRounds", "dbField": "has_count_rounds", "label": "Has Count Rounds", "edmType": "Edm.Boolean", "abapType": "abap_boolean", "control": "readonly", "hidden": true },
+        { "name": "ItemText", "dbField": "item_text", "label": "Item Text", "edmType": "Edm.String", "maxLength": 50, "abapType": "abap.char(50)" }
+      ],
+      "compositions": [ { "entity": "CountRound", "navigation": "_CountRound", "cardinality": "0..*" } ]
+    },
+    {
+      "name": "CountRound", "entitySet": "StockAdjustmentCount", "label": "Count Round", "labelPlural": "Count Rounds", "role": "subitem", "tableSuffix": "C",
+      "parent": { "entity": "Item", "foreignKey": "ItemUUID", "navigation": "_Item", "rootForeignKey": "AdjustmentUUID" },
+      "operations": { "create": true, "update": true, "delete": true },
+      "fields": [
+        { "name": "CountUUID", "dbField": "count_uuid", "label": "Count UUID", "edmType": "Edm.Guid", "abapType": "sysuuid_x16", "key": true, "control": "readonly", "hidden": true },
+        { "name": "ItemUUID", "dbField": "item_uuid", "label": "Item UUID", "edmType": "Edm.Guid", "abapType": "sysuuid_x16", "control": "readonly", "hidden": true },
+        { "name": "AdjustmentUUID", "dbField": "adjustment_uuid", "label": "Adjustment UUID", "edmType": "Edm.Guid", "abapType": "sysuuid_x16", "control": "readonly", "hidden": true },
+        { "name": "RoundNumber", "dbField": "round_number", "label": "Round", "edmType": "Edm.Int32", "abapType": "abap.int4", "control": "readonly", "semanticKey": true },
+        { "name": "CountedQuantity", "dbField": "counted_quantity", "label": "Counted Quantity", "edmType": "Edm.Decimal", "precision": 13, "scale": 3, "abapType": "abap.quan(13,3)", "mandatory": true, "unitField": "BaseUnit" },
+        { "name": "BaseUnit", "dbField": "base_unit", "label": "Base Unit", "edmType": "Edm.String", "maxLength": 3, "abapType": "meins", "control": "readonly" },
+        { "name": "CountedBy", "dbField": "counted_by", "label": "Counted By", "edmType": "Edm.String", "maxLength": 12, "abapType": "syuname", "mandatory": true },
+        { "name": "CountedOn", "dbField": "counted_on", "label": "Counted On", "edmType": "Edm.Date", "abapType": "abap.dats", "mandatory": true },
+        { "name": "CountText", "dbField": "count_text", "label": "Remark", "edmType": "Edm.String", "maxLength": 100, "abapType": "abap.char(100)" }
+      ],
+      "compositions": []
+    },
+    {
+      "name": "StatusLog", "entitySet": "StockAdjustmentStatusLog", "label": "Status Change", "labelPlural": "Status History", "role": "log", "tableSuffix": "L",
+      "parent": { "entity": "Header", "foreignKey": "AdjustmentUUID", "navigation": "_Header", "rootForeignKey": "AdjustmentUUID" },
+      "operations": { "create": false, "update": false, "delete": false },
+      "fields": [
+        { "name": "LogUUID", "dbField": "log_uuid", "label": "Log UUID", "edmType": "Edm.Guid", "abapType": "sysuuid_x16", "key": true, "control": "readonly", "hidden": true },
+        { "name": "AdjustmentUUID", "dbField": "adjustment_uuid", "label": "Adjustment UUID", "edmType": "Edm.Guid", "abapType": "sysuuid_x16", "control": "readonly", "hidden": true },
+        { "name": "OldStatus", "dbField": "old_status", "label": "Old Status", "edmType": "Edm.String", "maxLength": 2, "abapType": "abap.char(2)", "control": "readonly", "textField": "OldStatusText", "textArrangement": "TextOnly" },
+        { "name": "OldStatusText", "dbField": null, "label": "Old Status Text", "edmType": "Edm.String", "maxLength": 60, "abapType": "abap.char(60)", "control": "readonly", "hidden": true },
+        { "name": "NewStatus", "dbField": "new_status", "label": "New Status", "edmType": "Edm.String", "maxLength": 2, "abapType": "abap.char(2)", "control": "readonly", "textField": "NewStatusText", "textArrangement": "TextOnly", "criticality": { "field": "NewStatusCriticality", "codeList": "AdjustmentStatus" } },
+        { "name": "NewStatusText", "dbField": null, "label": "New Status Text", "edmType": "Edm.String", "maxLength": 60, "abapType": "abap.char(60)", "control": "readonly", "hidden": true },
+        { "name": "NewStatusCriticality", "dbField": null, "label": "New Status Criticality", "edmType": "Edm.Int32", "abapType": "abap.int4", "control": "readonly", "hidden": true },
+        { "name": "LogComment", "dbField": "log_comment", "label": "Comment", "edmType": "Edm.String", "maxLength": 255, "abapType": "abap.char(255)", "control": "readonly" },
+        { "name": "ChangedBy", "dbField": "changed_by", "label": "Changed By", "edmType": "Edm.String", "maxLength": 12, "abapType": "syuname", "control": "readonly" },
+        { "name": "ChangedAt", "dbField": "changed_at", "label": "Changed On", "edmType": "Edm.DateTimeOffset", "abapType": "timestampl", "control": "readonly" }
+      ],
+      "compositions": []
+    },
+    {
+      "name": "Note", "entitySet": "StockAdjustmentNote", "label": "Note", "labelPlural": "Notes", "role": "note", "tableSuffix": "N",
+      "parent": { "entity": "Header", "foreignKey": "AdjustmentUUID", "navigation": "_Header", "rootForeignKey": "AdjustmentUUID" },
+      "operations": { "create": true, "update": true, "delete": true },
+      "fields": [
+        { "name": "NoteUUID", "dbField": "note_uuid", "label": "Note UUID", "edmType": "Edm.Guid", "abapType": "sysuuid_x16", "key": true, "control": "readonly", "hidden": true },
+        { "name": "AdjustmentUUID", "dbField": "adjustment_uuid", "label": "Adjustment UUID", "edmType": "Edm.Guid", "abapType": "sysuuid_x16", "control": "readonly", "hidden": true },
+        { "name": "NoteText", "dbField": "note_text", "label": "Note", "edmType": "Edm.String", "maxLength": 1000, "abapType": "abap.sstring(1000)", "mandatory": true, "multiline": true },
+        { "name": "CreatedBy", "dbField": "created_by", "label": "Created By", "edmType": "Edm.String", "maxLength": 12, "abapType": "abp_creation_user", "control": "readonly", "admin": "createdBy", "verifyRef": "V10" },
+        { "name": "CreatedAt", "dbField": "created_at", "label": "Created On", "edmType": "Edm.DateTimeOffset", "abapType": "abp_creation_tstmpl", "control": "readonly", "admin": "createdAt", "verifyRef": "V10" }
+      ],
+      "compositions": []
+    },
+    {
+      "name": "Attachment", "entitySet": "StockAdjustmentAttachment", "label": "Attachment", "labelPlural": "Attachments", "role": "attachment", "tableSuffix": "A",
+      "parent": { "entity": "Header", "foreignKey": "AdjustmentUUID", "navigation": "_Header", "rootForeignKey": "AdjustmentUUID" },
+      "operations": { "create": true, "update": true, "delete": true },
+      "fields": [
+        { "name": "AttachmentUUID", "dbField": "attachment_uuid", "label": "Attachment UUID", "edmType": "Edm.Guid", "abapType": "sysuuid_x16", "key": true, "control": "readonly", "hidden": true },
+        { "name": "AdjustmentUUID", "dbField": "adjustment_uuid", "label": "Adjustment UUID", "edmType": "Edm.Guid", "abapType": "sysuuid_x16", "control": "readonly", "hidden": true },
+        { "name": "FileContent", "dbField": "file_content", "label": "File", "edmType": "Edm.Stream", "abapType": "abap.rawstring(0)", "media": { "mimeTypeField": "MimeType", "fileNameField": "FileName", "acceptable": ["application/pdf", "image/jpeg", "image/png"] }, "verifyRef": "V10" },
+        { "name": "FileName", "dbField": "file_name", "label": "File Name", "edmType": "Edm.String", "maxLength": 128, "abapType": "abap.char(128)", "control": "readonly" },
+        { "name": "MimeType", "dbField": "mime_type", "label": "File Type", "edmType": "Edm.String", "maxLength": 128, "abapType": "abap.char(128)", "control": "readonly" },
+        { "name": "AttachmentText", "dbField": "attachment_text", "label": "Description", "edmType": "Edm.String", "maxLength": 60, "abapType": "abap.char(60)" },
+        { "name": "CreatedBy", "dbField": "created_by", "label": "Uploaded By", "edmType": "Edm.String", "maxLength": 12, "abapType": "abp_creation_user", "control": "readonly", "admin": "createdBy", "verifyRef": "V10" },
+        { "name": "CreatedAt", "dbField": "created_at", "label": "Uploaded On", "edmType": "Edm.DateTimeOffset", "abapType": "abp_creation_tstmpl", "control": "readonly", "admin": "createdAt", "verifyRef": "V10" }
+      ],
+      "compositions": []
+    }
+  ],
+  "codeLists": [
+    {
+      "id": "AdjustmentStatus", "verifyRef": "V13",
+      "values": [
+        { "code": "01", "text": "In Preparation", "criticality": "neutral" },
+        { "code": "02", "text": "Submitted", "criticality": "critical" },
+        { "code": "03", "text": "Approved", "criticality": "information" },
+        { "code": "04", "text": "Posted", "criticality": "positive" },
+        { "code": "05", "text": "Rejected", "criticality": "negative" },
+        { "code": "06", "text": "Cancelled", "criticality": "neutral" },
+        { "code": "07", "text": "Reversed", "criticality": "negative" }
+      ]
+    },
+    {
+      "id": "AdjustmentReason", "verifyRef": "V02",
+      "values": [
+        { "code": "CNT", "text": "Count Difference" },
+        { "code": "DMG", "text": "Damaged Stock" },
+        { "code": "EXP", "text": "Expired Stock" },
+        { "code": "LOST", "text": "Missing Stock" },
+        { "code": "FND", "text": "Found Stock" },
+        { "code": "UOM", "text": "Unit of Measure Error" }
+      ]
+    }
+  ],
+  "valueHelps": [
+    {
+      "id": "PlantVH", "label": "Plant", "entitySet": "PlantVH", "source": { "kind": "sap_cds", "name": "I_PlantStdVH" }, "keyField": "Plant", "textField": "PlantName", "verifyRef": "V03",
+      "fields": [
+        { "name": "Plant", "label": "Plant", "edmType": "Edm.String", "maxLength": 4, "key": true },
+        { "name": "PlantName", "label": "Plant Name", "edmType": "Edm.String", "maxLength": 30 }
+      ],
+      "usedBy": [ { "entity": "Header", "field": "Plant" } ]
+    },
+    {
+      "id": "StorageLocationVH", "label": "Storage Location", "entitySet": "StorageLocationVH", "source": { "kind": "sap_cds", "name": "I_StorageLocation" }, "keyField": "StorageLocation", "textField": "StorageLocationName", "verifyRef": "V03",
+      "fields": [
+        { "name": "Plant", "label": "Plant", "edmType": "Edm.String", "maxLength": 4, "key": true },
+        { "name": "StorageLocation", "label": "Storage Location", "edmType": "Edm.String", "maxLength": 4, "key": true },
+        { "name": "StorageLocationName", "label": "Storage Location Name", "edmType": "Edm.String", "maxLength": 16 }
+      ],
+      "usedBy": [ { "entity": "Header", "field": "StorageLocation", "in": [ { "local": "Plant", "help": "Plant" } ] } ]
+    },
+    {
+      "id": "MaterialVH", "label": "Material", "entitySet": "MaterialVH", "source": { "kind": "sap_cds", "name": "I_ProductStdVH" }, "keyField": "Material", "textField": "MaterialName", "verifyRef": "V03",
+      "fields": [
+        { "name": "Material", "label": "Material", "edmType": "Edm.String", "maxLength": 40, "key": true },
+        { "name": "MaterialName", "label": "Material Description", "edmType": "Edm.String", "maxLength": 40 },
+        { "name": "BaseUnit", "label": "Base Unit", "edmType": "Edm.String", "maxLength": 3 }
+      ],
+      "usedBy": [ { "entity": "Item", "field": "Material", "out": [ { "local": "BaseUnit", "help": "BaseUnit" } ] } ]
+    },
+    {
+      "id": "BatchVH", "label": "Batch", "entitySet": "BatchVH", "source": { "kind": "sap_cds", "name": "I_Batch" }, "keyField": "Batch", "verifyRef": "V03",
+      "fields": [
+        { "name": "Material", "label": "Material", "edmType": "Edm.String", "maxLength": 40, "key": true },
+        { "name": "Batch", "label": "Batch", "edmType": "Edm.String", "maxLength": 10, "key": true }
+      ],
+      "usedBy": [ { "entity": "Item", "field": "Batch", "in": [ { "local": "Material", "help": "Material" } ] } ]
+    },
+    {
+      "id": "ReasonVH", "label": "Reason", "entitySet": "ReasonVH", "source": { "kind": "code_list", "name": "AdjustmentReason" }, "keyField": "AdjustmentReason", "textField": "AdjustmentReasonText", "fixedValues": true, "verifyRef": "V13",
+      "fields": [
+        { "name": "AdjustmentReason", "label": "Reason", "edmType": "Edm.String", "maxLength": 4, "key": true },
+        { "name": "AdjustmentReasonText", "label": "Reason Text", "edmType": "Edm.String", "maxLength": 60 }
+      ],
+      "usedBy": [ { "entity": "Header", "field": "AdjustmentReason" } ]
+    },
+    {
+      "id": "StatusVH", "label": "Status", "entitySet": "StatusVH", "source": { "kind": "code_list", "name": "AdjustmentStatus" }, "keyField": "AdjustmentStatus", "textField": "AdjustmentStatusText", "fixedValues": true, "verifyRef": "V13",
+      "fields": [
+        { "name": "AdjustmentStatus", "label": "Status", "edmType": "Edm.String", "maxLength": 2, "key": true },
+        { "name": "AdjustmentStatusText", "label": "Status Text", "edmType": "Edm.String", "maxLength": 60 }
+      ],
+      "usedBy": [ { "entity": "Header", "field": "AdjustmentStatus" } ]
+    }
+  ],
+  "lifecycle": {
+    "entity": "Header", "statusField": "AdjustmentStatus", "codeList": "AdjustmentStatus", "initial": "01",
+    "editableIn": ["01", "05"], "deletableIn": ["01"], "final": ["06", "07"], "logEntity": "StatusLog",
+    "transitions": [
+      { "action": "Submit", "from": ["01", "05"], "to": "02" },
+      { "action": "Approve", "from": ["02"], "to": "03" },
+      { "action": "Reject", "from": ["02"], "to": "05" },
+      { "action": "PostAdjustment", "from": ["03"], "to": "04", "onFailure": "03" },
+      { "action": "ReversePosting", "from": ["04"], "to": "07", "onFailure": "04" },
+      { "action": "CancelAdjustment", "from": ["01", "05"], "to": "06" }
+    ]
+  },
+  "actions": [
+    { "name": "Submit", "label": "Submit", "entity": "Header", "enabledIn": ["01", "05"], "authActivity": "02", "emphasis": "positive", "effects": ["Status 02", "Set SubmittedBy and SubmittedAt", "Write StatusLog"], "sideEffects": ["AdjustmentStatus", "AdjustmentStatusText", "StatusCriticality", "SubmittedBy", "SubmittedAt", "_StatusLog"] },
+    { "name": "Approve", "label": "Approve", "entity": "Header", "enabledIn": ["02"], "authActivity": "43", "emphasis": "positive", "multiSelect": true, "verifyRef": "V08",
+      "parameters": [ { "name": "ActionComment", "label": "Comment", "edmType": "Edm.String", "abapType": "abap.char(255)", "maxLength": 255, "mandatory": false, "multiline": true } ],
+      "effects": ["Status 03", "Set ApprovedBy and ApprovedAt", "Write StatusLog with comment"], "sideEffects": ["AdjustmentStatus", "AdjustmentStatusText", "StatusCriticality", "ApprovedBy", "ApprovedAt", "_StatusLog"] },
+    { "name": "Reject", "label": "Reject", "entity": "Header", "enabledIn": ["02"], "authActivity": "43", "emphasis": "negative", "verifyRef": "V08",
+      "parameters": [ { "name": "ActionComment", "label": "Reason for Rejection", "edmType": "Edm.String", "abapType": "abap.char(255)", "maxLength": 255, "mandatory": true, "multiline": true } ],
+      "effects": ["Status 05", "Write StatusLog with comment"], "sideEffects": ["AdjustmentStatus", "AdjustmentStatusText", "StatusCriticality", "_StatusLog"] },
+    { "name": "PostAdjustment", "label": "Post", "entity": "Header", "enabledIn": ["03"], "authActivity": "10", "emphasis": "positive", "integrationRef": "goodsMovementPost", "verifyRef": "V05",
+      "parameters": [ { "name": "PostingDate", "label": "Posting Date", "edmType": "Edm.Date", "abapType": "budat", "mandatory": true, "defaultFrom": "PostingDate" } ],
+      "effects": ["Post goods movements for items with a difference", "Set MaterialDocument and MaterialDocumentYear", "Status 04 only after a successful posting", "Write StatusLog"], "sideEffects": ["AdjustmentStatus", "AdjustmentStatusText", "StatusCriticality", "PostingDate", "MaterialDocument", "MaterialDocumentYear", "_StatusLog"] },
+    { "name": "ReversePosting", "label": "Reverse", "entity": "Header", "enabledIn": ["04"], "authActivity": "85", "emphasis": "negative", "integrationRef": "goodsMovementReverse", "verifyRef": "V05",
+      "parameters": [
+        { "name": "PostingDate", "label": "Reversal Posting Date", "edmType": "Edm.Date", "abapType": "budat", "mandatory": true, "defaultFrom": "$today" },
+        { "name": "ActionComment", "label": "Reason for Reversal", "edmType": "Edm.String", "abapType": "abap.char(255)", "maxLength": 255, "mandatory": true, "multiline": true }
+      ],
+      "effects": ["Reverse the material document", "Set ReversalDocument and ReversalDocumentYear", "Status 07 only after a successful reversal", "Write StatusLog with comment"], "sideEffects": ["AdjustmentStatus", "AdjustmentStatusText", "StatusCriticality", "ReversalDocument", "ReversalDocumentYear", "_StatusLog"] },
+    { "name": "CancelAdjustment", "label": "Cancel Adjustment", "entity": "Header", "enabledIn": ["01", "05"], "authActivity": "02", "critical": true, "emphasis": "none", "effects": ["Status 06", "Write StatusLog"], "sideEffects": ["AdjustmentStatus", "AdjustmentStatusText", "StatusCriticality", "_StatusLog"] }
+  ],
+  "validations": [
+    { "id": "validateHeaderMandatory", "entity": "Header", "rule": "Plant, StorageLocation, DocumentDate, PostingDate and AdjustmentReason are filled. Raise one message per empty field on that field.", "trigger": { "onSave": true, "fields": ["Plant", "StorageLocation", "DocumentDate", "PostingDate", "AdjustmentReason"], "actions": [] }, "targetField": "Plant", "severity": "error", "messageNo": "001", "message": "Enter a value for &1", "inMock": true },
+    { "id": "validateStorageLocation", "entity": "Header", "rule": "StorageLocation exists in Plant", "trigger": { "onSave": true, "fields": ["Plant", "StorageLocation"], "actions": [] }, "targetField": "StorageLocation", "severity": "error", "messageNo": "002", "message": "Storage location &1 does not exist in plant &2", "inMock": true, "verifyRef": "V03" },
+    { "id": "validatePostingPeriod", "entity": "Header", "rule": "PostingDate lies in an open posting period", "trigger": { "onSave": false, "actions": ["PostAdjustment", "ReversePosting"] }, "targetField": "PostingDate", "severity": "error", "messageNo": "003", "message": "Posting period for &1 is not open", "verifyRef": "V12" },
+    { "id": "validateHasItems", "entity": "Header", "rule": "At least one item exists", "trigger": { "onSave": false, "actions": ["Submit"] }, "targetField": null, "severity": "error", "messageNo": "004", "message": "Add at least one item before you submit", "inMock": true },
+    { "id": "validateHasDifference", "entity": "Header", "rule": "At least one item has DifferenceQuantity ne 0", "trigger": { "onSave": false, "actions": ["Submit"] }, "targetField": null, "severity": "error", "messageNo": "005", "message": "No item has a difference to post", "inMock": true },
+    { "id": "validateApprover", "entity": "Header", "rule": "Current user ne SubmittedBy", "trigger": { "onSave": false, "actions": ["Approve"] }, "targetField": null, "severity": "error", "messageNo": "006", "message": "You cannot approve an adjustment that you submitted", "inMock": true, "verifyRef": "V02" },
+    { "id": "validateMaterial", "entity": "Item", "rule": "Material is filled and exists in Header.Plant", "trigger": { "onSave": true, "fields": ["Material"], "actions": [] }, "targetField": "Material", "severity": "error", "messageNo": "007", "message": "Material &1 does not exist in plant &2", "inMock": true, "verifyRef": "V03" },
+    { "id": "validateBatch", "entity": "Item", "rule": "Batch is filled when the material is batch-managed in the plant, and empty otherwise", "trigger": { "onSave": true, "fields": ["Material", "Batch"], "actions": [] }, "targetField": "Batch", "severity": "error", "messageNo": "008", "message": "Check the batch for material &1", "verifyRef": "V04" },
+    { "id": "validateCountedQuantity", "entity": "Item", "rule": "CountedQuantity ge 0", "trigger": { "onSave": true, "fields": ["CountedQuantity"], "actions": [] }, "targetField": "CountedQuantity", "severity": "error", "messageNo": "009", "message": "Counted quantity must not be negative", "inMock": true },
+    { "id": "validateDuplicateItem", "entity": "Item", "rule": "Material and Batch are unique within the adjustment", "trigger": { "onSave": true, "fields": ["Material", "Batch"], "actions": [] }, "targetField": "Material", "severity": "error", "messageNo": "010", "message": "Material &1 with batch &2 is entered more than once", "inMock": true },
+    { "id": "validateRecount", "entity": "Item", "rule": "abs(DifferenceValue) ge 1000 needs at least two count rounds", "trigger": { "onSave": false, "actions": ["Submit"] }, "targetField": "CountedQuantity", "severity": "error", "messageNo": "011", "message": "Item &1 needs a second count because of its difference value", "inMock": true, "verifyRef": "V16" },
+    { "id": "validateRoundQuantity", "entity": "CountRound", "rule": "CountedQuantity ge 0", "trigger": { "onSave": true, "fields": ["CountedQuantity"], "actions": [] }, "targetField": "CountedQuantity", "severity": "error", "messageNo": "009", "message": "Counted quantity must not be negative", "inMock": true }
+  ],
+  "determinations": [
+    { "id": "setHeaderDefaults", "entity": "Header", "on": "modify", "onCreate": true, "triggerFields": [], "sets": ["Header.AdjustmentStatus", "Header.DocumentDate", "Header.PostingDate"], "logic": "Status = lifecycle.initial; both dates = today when empty", "inMock": true },
+    { "id": "setCurrency", "entity": "Header", "on": "modify", "triggerFields": ["Plant"], "sets": ["Header.Currency"], "logic": "Company code currency of the plant", "inMock": true, "verifyRef": "V07" },
+    { "id": "setAdjustmentNumber", "entity": "Header", "on": "save", "onCreate": true, "triggerFields": [], "sets": ["Header.AdjustmentNumber"], "logic": "Next number from naming.resolved.app.numberRangeObject", "inMock": true, "verifyRef": "V11" },
+    { "id": "setItemNumber", "entity": "Item", "on": "modify", "onCreate": true, "triggerFields": [], "sets": ["Item.ItemNumber"], "logic": "Highest item number in the adjustment + 10", "inMock": true },
+    { "id": "setBookStock", "entity": "Item", "on": "modify", "triggerFields": ["Material", "Batch"], "sets": ["Item.BookQuantity", "Item.BaseUnit", "Item.ValuationPrice", "Item.PriceUnit", "Item.Currency"], "logic": "Read unrestricted stock for plant, storage location, material, batch, and the valuation price", "inMock": true, "verifyRef": "V04" },
+    { "id": "calculateDifference", "entity": "Item", "on": "modify", "triggerFields": ["Material", "Batch", "CountedQuantity"], "sets": ["Item.DifferenceQuantity", "Item.DifferenceValue", "Item.MovementType"], "logic": "DifferenceQuantity = CountedQuantity - BookQuantity; DifferenceValue = DifferenceQuantity * ValuationPrice / PriceUnit; MovementType = gain or loss type from V06, empty when the difference is 0", "inMock": true, "verifyRef": "V06" },
+    { "id": "calculateTotals", "entity": "Item", "on": "modify", "onCreate": true, "onDelete": true, "triggerFields": ["Material", "Batch", "CountedQuantity"], "sets": ["Header.TotalDifferenceValue", "Header.ItemCount"], "logic": "Sum of Item.DifferenceValue (gains and losses netted); number of items. Runs after calculateDifference.", "inMock": true },
+    { "id": "setRoundDefaults", "entity": "CountRound", "on": "modify", "onCreate": true, "triggerFields": [], "sets": ["CountRound.RoundNumber", "CountRound.BaseUnit", "CountRound.CountedBy", "CountRound.CountedOn"], "logic": "Highest round + 1; base unit of the item; current user; today", "inMock": true },
+    { "id": "applyLatestRound", "entity": "CountRound", "on": "modify", "onCreate": true, "onDelete": true, "triggerFields": ["CountedQuantity"], "sets": ["Item.CountedQuantity", "Item.HasCountRounds"], "logic": "Item.CountedQuantity = quantity of the highest round. HasCountRounds = a round exists. Triggers calculateDifference and calculateTotals.", "inMock": true }
+  ],
+  "authorization": {
+    "object": "ZMM_STKADJ",
+    "fields": { "WERKS": "Header.Plant", "ACTVT": "activity" },
+    "activities": { "create": "01", "update": "02", "display": "03", "delete": "06", "Submit": "02", "CancelAdjustment": "02", "Approve": "43", "Reject": "43", "PostAdjustment": "10", "ReversePosting": "85" },
+    "dclCondition": "( Plant ) = aspect pfcg_auth( ZMM_STKADJ, WERKS, ACTVT = '03' )",
+    "additionalStandardChecks": ["Goods movement authorizations checked by the posting API itself"],
+    "verifyRef": "V08"
+  },
+  "integrations": [
+    { "id": "goodsMovementPost", "purpose": "Post gains and losses as goods movements", "candidates": ["I_MaterialDocumentTP (EML)", "BAPI_GOODSMVT_CREATE"], "mockBehaviour": "Return document 4900000000 + counter and the year of the posting date. Label it as simulated in the success message.", "verifyRef": "V05" },
+    { "id": "goodsMovementReverse", "purpose": "Reverse the posted material document", "candidates": ["I_MaterialDocumentTP (EML)", "BAPI_GOODSMVT_CANCEL"], "mockBehaviour": "Return the next simulated document number", "verifyRef": "V05" },
+    { "id": "bookStock", "purpose": "Read current unrestricted stock", "candidates": ["I_MaterialStock_2"], "mockBehaviour": "Fixed quantity per material, plant, storage location and batch from mock data", "verifyRef": "V04" }
+  ],
+  "ux": {
+    "draft": { "enabled": true, "totalEtagField": "LastChangedAt" },
+    "listReport": {
+      "entity": "Header",
+      "views": [
+        { "key": "All", "label": "All", "filters": [] },
+        { "key": "InProgress", "label": "In Progress", "filters": [ { "field": "AdjustmentStatus", "values": ["01", "05"] } ] },
+        { "key": "ForApproval", "label": "For Approval", "filters": [ { "field": "AdjustmentStatus", "values": ["02"] } ] },
+        { "key": "ReadyToPost", "label": "Ready to Post", "filters": [ { "field": "AdjustmentStatus", "values": ["03"] } ] },
+        { "key": "Completed", "label": "Completed", "filters": [ { "field": "AdjustmentStatus", "values": ["04", "06", "07"] } ] }
+      ],
+      "selectionFields": ["AdjustmentNumber", "Plant", "StorageLocation", "AdjustmentStatus", "AdjustmentReason", "PostingDate"],
+      "columns": [
+        { "field": "AdjustmentNumber", "importance": "High" },
+        { "field": "AdjustmentText", "importance": "Medium" },
+        { "field": "Plant", "importance": "High" },
+        { "field": "StorageLocation", "importance": "High" },
+        { "field": "AdjustmentReason", "importance": "Medium" },
+        { "field": "PostingDate", "importance": "Medium" },
+        { "field": "ItemCount", "importance": "Low" },
+        { "field": "TotalDifferenceValue", "importance": "High" },
+        { "field": "AdjustmentStatus", "importance": "High" },
+        { "field": "LastChangedAt", "importance": "Low" }
+      ],
+      "defaultSort": { "field": "LastChangedAt", "descending": true },
+      "actions": ["Approve"],
+      "chart": { "enabled": false, "type": "Column", "dimension": "AdjustmentReason", "measure": "TotalDifferenceValue", "aggregation": "sum", "verifyRef": "V15" }
+    },
+    "objectPages": [
+      {
+        "entity": "Header", "route": "StockAdjustment", "titleField": "AdjustmentNumber", "descriptionField": "AdjustmentText",
+        "headerFacets": [
+          { "id": "HeaderStatus", "label": "Status", "kind": "dataPoint", "fields": ["AdjustmentStatus"] },
+          { "id": "HeaderDifference", "label": "Total Difference Value", "kind": "dataPoint", "fields": ["TotalDifferenceValue"] },
+          { "id": "HeaderLocation", "label": "Location", "kind": "fieldGroup", "fields": ["Plant", "StorageLocation"] },
+          { "id": "HeaderDocument", "label": "Posting", "kind": "fieldGroup", "fields": ["PostingDate", "MaterialDocument"] }
+        ],
+        "headerActions": ["Submit", "Approve", "Reject", "PostAdjustment", "ReversePosting", "CancelAdjustment"],
+        "sections": [
+          { "id": "GeneralInformation", "label": "General Information", "groups": [
+            { "id": "BasicData", "label": "Basic Data", "fields": ["AdjustmentText", "AdjustmentReason", "ReferenceDocument"] },
+            { "id": "Location", "label": "Location", "fields": ["Plant", "StorageLocation"] }
+          ] },
+          { "id": "BusinessDetails", "label": "Business Details", "groups": [
+            { "id": "Dates", "label": "Dates", "fields": ["DocumentDate", "PostingDate"] },
+            { "id": "Valuation", "label": "Valuation", "fields": ["ItemCount", "TotalDifferenceValue"] },
+            { "id": "PostingDocuments", "label": "Posting Documents", "fields": ["MaterialDocument", "MaterialDocumentYear", "ReversalDocument", "ReversalDocumentYear"] }
+          ] },
+          { "id": "Items", "label": "Items", "table": { "navigation": "_Item", "creationMode": "NewPage", "rowNavigation": true, "sort": { "field": "ItemNumber", "descending": false }, "columns": [
+            { "field": "ItemNumber", "importance": "High" },
+            { "field": "Material", "importance": "High" },
+            { "field": "Batch", "importance": "Medium" },
+            { "field": "BookQuantity", "importance": "High" },
+            { "field": "CountedQuantity", "importance": "High" },
+            { "field": "DifferenceQuantity", "importance": "High" },
+            { "field": "DifferenceValue", "importance": "Medium" },
+            { "field": "MovementType", "importance": "Low" }
+          ] } },
+          { "id": "StatusHistory", "label": "Status History", "table": { "navigation": "_StatusLog", "creationMode": "None", "rowNavigation": false, "sort": { "field": "ChangedAt", "descending": true }, "columns": [
+            { "field": "ChangedAt", "importance": "High" },
+            { "field": "OldStatus", "importance": "Medium" },
+            { "field": "NewStatus", "importance": "High" },
+            { "field": "ChangedBy", "importance": "High" },
+            { "field": "LogComment", "importance": "Medium" }
+          ] } },
+          { "id": "Notes", "label": "Notes", "table": { "navigation": "_Note", "creationMode": "Inline", "rowNavigation": false, "sort": { "field": "CreatedAt", "descending": true }, "columns": [
+            { "field": "NoteText", "importance": "High" },
+            { "field": "CreatedBy", "importance": "Medium" },
+            { "field": "CreatedAt", "importance": "Medium" }
+          ] } },
+          { "id": "Attachments", "label": "Attachments", "table": { "navigation": "_Attachment", "creationMode": "Inline", "rowNavigation": false, "sort": { "field": "CreatedAt", "descending": true }, "columns": [
+            { "field": "FileContent", "importance": "High" },
+            { "field": "AttachmentText", "importance": "Medium" },
+            { "field": "CreatedBy", "importance": "Medium" },
+            { "field": "CreatedAt", "importance": "Medium" }
+          ] } },
+          { "id": "AdministrativeData", "label": "Administrative Data", "groups": [
+            { "id": "Created", "label": "Created", "fields": ["CreatedBy", "CreatedAt"] },
+            { "id": "Changed", "label": "Changed", "fields": ["LastChangedBy", "LastChangedAt"] },
+            { "id": "Workflow", "label": "Approval", "fields": ["SubmittedBy", "SubmittedAt", "ApprovedBy", "ApprovedAt"] }
+          ] }
+        ]
+      },
+      {
+        "entity": "Item", "route": "StockAdjustment/_Item", "titleField": "ItemNumber", "descriptionField": "MaterialName",
+        "headerFacets": [
+          { "id": "HeaderBook", "label": "Book Quantity", "kind": "dataPoint", "fields": ["BookQuantity"] },
+          { "id": "HeaderCounted", "label": "Counted Quantity", "kind": "dataPoint", "fields": ["CountedQuantity"] },
+          { "id": "HeaderDifference", "label": "Difference", "kind": "dataPoint", "fields": ["DifferenceQuantity"] }
+        ],
+        "headerActions": [],
+        "sections": [
+          { "id": "ItemDetails", "label": "Item Details", "groups": [
+            { "id": "MaterialData", "label": "Material", "fields": ["Material", "Batch", "ItemText"] },
+            { "id": "Quantities", "label": "Quantities", "fields": ["BookQuantity", "CountedQuantity", "DifferenceQuantity"] },
+            { "id": "ItemValuation", "label": "Valuation", "fields": ["ValuationPrice", "PriceUnit", "DifferenceValue", "MovementType"] }
+          ] },
+          { "id": "CountRounds", "label": "Count Rounds", "table": { "navigation": "_CountRound", "creationMode": "NewPage", "rowNavigation": true, "sort": { "field": "RoundNumber", "descending": true }, "columns": [
+            { "field": "RoundNumber", "importance": "High" },
+            { "field": "CountedQuantity", "importance": "High" },
+            { "field": "CountedBy", "importance": "Medium" },
+            { "field": "CountedOn", "importance": "Medium" },
+            { "field": "CountText", "importance": "Low" }
+          ] } }
+        ]
+      },
+      {
+        "entity": "CountRound", "route": "StockAdjustment/_Item/_CountRound", "titleField": "RoundNumber", "descriptionField": "CountedBy",
+        "headerFacets": [ { "id": "HeaderCounted", "label": "Counted Quantity", "kind": "dataPoint", "fields": ["CountedQuantity"] } ],
+        "headerActions": [],
+        "sections": [
+          { "id": "CountDetails", "label": "Count Details", "groups": [
+            { "id": "CountData", "label": "Count", "fields": ["CountedQuantity", "CountText"] },
+            { "id": "CountedByData", "label": "Counted By", "fields": ["CountedBy", "CountedOn"] }
+          ] }
+        ]
+      }
+    ]
+  },
+  "mock": {
+    "middleware": "@sap-ux/ui5-middleware-fe-mockserver",
+    "minRows": { "Header": 24, "Item": 70, "CountRound": 60, "StatusLog": 60, "Note": 15, "Attachment": 6 },
+    "mustCoverStatuses": true,
+    "persona": { "creator": "MOCK_CLERK", "approver": "MOCK_MANAGER" },
+    "dataRules": [
+      "Totals, differences, criticalities and texts in the mock data must equal what the determinations calculate",
+      "Every row with status 02 or higher has the matching StatusLog rows",
+      "Every item with abs(DifferenceValue) ge 1000 in status 02, 03, 04 or 07 has at least two count rounds",
+      "Include at least one gain, one loss, one zero difference and one batch item",
+      "Plants, materials and people are invented and not copied from a customer system"
+    ]
+  },
+  "exportContract": {
+    "service": {
+      "bindingType": "ODataV4_UI",
+      "version": "0001",
+      "urlTemplate": "/sap/opu/odata4/sap/{serviceBinding:lower}/srvd/sap/{serviceDefinition:lower}/{version}/",
+      "url": "/sap/opu/odata4/sap/zui_stockadj_o4/srvd/sap/zui_stockadj/0001/",
+      "metadataNamespace": "com.sap.gateway.srvd.zui_stockadj.v0001",
+      "exposures": [
+        { "cds": "ZC_StockAdjHeader", "entitySet": "StockAdjustment", "entityType": "StockAdjustmentType" },
+        { "cds": "ZC_StockAdjItem", "entitySet": "StockAdjustmentItem", "entityType": "StockAdjustmentItemType" },
+        { "cds": "ZC_StockAdjCountRound", "entitySet": "StockAdjustmentCount", "entityType": "StockAdjustmentCountType" },
+        { "cds": "ZC_StockAdjStatusLog", "entitySet": "StockAdjustmentStatusLog", "entityType": "StockAdjustmentStatusLogType" },
+        { "cds": "ZC_StockAdjNote", "entitySet": "StockAdjustmentNote", "entityType": "StockAdjustmentNoteType" },
+        { "cds": "ZC_StockAdjAttachment", "entitySet": "StockAdjustmentAttachment", "entityType": "StockAdjustmentAttachmentType" },
+        { "cds": "ZI_StockAdjPlantVH", "entitySet": "PlantVH", "entityType": "PlantVHType" },
+        { "cds": "ZI_StockAdjStorageLocationVH", "entitySet": "StorageLocationVH", "entityType": "StorageLocationVHType" },
+        { "cds": "ZI_StockAdjMaterialVH", "entitySet": "MaterialVH", "entityType": "MaterialVHType" },
+        { "cds": "ZI_StockAdjBatchVH", "entitySet": "BatchVH", "entityType": "BatchVHType" },
+        { "cds": "ZI_StockAdjReasonVH", "entitySet": "ReasonVH", "entityType": "ReasonVHType" },
+        { "cds": "ZI_StockAdjStatusVH", "entitySet": "StatusVH", "entityType": "StatusVHType" }
+      ],
+      "verifyRef": "V09"
+    },
+    "metadata": {
+      "file": "contract/metadata.xml",
+      "rules": [
+        "Generated from this blueprint only, never hand-edited",
+        "app/webapp/localService/mainService/metadata.xml is byte-identical to contract/metadata.xml",
+        "Property names equal field.name; entity set names equal entity.entitySet; type names equal entitySet + 'Type'",
+        "Transactional keys are the UUID plus IsActiveEntity",
+        "Bound actions use the binding parameter _it and return the bound entity"
+      ],
+      "verifyRef": "V09"
+    },
+    "annotations": {
+      "uiOwner": "app_annotation_file",
+      "file": "app/webapp/annotations/annotation.xml",
+      "backendEmits": ["Common.Label", "Common.DraftRoot", "Common.DraftNode", "Common.FieldControl", "Core.Computed", "Core.Immutable", "Core.MediaType", "Core.ContentDisposition", "Core.OperationAvailable", "Measures.ISOCurrency", "Measures.Unit", "Capabilities.InsertRestrictions", "Capabilities.UpdateRestrictions", "Capabilities.DeleteRestrictions"],
+      "appEmits": ["UI.HeaderInfo", "UI.SelectionFields", "UI.LineItem", "UI.SelectionPresentationVariant", "UI.PresentationVariant", "UI.DataPoint", "UI.FieldGroup", "UI.HeaderFacets", "UI.Facets", "UI.Identification", "UI.Hidden", "UI.MultiLineText", "Common.Text", "UI.TextArrangement", "Common.SemanticKey", "Common.ValueList", "Common.ValueListWithFixedValues", "Common.SideEffects", "Common.IsActionCritical", "UI.ParameterDefaultValue"]
+    },
+    "manifest": {
+      "sapAppId": "zmm.stockadj",
+      "mainServiceUri": "/sap/opu/odata4/sap/zui_stockadj_o4/srvd/sap/zui_stockadj/0001/",
+      "intent": "ZStockAdj-manage",
+      "rootEntitySet": "StockAdjustment"
+    },
+    "layout": [
+      "README.md",
+      "VERIFY_ON_S21.md",
+      "contract/blueprint.json",
+      "contract/app-blueprint.schema.json",
+      "contract/metadata.xml",
+      "contract/lock.json",
+      "abap/.abapgit.xml",
+      "abap/src/package.devc.xml",
+      "abap/src/<table>.tabl.xml",
+      "abap/src/<draftTable>.tabl.xml",
+      "abap/src/<domain>.doma.xml",
+      "abap/src/<interfaceCds>.ddls.asddls",
+      "abap/src/<interfaceCds>.ddls.xml",
+      "abap/src/<projectionCds>.ddls.asddls",
+      "abap/src/<projectionCds>.ddls.xml",
+      "abap/src/<valueHelpCds>.ddls.asddls",
+      "abap/src/<valueHelpCds>.ddls.xml",
+      "abap/src/<parameterEntity>.ddls.asddls",
+      "abap/src/<parameterEntity>.ddls.xml",
+      "abap/src/<interfaceDcl>.dcls.asdcls",
+      "abap/src/<interfaceDcl>.dcls.xml",
+      "abap/src/<projectionDcl>.dcls.asdcls",
+      "abap/src/<projectionDcl>.dcls.xml",
+      "abap/src/<root interfaceCds>.bdef.asbdef",
+      "abap/src/<root interfaceCds>.bdef.xml",
+      "abap/src/<root projectionCds>.bdef.asbdef",
+      "abap/src/<root projectionCds>.bdef.xml",
+      "abap/src/<behaviorClass>.clas.abap",
+      "abap/src/<behaviorClass>.clas.locals_imp.abap",
+      "abap/src/<behaviorClass>.clas.xml",
+      "abap/src/<messageClass>.msag.xml",
+      "abap/src/<serviceDefinition>.srvd.srvdsrv",
+      "abap/src/<serviceDefinition>.srvd.xml",
+      "abap/src/<serviceBinding>.srvb.xml",
+      "app/package.json",
+      "app/ui5.yaml",
+      "app/ui5-mock.yaml",
+      "app/webapp/manifest.json",
+      "app/webapp/Component.js",
+      "app/webapp/index.html",
+      "app/webapp/i18n/i18n.properties",
+      "app/webapp/annotations/annotation.xml",
+      "app/webapp/localService/mainService/metadata.xml",
+      "app/webapp/localService/mainService/data/<entitySet>.json",
+      "app/webapp/localService/mainService/data/StockAdjustment.js"
+    ]
+  },
+  "verification": [
+    { "id": "V01", "status": "VERIFY_ON_S21", "question": "Which S/4HANA release is S21, and which SAPUI5 version does its launchpad serve?", "assumed": "SAPUI5 1.120.0 is available at runtime", "howToCheck": "System > Status for the release; sap.ui.version in the launchpad browser console", "blocks": "deployment" },
+    { "id": "V02", "status": "VERIFY_ON_S21", "question": "What does the real ZMM_STOCK_ADJ program do: fields, checks, reasons, approval step, postings?", "assumed": "The process in this blueprint", "howToCheck": "SE93 for the program name, then read the source, screens and Z tables", "blocks": "deployment" },
+    { "id": "V03", "status": "VERIFY_ON_S21", "question": "Do the value help source views exist, are they released for use, and what are their field names and text lengths?", "assumed": "I_PlantStdVH, I_StorageLocation, I_ProductStdVH, I_Batch", "howToCheck": "Open each view in ADT and check the API State tab", "blocks": "activation" },
+    { "id": "V04", "status": "VERIFY_ON_S21", "question": "Which source gives unrestricted stock per storage location and batch, and is the location EWM or WM managed?", "assumed": "I_MaterialStock_2; no EWM or WM", "howToCheck": "Compare the view result with MMBE for three materials", "blocks": "posting" },
+    { "id": "V05", "status": "VERIFY_ON_S21", "question": "Which posting and reversal API is allowed and works inside the RAP save sequence?", "assumed": "Stub with simulated documents", "howToCheck": "API State in ADT; post and reverse one document in a test client", "blocks": "posting" },
+    { "id": "V06", "status": "VERIFY_ON_S21", "question": "Which movement types post gains and losses?", "assumed": "Placeholders: GAI for gain, LOS for loss (deliberately not real movement types)", "howToCheck": "Existing program logic, or material documents it created", "blocks": "posting" },
+    { "id": "V07", "status": "VERIFY_ON_S21", "question": "Where do the valuation price, price unit and company code currency come from, including split valuation and material ledger?", "assumed": "One price per material and plant from mock data", "howToCheck": "Compare with MM03 accounting view for three materials", "blocks": "posting" },
+    { "id": "V08", "status": "VERIFY_ON_S21", "question": "Is a custom authorization object wanted, and are activities 10, 43 and 85 permitted for it?", "assumed": "ZMM_STKADJ with WERKS and ACTVT", "howToCheck": "SU21 and the security team", "blocks": "deployment" },
+    { "id": "V09", "status": "VERIFY_ON_S21", "question": "Does the live $metadata match contract/metadata.xml (namespace, control type names, decimal scale, draft actions)?", "assumed": "contract/metadata.xml", "howToCheck": "Publish the binding, download $metadata, run a structural diff", "blocks": "deployment" },
+    { "id": "V10", "status": "VERIFY_ON_S21", "question": "Does the release have the abp_* data elements, RAP draft handling and RAP large object (stream) support?", "assumed": "All available", "howToCheck": "Open the data elements in ADT; activate a small draft BO with one stream field", "blocks": "activation" },
+    { "id": "V11", "status": "VERIFY_ON_S21", "question": "Which number range object and interval should be used?", "assumed": "ZMMSTKADJ, interval 01, 10 digits", "howToCheck": "SNRO and the existing program", "blocks": "activation" },
+    { "id": "V12", "status": "VERIFY_ON_S21", "question": "How should the open posting period be checked before posting?", "assumed": "Left to the posting API; not enforced in the mock", "howToCheck": "Existing program logic; test with a closed period", "blocks": "posting" },
+    { "id": "V13", "status": "VERIFY_ON_S21", "question": "Can domain fixed values be read through a released CDS view for the status and reason texts?", "assumed": "Generated domains read through DDCDS_CUSTOMER_DOMAIN_VALUE_T", "howToCheck": "API State in ADT", "blocks": "activation" },
+    { "id": "V14", "status": "VERIFY_ON_S21", "question": "Are the generated names free, and which package, software component and transport layer apply?", "assumed": "Package ZMM_STOCK_ADJ", "howToCheck": "Search the resolved names in ADT", "blocks": "activation" },
+    { "id": "V15", "status": "VERIFY_ON_S21", "question": "Does the service support aggregation for a list report chart?", "assumed": "Chart disabled", "howToCheck": "ApplySupported in the live $metadata", "blocks": "nothing" },
+    { "id": "V16", "status": "VERIFY_ON_S21", "question": "What are the real tolerance and recount limits, per plant and currency?", "assumed": "1000 in local currency", "howToCheck": "Process owner and existing program or customizing", "blocks": "deployment" }
+  ]
+}

@@ -1,0 +1,279 @@
+{
+  "_version": "1.58.0",
+  "sap.app": {
+    "id": "zmm.stockadj",
+    "type": "application",
+    "i18n": "i18n/i18n.properties",
+    "applicationVersion": {
+      "version": "0.0.1"
+    },
+    "title": "{{appTitle}}",
+    "description": "{{appDescription}}",
+    "ach": "MM",
+    "resources": "resources.json",
+    "dataSources": {
+      "mainService": {
+        "uri": "/sap/opu/odata4/sap/zui_stockadj_o4/srvd/sap/zui_stockadj/0001/",
+        "type": "OData",
+        "settings": {
+          "annotations": [
+            "annotation"
+          ],
+          "odataVersion": "4.0",
+          "localUri": "localService/mainService/metadata.xml"
+        }
+      },
+      "annotation": {
+        "type": "ODataAnnotation",
+        "uri": "annotations/annotation.xml",
+        "settings": {
+          "localUri": "annotations/annotation.xml"
+        }
+      }
+    },
+    "crossNavigation": {
+      "inbounds": {
+        "ZStockAdj-manage": {
+          "semanticObject": "ZStockAdj",
+          "action": "manage",
+          "title": "{{appTitle}}",
+          "signature": {
+            "parameters": {},
+            "additionalParameters": "allowed"
+          }
+        }
+      }
+    }
+  },
+  "sap.ui": {
+    "technology": "UI5",
+    "icons": {
+      "icon": "sap-icon://inventory"
+    },
+    "deviceTypes": {
+      "desktop": true,
+      "tablet": true,
+      "phone": true
+    }
+  },
+  "sap.ui5": {
+    "flexEnabled": true,
+    "dependencies": {
+      "minUI5Version": "1.120.0",
+      "libs": {
+        "sap.m": {},
+        "sap.ui.core": {},
+        "sap.fe.templates": {}
+      }
+    },
+    "contentDensities": {
+      "compact": true,
+      "cozy": true
+    },
+    "models": {
+      "i18n": {
+        "type": "sap.ui.model.resource.ResourceModel",
+        "settings": {
+          "bundleName": "zmm.stockadj.i18n.i18n",
+          "fallbackLocale": "",
+          "supportedLocales": [
+            ""
+          ]
+        }
+      },
+      "@i18n": {
+        "type": "sap.ui.model.resource.ResourceModel",
+        "settings": {
+          "bundleName": "zmm.stockadj.i18n.i18n",
+          "fallbackLocale": "",
+          "supportedLocales": [
+            ""
+          ]
+        }
+      },
+      "": {
+        "dataSource": "mainService",
+        "preload": true,
+        "settings": {
+          "operationMode": "Server",
+          "autoExpandSelect": true,
+          "earlyRequests": true
+        }
+      }
+    },
+    "routing": {
+      "config": {},
+      "routes": [
+        {
+          "pattern": ":?query:",
+          "name": "StockAdjustmentList",
+          "target": "StockAdjustmentList"
+        },
+        {
+          "pattern": "StockAdjustment({key}):?query:",
+          "name": "StockAdjustmentObjectPage",
+          "target": "StockAdjustmentObjectPage"
+        },
+        {
+          "pattern": "StockAdjustment({key})/_Item({key2}):?query:",
+          "name": "StockAdjustmentItemObjectPage",
+          "target": "StockAdjustmentItemObjectPage"
+        },
+        {
+          "pattern": "StockAdjustment({key})/_Item({key2})/_CountRound({key3}):?query:",
+          "name": "StockAdjustmentCountObjectPage",
+          "target": "StockAdjustmentCountObjectPage"
+        }
+      ],
+      "targets": {
+        "StockAdjustmentList": {
+          "type": "Component",
+          "id": "StockAdjustmentList",
+          "name": "sap.fe.templates.ListReport",
+          "options": {
+            "settings": {
+              "contextPath": "/StockAdjustment",
+              "navigation": {
+                "StockAdjustment": {
+                  "detail": {
+                    "route": "StockAdjustmentObjectPage"
+                  }
+                }
+              },
+              "initialLoad": "Enabled",
+              "views": {
+                "paths": [
+                  {
+                    "key": "All",
+                    "annotationPath": "com.sap.vocabularies.UI.v1.SelectionPresentationVariant#All"
+                  },
+                  {
+                    "key": "InProgress",
+                    "annotationPath": "com.sap.vocabularies.UI.v1.SelectionPresentationVariant#InProgress"
+                  },
+                  {
+                    "key": "ForApproval",
+                    "annotationPath": "com.sap.vocabularies.UI.v1.SelectionPresentationVariant#ForApproval"
+                  },
+                  {
+                    "key": "ReadyToPost",
+                    "annotationPath": "com.sap.vocabularies.UI.v1.SelectionPresentationVariant#ReadyToPost"
+                  },
+                  {
+                    "key": "Completed",
+                    "annotationPath": "com.sap.vocabularies.UI.v1.SelectionPresentationVariant#Completed"
+                  }
+                ]
+              },
+              "controlConfiguration": {
+                "@com.sap.vocabularies.UI.v1.LineItem": {
+                  "tableSettings": {
+                    "type": "ResponsiveTable",
+                    "selectionMode": "Multi"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "StockAdjustmentObjectPage": {
+          "type": "Component",
+          "id": "StockAdjustmentObjectPage",
+          "name": "sap.fe.templates.ObjectPage",
+          "options": {
+            "settings": {
+              "contextPath": "/StockAdjustment",
+              "navigation": {
+                "_Item": {
+                  "detail": {
+                    "route": "StockAdjustmentItemObjectPage"
+                  }
+                }
+              },
+              "editableHeaderContent": false,
+              "controlConfiguration": {
+                "_Item/@com.sap.vocabularies.UI.v1.LineItem": {
+                  "tableSettings": {
+                    "type": "ResponsiveTable",
+                    "creationMode": {
+                      "name": "NewPage"
+                    }
+                  }
+                },
+                "_StatusLog/@com.sap.vocabularies.UI.v1.LineItem": {
+                  "tableSettings": {
+                    "type": "ResponsiveTable",
+                    "creationMode": {
+                      "name": "Inline"
+                    }
+                  }
+                },
+                "_Note/@com.sap.vocabularies.UI.v1.LineItem": {
+                  "tableSettings": {
+                    "type": "ResponsiveTable",
+                    "creationMode": {
+                      "name": "Inline"
+                    }
+                  }
+                },
+                "_Attachment/@com.sap.vocabularies.UI.v1.LineItem": {
+                  "tableSettings": {
+                    "type": "ResponsiveTable",
+                    "creationMode": {
+                      "name": "Inline"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "StockAdjustmentItemObjectPage": {
+          "type": "Component",
+          "id": "StockAdjustmentItemObjectPage",
+          "name": "sap.fe.templates.ObjectPage",
+          "options": {
+            "settings": {
+              "contextPath": "/StockAdjustment/_Item",
+              "navigation": {
+                "_CountRound": {
+                  "detail": {
+                    "route": "StockAdjustmentCountObjectPage"
+                  }
+                }
+              },
+              "editableHeaderContent": false,
+              "controlConfiguration": {
+                "_CountRound/@com.sap.vocabularies.UI.v1.LineItem": {
+                  "tableSettings": {
+                    "type": "ResponsiveTable",
+                    "creationMode": {
+                      "name": "NewPage"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "StockAdjustmentCountObjectPage": {
+          "type": "Component",
+          "id": "StockAdjustmentCountObjectPage",
+          "name": "sap.fe.templates.ObjectPage",
+          "options": {
+            "settings": {
+              "contextPath": "/StockAdjustment/_Item/_CountRound",
+              "navigation": {},
+              "editableHeaderContent": false,
+              "controlConfiguration": {}
+            }
+          }
+        }
+      }
+    }
+  },
+  "sap.fiori": {
+    "registrationIds": [],
+    "archeType": "transactional"
+  }
+}
