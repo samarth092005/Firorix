@@ -60,8 +60,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     localStore.resetAll();
     try {
-      localStorage.removeItem('Fiorify_notifications_store_v1');
-      localStorage.removeItem('fiorify_notifications_store_v1');
       localStorage.removeItem('Fiorify_auth_session_v1');
       localStorage.removeItem('fiorify_auth_session_v1');
       sessionStorage.clear();

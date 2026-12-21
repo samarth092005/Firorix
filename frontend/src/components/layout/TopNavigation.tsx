@@ -2,29 +2,20 @@ import React, { useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Menu,
-  Bell,
-  CheckCircle2,
   ChevronDown,
   Server,
   Sparkles,
   LogOut,
   User,
   ShieldCheck,
-  X,
-  Trash2,
-  Inbox,
-  FileText,
-  Zap,
   RotateCcw
 } from 'lucide-react';
 import { useApp } from '../../app/providers';
 import { ConfirmDialog } from '../dialogs/ConfirmDialog';
 import { authService } from '../../services/authService';
-import { notificationService, AppNotification } from '../../services/notificationService';
 import { uiConfig } from '../../config/uiConfig';
 import { FiorifyLogo } from '../common/FiorifyLogo';
 import { SystemConnectionState } from '../../services/contracts/types';
-import { formatRelativeTime } from '../../utils/dateUtils';
 
 export interface TopNavigationProps {
   onToggleSidebar: () => void;
@@ -37,31 +28,13 @@ export const TopNavigation: React.FC<TopNavigationProps> = ({
   systemConnectionState = 'DEMO_MODE'
 }) => {
   const navigate = useNavigate();
-  const [showNotifications, setShowNotifications] = useState(false);
   const [showUserMenu, setShowUserMenu] = useState(false);
-  const [notifications, setNotifications] = useState<AppNotification[]>([]);
-  const [notifFilter, setNotifFilter] = useState<'ALL' | 'UNREAD'>('ALL');
 
-  // Subscribe to live notifications & initialize store
-  useEffect(() => {
-    const unsubscribe = notificationService.subscribe((items) => {
-      setNotifications(items);
-    });
-    notificationService.initialize();
-    return () => unsubscribe();
-  }, []);
-
-  const unreadCount = notifications.filter((n) => !n.read).length;
-
-  const notifRef = useRef<HTMLDivElement>(null);
   const userMenuRef = useRef<HTMLDivElement>(null);
 
   // Close menus when clicking outside
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
-      if (notifRef.current && !notifRef.current.contains(e.target as Node)) {
-        setShowNotifications(false);
-      }
       if (userMenuRef.current && !userMenuRef.current.contains(e.target as Node)) {
         setShowUserMenu(false);
       }
@@ -140,357 +113,14 @@ export const TopNavigation: React.FC<TopNavigationProps> = ({
         <span>{uiConfig.brand.workspaceName}</span>
       </div>
 
-      {/* Right: Actions, Notifications & User Persona */}
+      {/* Right: User Persona */}
       <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-        {/* Notifications Popover */}
-        <div ref={notifRef} style={{ position: 'relative' }}>
-          <button
-            type="button"
-            onClick={() => {
-              setShowNotifications(!showNotifications);
-              setShowUserMenu(false);
-            }}
-            style={{
-              background: showNotifications ? '#F1F5F9' : 'transparent',
-              border: 'none',
-              color: 'var(--fiori-text-secondary, #475569)',
-              cursor: 'pointer',
-              padding: '7px',
-              borderRadius: 'var(--radius-sm, 6px)',
-              position: 'relative',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              transition: 'all 0.15s ease'
-            }}
-            onMouseEnter={(e) => {
-              if (!showNotifications) e.currentTarget.style.backgroundColor = '#F1F5F9';
-            }}
-            onMouseLeave={(e) => {
-              if (!showNotifications) e.currentTarget.style.backgroundColor = 'transparent';
-            }}
-            aria-label="System notifications"
-          >
-            <Bell size={17} />
-            {unreadCount > 0 && (
-              <span
-                style={{
-                  position: 'absolute',
-                  top: '4px',
-                  right: '4px',
-                  minWidth: '15px',
-                  height: '15px',
-                  borderRadius: '10px',
-                  backgroundColor: '#EA580C',
-                  color: '#FFFFFF',
-                  fontSize: '9px',
-                  fontWeight: 700,
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  padding: '0 3px',
-                  boxShadow: '0 1px 3px rgba(234, 88, 12, 0.4)'
-                }}
-              >
-                {unreadCount > 9 ? '9+' : unreadCount}
-              </span>
-            )}
-          </button>
-
-          {showNotifications && (
-            <div
-              style={{
-                position: 'absolute',
-                right: 0,
-                top: '42px',
-                width: '380px',
-                backgroundColor: '#FFFFFF',
-                borderRadius: '12px',
-                boxShadow: '0 10px 25px -5px rgba(0, 0, 0, 0.12), 0 8px 10px -6px rgba(0, 0, 0, 0.08)',
-                border: '1px solid var(--fiori-border, #E2E8F0)',
-                color: 'var(--fiori-text-primary, #0F172A)',
-                zIndex: 200,
-                overflow: 'hidden'
-              }}
-            >
-              {/* Header */}
-              <div
-                style={{
-                  padding: '12px 16px',
-                  backgroundColor: '#F8FAFC',
-                  borderBottom: '1px solid var(--fiori-border, #E2E8F0)',
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center'
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <span style={{ fontWeight: 700, fontSize: '13px', color: '#0F172A' }}>
-                    Notifications
-                  </span>
-                  {unreadCount > 0 && (
-                    <span
-                      style={{
-                        fontSize: '11px',
-                        padding: '1px 6px',
-                        borderRadius: '10px',
-                        backgroundColor: '#EFF6FF',
-                        color: 'var(--fiori-primary, #0066FF)',
-                        fontWeight: 600
-                      }}
-                    >
-                      {unreadCount} new
-                    </span>
-                  )}
-                </div>
-
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                  {unreadCount > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => notificationService.markAllAsRead()}
-                      style={{
-                        background: 'none',
-                        border: 'none',
-                        fontSize: '11px',
-                        color: 'var(--fiori-primary, #0066FF)',
-                        cursor: 'pointer',
-                        fontWeight: 600,
-                        padding: '2px 4px'
-                      }}
-                      title="Mark all as read"
-                    >
-                      Mark all read
-                    </button>
-                  )}
-                  {notifications.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => notificationService.clearAll()}
-                      style={{
-                        background: 'none',
-                        border: 'none',
-                        color: '#94A3B8',
-                        cursor: 'pointer',
-                        padding: '2px',
-                        display: 'flex',
-                        alignItems: 'center'
-                      }}
-                      title="Clear all notifications"
-                    >
-                      <Trash2 size={13} />
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {/* Filter Tabs */}
-              <div
-                style={{
-                  display: 'flex',
-                  gap: '8px',
-                  padding: '8px 16px',
-                  backgroundColor: '#FFFFFF',
-                  borderBottom: '1px solid #F1F5F9'
-                }}
-              >
-                <button
-                  type="button"
-                  onClick={() => setNotifFilter('ALL')}
-                  style={{
-                    padding: '4px 10px',
-                    borderRadius: '14px',
-                    fontSize: '11px',
-                    fontWeight: 600,
-                    border: 'none',
-                    cursor: 'pointer',
-                    backgroundColor: notifFilter === 'ALL' ? '#0F172A' : '#F1F5F9',
-                    color: notifFilter === 'ALL' ? '#FFFFFF' : '#64748B'
-                  }}
-                >
-                  All ({notifications.length})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setNotifFilter('UNREAD')}
-                  style={{
-                    padding: '4px 10px',
-                    borderRadius: '14px',
-                    fontSize: '11px',
-                    fontWeight: 600,
-                    border: 'none',
-                    cursor: 'pointer',
-                    backgroundColor: notifFilter === 'UNREAD' ? '#0F172A' : '#F1F5F9',
-                    color: notifFilter === 'UNREAD' ? '#FFFFFF' : '#64748B'
-                  }}
-                >
-                  Unread ({unreadCount})
-                </button>
-              </div>
-
-              {/* List */}
-              <div style={{ maxHeight: '340px', overflowY: 'auto' }}>
-                {notifications.filter((n) => (notifFilter === 'UNREAD' ? !n.read : true)).length === 0 ? (
-                  <div
-                    style={{
-                      padding: '36px 20px',
-                      textAlign: 'center',
-                      color: '#94A3B8',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      alignItems: 'center',
-                      gap: '8px'
-                    }}
-                  >
-                    <Inbox size={28} color="#CBD5E1" />
-                    <div style={{ fontSize: '13px', fontWeight: 600, color: '#475569' }}>
-                      {notifFilter === 'UNREAD' ? 'No unread notifications' : 'No notifications'}
-                    </div>
-                    <div style={{ fontSize: '11px', color: '#94A3B8' }}>
-                      You are all caught up with your workspace activities.
-                    </div>
-                  </div>
-                ) : (
-                  notifications
-                    .filter((n) => (notifFilter === 'UNREAD' ? !n.read : true))
-                    .map((item) => {
-                      const getIcon = () => {
-                        switch (item.category) {
-                          case 'GENERATION':
-                            return <Sparkles size={15} color="#0284C7" />;
-                          case 'ASSESSMENT':
-                            return item.type === 'SUCCESS' ? (
-                              <CheckCircle2 size={15} color="#16A34A" />
-                            ) : (
-                              <FileText size={15} color="#0066FF" />
-                            );
-                          case 'DISCOVERY':
-                            return <Zap size={15} color="#EA580C" />;
-                          case 'SYSTEM':
-                          default:
-                            return <Server size={15} color="#6366F1" />;
-                        }
-                      };
-
-                      return (
-                        <div
-                          key={item.id}
-                          style={{
-                            padding: '12px 16px',
-                            borderBottom: '1px solid #F1F5F9',
-                            display: 'flex',
-                            gap: '12px',
-                            backgroundColor: item.read ? '#FFFFFF' : '#F8FAFC',
-                            cursor: item.actionUrl ? 'pointer' : 'default',
-                            transition: 'background-color 0.15s ease',
-                            position: 'relative'
-                          }}
-                          onMouseEnter={(e) => {
-                            e.currentTarget.style.backgroundColor = item.read ? '#F8FAFC' : '#F1F5F9';
-                          }}
-                          onMouseLeave={(e) => {
-                            e.currentTarget.style.backgroundColor = item.read ? '#FFFFFF' : '#F8FAFC';
-                          }}
-                          onClick={() => {
-                            notificationService.markAsRead(item.id);
-                            if (item.actionUrl) {
-                              navigate(item.actionUrl);
-                              setShowNotifications(false);
-                            }
-                          }}
-                        >
-                          <div style={{ marginTop: '2px', flexShrink: 0 }}>{getIcon()}</div>
-                          <div style={{ flex: 1, minWidth: 0, paddingRight: '16px' }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '2px' }}>
-                              <span
-                                style={{
-                                  fontSize: '12px',
-                                  fontWeight: item.read ? 600 : 700,
-                                  color: '#0F172A'
-                                }}
-                              >
-                                {item.title}
-                              </span>
-                              {!item.read && (
-                                <span
-                                  style={{
-                                    width: '6px',
-                                    height: '6px',
-                                    borderRadius: '50%',
-                                    backgroundColor: 'var(--fiori-primary, #0066FF)'
-                                  }}
-                                />
-                              )}
-                            </div>
-                            <div
-                              style={{
-                                fontSize: '11px',
-                                color: '#475569',
-                                lineHeight: '1.4',
-                                overflow: 'hidden',
-                                textOverflow: 'ellipsis'
-                              }}
-                            >
-                              {item.message}
-                            </div>
-                            <div
-                              style={{
-                                fontSize: '10px',
-                                color: '#94A3B8',
-                                marginTop: '4px',
-                                display: 'flex',
-                                alignItems: 'center',
-                                gap: '8px'
-                              }}
-                            >
-                              <span>{formatRelativeTime(item.timestamp)}</span>
-                              {item.actionLabel && (
-                                <span style={{ color: 'var(--fiori-primary, #0066FF)', fontWeight: 600 }}>
-                                  {item.actionLabel} →
-                                </span>
-                              )}
-                            </div>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              notificationService.dismiss(item.id);
-                            }}
-                            style={{
-                              position: 'absolute',
-                              top: '10px',
-                              right: '10px',
-                              background: 'transparent',
-                              border: 'none',
-                              color: '#94A3B8',
-                              cursor: 'pointer',
-                              padding: '2px',
-                              borderRadius: '4px',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center'
-                            }}
-                            title="Dismiss notification"
-                          >
-                            <X size={13} />
-                          </button>
-                        </div>
-                      );
-                    })
-                )}
-              </div>
-            </div>
-          )}
-        </div>
-
         {/* User Profile Menu */}
         <div ref={userMenuRef} style={{ position: 'relative' }}>
           <button
             type="button"
             onClick={() => {
               setShowUserMenu(!showUserMenu);
-              setShowNotifications(false);
             }}
             style={{
               background: showUserMenu ? '#F1F5F9' : 'transparent',

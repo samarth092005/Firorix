@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AssessmentRecommendation, AssessmentRecord } from '../../../services/contracts/types';
 import { assessmentService } from '../../../services/assessmentService';
-import { notificationService } from '../../../services/notificationService';
 import { StatusBadge } from '../../../components/status/StatusBadge';
 import {
   Compass,
@@ -107,15 +106,6 @@ export const RecommendationPanel: React.FC<RecommendationPanelProps> = ({
       if (onAssessmentUpdated) {
         onAssessmentUpdated(updated);
       }
-
-      notificationService.notify({
-        title: 'BUILD Decision Approved',
-        message: `Architecture Board approved custom Clean Core RAP BUILD decision for ${assessment.tcode}.`,
-        type: 'SUCCESS',
-        category: 'ASSESSMENT',
-        actionUrl: `/generation-studio?assessmentId=${encodeURIComponent(assessment.id)}&tcode=${encodeURIComponent(assessment.tcode)}`,
-        actionLabel: 'Open Studio'
-      });
     } catch (err: any) {
       console.error('Failed to approve assessment:', err);
       setIsApproved(true);
