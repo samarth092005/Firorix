@@ -227,12 +227,14 @@ export interface RequirementsSummary {
 export type FioriFloorplanType =
   | 'LIST_REPORT_OBJECT_PAGE'
   | 'WORKLIST'
+  | 'FORM_ENTRY_OBJECT_PAGE'
   | 'ANALYTICAL_LIST_PAGE'
   | 'OVERVIEW_PAGE'
   | 'FREESTYLE_WIZARD';
 
 export interface RequirementsUiPreferences {
   floorplan?: FioriFloorplanType;
+  defaultCurrency?: 'INR' | 'USD' | 'EUR';
   viewMode?: 'TABLE' | 'CARDS' | 'CHART_TABLE';
   objectPageStyle?: 'TABS' | 'ANCHOR_SECTIONS';
   bulkActions?: boolean;

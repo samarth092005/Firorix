@@ -60,33 +60,97 @@ export class FioriGeneratorEngine {
       }
     }
     const effectiveFloorplan = String(uiPrefs.floorplan || '').toUpperCase();
+    const isBlueprintFloorplan =
+      uiConfig.useLegacyFiori !== true &&
+      String(uiConfig.uiType || '').toUpperCase() !== 'FREESTYLE' &&
+      ['LIST_REPORT_OBJECT_PAGE', 'WORKLIST', 'FORM_ENTRY_OBJECT_PAGE', 'ANALYTICAL_LIST_PAGE'].includes(effectiveFloorplan);
     const isFreestylePattern =
-      String(uiConfig.uiType || '').toUpperCase() === 'FREESTYLE' ||
-      effectiveFloorplan === 'WORKLIST' ||
-      effectiveFloorplan === 'ANALYTICAL_LIST_PAGE' ||
-      effectiveFloorplan === 'OVERVIEW_PAGE' ||
-      effectiveFloorplan === 'FREESTYLE_WIZARD';
+      !isBlueprintFloorplan && (
+        String(uiConfig.uiType || '').toUpperCase() === 'FREESTYLE' ||
+        effectiveFloorplan === 'WORKLIST' ||
+        effectiveFloorplan === 'ANALYTICAL_LIST_PAGE' ||
+        effectiveFloorplan === 'OVERVIEW_PAGE' ||
+        effectiveFloorplan === 'FREESTYLE_WIZARD'
+      );
 
     const fioriArtifacts = [];
+    const rootEntity = project.dataModelSpec?.entities?.find((e) => e.entityType === 'ROOT' || e.isRoot) || project.dataModelSpec?.entities?.[0];
 
-    if (isFreestylePattern) {
-      fioriArtifacts.push(...generateFreestyleUi5Artifacts(project, architecture, uiPrefs));
-    } else {
-      // 1. webapp/manifest.json
-      const manifest = generateFioriManifest(project, architecture, uiPrefs);
-      if (manifest) fioriArtifacts.push(manifest);
-
-      // 2. webapp/annotations/annotations.xml
-      const annotations = generateFioriAnnotationsXml(project, architecture, uiPrefs);
-      if (annotations) fioriArtifacts.push(annotations);
+    // Primary path: AppBlueprint v2 Modular Fiori Elements V4 Compiler
+    let blueprintEmitted = false;
+    if (isBlueprintFloorplan && (project.dataModelSpec?.entities || []).length > 0) {
+      const bpInput = {
+        tcode: tcodeUpper || project.projectId,
+        title: uiPrefs.pageTitle || project.projectName || project.title || `Manage ${tcodeUpper || project.projectId}`,
+        description: project.description || `Fiori Elements V4 application for ${tcodeUpper || project.projectId}`,
+        floorplan: effectiveFloorplan,
+        defaultCurrency: uiConfig.defaultCurrency || uiPrefs.defaultCurrency || project.defaultCurrency || 'INR',
+        ui5Version: uiPrefs.ui5Version || '1.120.0',
+        uxFeatures: {
+          sectionLayout: uiPrefs.objectPageStyle === 'TABS' ? 'Tabs' : 'Page',
+          selectionMode: uiPrefs.bulkActions === false ? 'Single' : 'Multi',
+        },
+        entities: (project.dataModelSpec?.entities || []).map((e, idx) => ({
+          name: e.entityName || e.name || (idx === 0 ? 'Header' : `Item${idx}`),
+          role: (e.entityType === 'ROOT' || e.isRoot || idx === 0) ? 'root' : 'item',
+          label: e.label || e.entityName || e.name,
+          labelPlural: e.labelPlural || `${e.label || e.entityName || e.name}s`,
+          fields: (e.fields || []).map((f) => ({
+            name: f.fieldName || f.name,
+            label: f.label || f.fieldName || f.name,
+            edmType: f.edmType,
+            type: f.dataType || f.type,
+            maxLength: f.length || f.maxLength,
+            mandatory: Boolean(f.isMandatory || f.mandatory),
+            semanticKey: Boolean(f.isSemanticKey || f.semanticKey),
+          })),
+        })),
+      };
+      const blueprint = buildBlueprintFromProject(bpInput);
+      const emittedBp = emitFioriAppFiles(blueprint);
+      for (const [relPath, fileContent] of Object.entries(emittedBp.files)) {
+        const mappedPath = relPath.startsWith('app/') ? relPath.slice(4) : relPath;
+        const artType = mappedPath.endsWith('manifest.json')
+          ? FIORI_ARTIFACT_TYPES.FIORI_MANIFEST
+          : mappedPath.endsWith('annotation.xml')
+          ? FIORI_ARTIFACT_TYPES.FIORI_ANNOTATIONS
+          : mappedPath.endsWith('index.html')
+          ? FIORI_ARTIFACT_TYPES.FIORI_INDEX
+          : mappedPath.endsWith('Component.js')
+          ? FIORI_ARTIFACT_TYPES.FIORI_COMPONENT
+          : mappedPath.endsWith('i18n.properties')
+          ? FIORI_ARTIFACT_TYPES.FIORI_I18N
+          : FIORI_ARTIFACT_TYPES.FIORI_DOCUMENTATION;
+        fioriArtifacts.push(createFioriArtifact({
+          projectId: project.projectId,
+          artifactType: artType,
+          objectName: mappedPath.split('/').pop(),
+          filePath: mappedPath,
+          content: fileContent,
+          language: mappedPath.endsWith('.xml') ? 'XML' : mappedPath.endsWith('.js') ? 'JS' : mappedPath.endsWith('.html') ? 'HTML' : mappedPath.endsWith('.yaml') ? 'YAML' : mappedPath.endsWith('.md') ? 'MARKDOWN' : 'JSON',
+          sourceEntityIds: rootEntity ? [rootEntity.entityId] : [],
+        }));
+      }
+      project.blueprintSpec = blueprint;
+      blueprintEmitted = true;
     }
 
-    // 3. Project Scaffolding (Component.js, index.html, i18n, package.json, ui5.yaml, xs-app.json, flpSandbox, README)
-    const scaffolding = generateFioriProjectScaffolding(project, architecture, uiPrefs);
-    fioriArtifacts.push(...scaffolding);
+    if (!blueprintEmitted) {
+      if (isFreestylePattern) {
+        fioriArtifacts.push(...generateFreestyleUi5Artifacts(project, architecture, uiPrefs));
+      } else {
+        // Legacy fallback path (when useLegacyFiori === true or project has no entities yet)
+        const manifest = generateFioriManifest(project, architecture, uiPrefs);
+        if (manifest) fioriArtifacts.push(manifest);
+        const annotations = generateFioriAnnotationsXml(project, architecture, uiPrefs);
+        if (annotations) fioriArtifacts.push(annotations);
+      }
+
+      const scaffolding = generateFioriProjectScaffolding(project, architecture, uiPrefs);
+      fioriArtifacts.push(...scaffolding);
+    }
 
     // 4. QUnit Test Scaffolding + Optional TypeScript UI5 config
-    const rootEntity = project.dataModelSpec?.entities?.find((e) => e.entityType === 'ROOT' || e.isRoot) || project.dataModelSpec?.entities?.[0];
     if (rootEntity) {
       fioriArtifacts.push(createFioriArtifact({
         projectId: project.projectId,
@@ -119,50 +183,7 @@ export class FioriGeneratorEngine {
       }
     }
 
-    // 5. AppBlueprint contract artifacts (blueprint.json, derived metadata.xml, lock.json, INR default)
-    try {
-      const bpInput = {
-        tcode: tcodeUpper || project.projectId,
-        title: project.projectName || project.title || `Manage ${tcodeUpper || project.projectId}`,
-        description: project.description || `Fiori Elements V4 application for ${tcodeUpper || project.projectId}`,
-        defaultCurrency: uiConfig.defaultCurrency || project.requirementsSpec?.defaultCurrency || project.defaultCurrency || 'INR',
-        ui5Version: uiPrefs.ui5Version || '1.120.0',
-        entities: (project.dataModelSpec?.entities || []).map((e, idx) => ({
-          name: e.entityName || e.name || (idx === 0 ? 'Header' : `Item${idx}`),
-          role: (e.entityType === 'ROOT' || e.isRoot || idx === 0) ? 'root' : 'item',
-          label: e.label || e.entityName || e.name,
-          labelPlural: e.labelPlural || `${e.label || e.entityName || e.name}s`,
-          fields: (e.fields || []).map((f) => ({
-            name: f.fieldName || f.name,
-            label: f.label || f.fieldName || f.name,
-            edmType: f.edmType,
-            type: f.dataType || f.type,
-            maxLength: f.length || f.maxLength,
-            mandatory: Boolean(f.isMandatory || f.mandatory),
-            semanticKey: Boolean(f.isSemanticKey || f.semanticKey),
-          })),
-        })),
-      };
-      const blueprint = buildBlueprintFromProject(bpInput);
-      const emittedBp = emitFioriAppFiles(blueprint);
-      for (const [relPath, fileContent] of Object.entries(emittedBp.files)) {
-        if (!relPath.startsWith('contract/')) continue;
-        fioriArtifacts.push(createFioriArtifact({
-          projectId: project.projectId,
-          artifactType: FIORI_ARTIFACT_TYPES.FIORI_DOCUMENTATION,
-          objectName: relPath.split('/').pop(),
-          filePath: relPath,
-          content: fileContent,
-          language: relPath.endsWith('.xml') ? 'XML' : 'JSON',
-          sourceEntityIds: rootEntity ? [rootEntity.entityId] : [],
-        }));
-      }
-      project.blueprintSpec = blueprint;
-    } catch {
-      // Non-blocking: legacy Fiori artifacts remain intact if project model lacks fields
-    }
-
-    // Prune obsolete floorplan artifacts when switching between Freestyle and Fiori Elements
+    // 5. Prune obsolete floorplan artifacts when switching between Freestyle and Fiori Elements
     if (project.artifactRegistry?.artifacts) {
       const obsoletePaths = isFreestylePattern
         ? new Set(['webapp/annotations/annotations.xml'])

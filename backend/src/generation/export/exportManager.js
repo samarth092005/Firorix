@@ -289,6 +289,10 @@ export class ExportManager {
         exportPath = `abap/annotations/${path.basename(fPath || `${objName}.ddlx.asddlxs`)}`;
       } else if (type === 'DCL_ACCESS_CONTROL' || type === 'CDS_ACCESS_CONTROL') {
         exportPath = `abap/security/${path.basename(fPath || `${objName}.dcls.asdcls`)}`;
+      } else if (fPath.startsWith('contract/')) {
+        exportPath = fPath.replace(/^\/+/, '');
+      } else if (fPath === 'VERIFY_ON_S21.md' || fPath === 'TODO.md') {
+        exportPath = fPath;
       } else if (type.startsWith('FIORI_') || fPath.startsWith('webapp/')) {
         const rel = fPath || objName;
         exportPath = `fiori/${rel.replace(/^\/+/, '')}`;

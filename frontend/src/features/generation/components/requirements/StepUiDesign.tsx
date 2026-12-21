@@ -27,6 +27,11 @@ export const FLOORPLAN_OPTIONS: Array<{
     description: 'Action-focused queue for reviewing and approving pending items.'
   },
   {
+    id: 'FORM_ENTRY_OBJECT_PAGE',
+    label: 'Form Entry Page',
+    description: 'Opens directly in create mode for fast single-record entry.'
+  },
+  {
     id: 'ANALYTICAL_LIST_PAGE',
     label: 'KPI / Analytical Report',
     description: 'Visual charts and KPIs paired with a drill-down table.'
@@ -412,6 +417,48 @@ export const StepUiDesign: React.FC<StepUiDesignProps> = ({
               ))}
             </div>
           </div>
+        </div>
+
+        {/* AppBlueprint v2 Quick Settings: Currency & Summary */}
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: '12px',
+            padding: '10px 14px',
+            backgroundColor: 'var(--req-bg-subtle)',
+            border: '1px solid var(--req-border)',
+            borderRadius: 'var(--req-radius-input)'
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: 'var(--req-fs-caption)', color: 'var(--req-text-primary)' }}>
+            <strong>AppBlueprint v2</strong>
+            <span style={{ color: 'var(--req-text-secondary)' }}>
+              · Floorplan: {selectedFloorplanMeta.label} · SAPUI5 1.120.0 · OData V4
+            </span>
+          </div>
+          <label style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: 'var(--req-fs-caption)', color: 'var(--req-text-secondary)' }}>
+            <span>Default Currency:</span>
+            <select
+              value={uiPrefs.defaultCurrency || 'INR'}
+              onChange={(e) => persistPrefs({ defaultCurrency: e.target.value as 'INR' | 'USD' | 'EUR' })}
+              style={{
+                padding: '4px 8px',
+                borderRadius: '4px',
+                border: '1px solid var(--req-border)',
+                backgroundColor: 'var(--req-bg-card)',
+                color: 'var(--req-text-primary)',
+                fontSize: 'var(--req-fs-caption)',
+                fontWeight: 600
+              }}
+            >
+              <option value="INR">INR (₹)</option>
+              <option value="USD">USD ($)</option>
+              <option value="EUR">EUR (€)</option>
+            </select>
+          </label>
         </div>
 
         {/* Advanced layout options (collapsed) */}
