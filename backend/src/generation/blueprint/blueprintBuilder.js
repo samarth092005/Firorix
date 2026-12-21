@@ -1,11 +1,35 @@
 /**
- * Builds a structured AppBlueprint JSON (v1.0.0) from any Fiorify/Firorix project's
- * real entities, compositions, requirements, actions, and validations.
- * Default currency is 'INR' (configurable via project.defaultCurrency).
- * Zero edits to existing generators — purely additive foundation.
+ * AppBlueprint v2 — Builder (Single Source of Truth)
+ *
+ * Converts ANY Firorix/Fiorify project's real entities, compositions, requirements,
+ * actions, value helps, and UX preferences into a rich, validated AppBlueprint v2 JSON.
+ *
+ * Supports all 4 dynamic Fiori Elements V4 floorplans:
+ *   - ListReportObjectPage  (transactional CRUD + approval + multi-level sub-pages)
+ *   - Worklist              (queue/monitoring, hidden filter bar, tab counts)
+ *   - FormEntryObjectPage   (single-record fast create entry)
+ *   - AnalyticalListPage    (read-only chart + table hybrid, no draft / no new tables)
+ *
+ * Default currency: 'INR' (configurable via project.defaultCurrency).
+ * Zero hardcoded example business apps.
  */
 
+export const SUPPORTED_FLOORPLANS = [
+  'ListReportObjectPage',
+  'Worklist',
+  'FormEntryObjectPage',
+  'AnalyticalListPage',
+];
+
 const DEFAULT_CURRENCY = 'INR';
+
+const CRITICALITY_CODES = {
+  neutral: 0,
+  negative: 1,
+  critical: 2,
+  positive: 3,
+  information: 5,
+};
 
 function sanitizePascal(raw, fallback = 'Entity') {
   const cleaned = String(raw || fallback)
@@ -38,8 +62,11 @@ function mapEdmType(field = {}) {
   if (raw.includes('datetime') || raw.includes('timestamp') || raw.includes('utcl')) {
     return { edmType: 'Edm.DateTimeOffset', abapType: 'timestampl' };
   }
-  if (raw.includes('date') || raw === 'dats' || raw === 'bldat' || raw === 'budat') {
+  if (raw.includes('date') || /\bdats\b|\bbldat\b|\bbudat\b/.test(raw)) {
     return { edmType: 'Edm.Date', abapType: 'abap.dats' };
+  }
+  if (raw.includes('stream') || raw.includes('media') || raw.includes('rawstring')) {
+    return { edmType: 'Edm.Stream', abapType: 'abap.rawstring(0)' };
   }
   if (raw.includes('curr') || raw.includes('amount') || raw.includes('price')) {
     return { edmType: 'Edm.Decimal', abapType: 'abap.curr(15,2)', precision: 15, scale: 2 };
@@ -57,16 +84,13 @@ function mapEdmType(field = {}) {
   return { edmType: 'Edm.String', abapType: `abap.char(${len})`, maxLength: len };
 }
 
-/**
- * Generates a collision-free short DB stem (<= 8 chars, alphanumeric uppercase).
- */
 function deriveObjShort(tcode) {
   const clean = String(tcode || 'APP')
     .toUpperCase()
     .replace(/^[ZY]_?/, '')
     .replace(/[^A-Z0-9]/g, '');
   if (clean.length <= 8) return clean || 'CUSTOM';
-  // Keep prefix + suffix chars to prevent collisions like ZMM_STOCK_ADJ vs ZMM_STOCK_TRF
+  // Keep prefix + suffix to avoid collisions like ZMM_STOCK_ADJ vs ZMM_STOCK_TRF
   return `${clean.slice(0, 5)}${clean.slice(-3)}`;
 }
 
@@ -79,6 +103,28 @@ function deriveObjCamel(tcode) {
   return (camel || 'CustomApp').slice(0, 11);
 }
 
+/**
+ * Selects the best Fiori Elements V4 floorplan from explicit preference or project signals.
+ */
+export function selectFloorplan(project = {}) {
+  const raw = String(project.floorplan || project.uiPreferences?.floorplan || '').trim();
+  const normalized = raw.toUpperCase().replace(/[^A-Z]/g, '');
+  if (normalized === 'ANALYTICALLISTPAGE' || normalized === 'ALP') return 'AnalyticalListPage';
+  if (normalized === 'WORKLIST' || normalized === 'WL') return 'Worklist';
+  if (normalized === 'FORMENTRYOBJECTPAGE' || normalized === 'FORMENTRY' || normalized === 'FORM') {
+    return 'FormEntryObjectPage';
+  }
+  if (normalized === 'LISTREPORTOBJECTPAGE' || normalized === 'LROP' || normalized === 'LISTREPORT') {
+    return 'ListReportObjectPage';
+  }
+
+  // Signal-based fallback (no hardcoded single-app mapping)
+  if (project.readOnly === true || project.isAnalytical === true) return 'AnalyticalListPage';
+  if (project.isWorklist === true || project.pattern === 'QUEUE') return 'Worklist';
+  if (project.isFormEntry === true || project.startInCreateMode === true) return 'FormEntryObjectPage';
+  return 'ListReportObjectPage';
+}
+
 export function buildBlueprintFromProject(project = {}) {
   const tcode = String(project.tcode || project.appId || 'ZCUSTOM_APP').toUpperCase();
   const ns = tcode.startsWith('Y') ? 'Y' : 'Z';
@@ -87,6 +133,12 @@ export function buildBlueprintFromProject(project = {}) {
   const objShort = String(project.objShort || deriveObjShort(tcode)).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
   const defaultCurrency = String(project.defaultCurrency || project.currency || DEFAULT_CURRENCY).toUpperCase();
   const appId = String(project.bspApplication || tcode.replace(/[^A-Z0-9_]/g, '').slice(0, 15)).toUpperCase();
+
+  const floorplan = selectFloorplan(project);
+  const isAnalytical = floorplan === 'AnalyticalListPage';
+  const isWorklist = floorplan === 'Worklist';
+  const isFormEntry = floorplan === 'FormEntryObjectPage';
+  const draftEnabled = isAnalytical ? false : project.draftEnabled !== false;
 
   const serviceDefinition = `${ns}UI_${objCamel}`.toUpperCase().slice(0, 30);
   const serviceBinding = `${serviceDefinition}_O4`.slice(0, 26);
@@ -110,17 +162,20 @@ export function buildBlueprintFromProject(project = {}) {
         },
       ];
 
+  // Build entities with safe table/CDS names and no duplicate admin fields (fixes B6, G3, G7)
   const resolvedEntities = {};
+  const entIndexByName = new Map();
   const entities = rawEntities.map((raw, idx) => {
     const isRoot = raw.role === 'root' || idx === 0;
     const name = sanitizePascal(raw.name || (isRoot ? 'Header' : `Item${idx}`));
     const entitySet = sanitizePascal(raw.entitySet || (isRoot ? objCamel : `${objCamel}${name}`));
     const suffix = String(raw.tableSuffix || (isRoot ? 'H' : String.fromCharCode(65 + Math.min(idx, 25)))).toUpperCase().slice(0, 2);
-    const keyName = isRoot ? `${objCamel}UUID` : `${name}UUID`;
+    const keyName = sanitizePascal(raw.keyField || (isRoot ? `${objCamel}UUID` : `${name}UUID`));
+    entIndexByName.set(name, idx);
 
     resolvedEntities[name] = {
-      table: `${ns}${moduleCode}${objShort}_${suffix}`.toUpperCase().slice(0, 16),
-      draftTable: `${ns}${moduleCode}${objShort}_${suffix}_D`.toUpperCase().slice(0, 16),
+      table: isAnalytical ? null : `${ns}${moduleCode}${objShort}_${suffix}`.toUpperCase().slice(0, 16),
+      draftTable: isAnalytical || !draftEnabled ? null : `${ns}${moduleCode}${objShort}_${suffix}_D`.toUpperCase().slice(0, 16),
       interfaceCds: `${ns}I_${objCamel}${name}`.slice(0, 30),
       projectionCds: `${ns}C_${objCamel}${name}`.slice(0, 30),
       interfaceDcl: `${ns}I_${objCamel}${name}`.slice(0, 30),
@@ -130,7 +185,7 @@ export function buildBlueprintFromProject(project = {}) {
     const fields = [
       {
         name: keyName,
-        dbField: toSnake(keyName),
+        dbField: isAnalytical ? null : toSnake(keyName),
         label: `${name} UUID`,
         edmType: 'Edm.Guid',
         abapType: 'sysuuid_x16',
@@ -148,15 +203,24 @@ export function buildBlueprintFromProject(project = {}) {
       const t = mapEdmType(f);
       const out = {
         name: fn,
-        dbField: f.calculated ? null : toSnake(fn),
+        dbField: f.calculated || isAnalytical ? null : toSnake(fn),
         label: f.label || fn.replace(/([a-z])([A-Z])/g, '$1 $2'),
         ...t,
         ...(f.mandatory ? { mandatory: true } : {}),
-        ...(f.control ? { control: f.control } : {}),
+        ...(f.control ? { control: f.control } : isAnalytical ? { control: 'readonly' } : {}),
+        ...(f.readonlyWhen ? { readonlyWhen: f.readonlyWhen } : {}),
         ...(f.hidden ? { hidden: true } : {}),
+        ...(f.multiline ? { multiline: true } : {}),
         ...(f.semanticKey ? { semanticKey: true } : {}),
+        ...(f.measure ? { measure: true } : {}),
+        ...(f.dimension ? { dimension: true } : {}),
         ...(f.currencyField ? { currencyField: sanitizePascal(f.currencyField) } : {}),
         ...(f.unitField ? { unitField: sanitizePascal(f.unitField) } : {}),
+        ...(f.textField ? { textField: sanitizePascal(f.textField) } : {}),
+        ...(f.textArrangement ? { textArrangement: f.textArrangement } : {}),
+        ...(f.criticality ? { criticality: f.criticality } : {}),
+        ...(f.placeholder ? { placeholder: f.placeholder } : {}),
+        ...(f.media ? { media: f.media } : {}),
       };
       if (/^abap\.curr/.test(out.abapType) && !out.currencyField) {
         out.currencyField = 'Currency';
@@ -164,7 +228,7 @@ export function buildBlueprintFromProject(project = {}) {
           seen.add('Currency');
           fields.push({
             name: 'Currency',
-            dbField: 'currency',
+            dbField: isAnalytical ? null : 'currency',
             label: 'Currency',
             edmType: 'Edm.String',
             maxLength: 3,
@@ -173,13 +237,29 @@ export function buildBlueprintFromProject(project = {}) {
           });
         }
       }
+      if (/^abap\.quan/.test(out.abapType) && !out.unitField) {
+        out.unitField = 'BaseUnit';
+        if (!seen.has('BaseUnit')) {
+          seen.add('BaseUnit');
+          fields.push({
+            name: 'BaseUnit',
+            dbField: isAnalytical ? null : 'base_unit',
+            label: 'Unit',
+            edmType: 'Edm.String',
+            maxLength: 3,
+            abapType: 'meins',
+            control: 'readonly',
+          });
+        }
+      }
       fields.push(out);
     }
 
     if (isRoot && !seen.has('Currency') && project.includeCurrency !== false) {
+      seen.add('Currency');
       fields.push({
         name: 'Currency',
-        dbField: 'currency',
+        dbField: isAnalytical ? null : 'currency',
         label: 'Currency',
         edmType: 'Edm.String',
         maxLength: 3,
@@ -188,7 +268,10 @@ export function buildBlueprintFromProject(project = {}) {
       });
     }
 
-    if (isRoot && !seen.has('Status')) {
+    if (isRoot && !isAnalytical && !seen.has('Status')) {
+      seen.add('Status');
+      seen.add('StatusText');
+      seen.add('StatusCriticality');
       fields.push(
         {
           name: 'Status',
@@ -224,8 +307,8 @@ export function buildBlueprintFromProject(project = {}) {
       );
     }
 
-    // Standard admin fields once (never duplicated — prevents G3!)
-    if (isRoot) {
+    // Standard admin fields added once (never duplicated — fixes G3)
+    if (isRoot && !isAnalytical) {
       for (const [af, col, lbl, edm, abap, admin] of [
         ['CreatedBy', 'created_by', 'Created By', 'Edm.String', 'abp_creation_user', 'createdBy'],
         ['CreatedAt', 'created_at', 'Created On', 'Edm.DateTimeOffset', 'abp_creation_tstmpl', 'createdAt'],
@@ -257,21 +340,43 @@ export function buildBlueprintFromProject(project = {}) {
       labelPlural: raw.labelPlural || `${raw.label || name}s`,
       role: isRoot ? 'root' : raw.role || 'item',
       tableSuffix: suffix,
-      operations: raw.operations || { create: true, update: true, delete: true },
+      parentRef: raw.parent || null,
+      operations: isAnalytical
+        ? { create: false, update: false, delete: false }
+        : raw.operations || { create: true, update: true, delete: true },
       fields,
       compositions: [],
     };
   });
 
-  // Wire parent -> child compositions cleanly
+  // Wire multi-level compositions (supports Header -> Item -> SubItem, StatusLog, Note, Attachment!)
   const rootEnt = entities[0];
+  const entByName = new Map(entities.map((e) => [e.name, e]));
   const rootKey = rootEnt.fields.find((f) => f.key).name;
+
   for (let i = 1; i < entities.length; i++) {
     const child = entities[i];
+    const parentName = child.parentRef && entByName.has(sanitizePascal(child.parentRef))
+      ? sanitizePascal(child.parentRef)
+      : rootEnt.name;
+    const parentEnt = entByName.get(parentName);
+    const parentKey = parentEnt.fields.find((f) => f.key).name;
+
+    if (!child.fields.some((f) => f.name === parentKey)) {
+      child.fields.splice(1, 0, {
+        name: parentKey,
+        dbField: isAnalytical ? null : toSnake(parentKey),
+        label: `${parentEnt.name} UUID`,
+        edmType: 'Edm.Guid',
+        abapType: 'sysuuid_x16',
+        control: 'readonly',
+        hidden: true,
+      });
+    }
     if (!child.fields.some((f) => f.name === rootKey)) {
       child.fields.splice(1, 0, {
         name: rootKey,
-        dbField: toSnake(rootKey),
+        dbField: isAnalytical ? null : toSnake(rootKey),
         label: `${rootEnt.name} UUID`,
         edmType: 'Edm.Guid',
         abapType: 'sysuuid_x16',
@@ -279,34 +384,152 @@ export function buildBlueprintFromProject(project = {}) {
         hidden: true,
       });
     }
+
     const nav = `_${child.name}`;
     child.parent = {
-      entity: rootEnt.name,
-      foreignKey: rootKey,
-      navigation: `_${rootEnt.name}`,
+      entity: parentEnt.name,
+      foreignKey: parentKey,
+      navigation: `_${parentEnt.name}`,
       rootForeignKey: rootKey,
     };
-    rootEnt.compositions.push({
+    parentEnt.compositions.push({
       entity: child.name,
       navigation: nav,
       cardinality: '0..*',
     });
+    delete child.parentRef;
   }
+  delete rootEnt.parentRef;
+
+  // Code lists (status lifecycle etc.)
+  const codeLists = Array.isArray(project.codeLists) && project.codeLists.length > 0
+    ? project.codeLists
+    : isAnalytical
+    ? []
+    : [
+        {
+          id: 'DocStatus',
+          values: [
+            { code: '01', text: 'In Preparation', criticality: 'neutral' },
+            { code: '02', text: 'Submitted', criticality: 'critical' },
+            { code: '03', text: 'Approved', criticality: 'information' },
+            { code: '04', text: 'Completed', criticality: 'positive' },
+            { code: '05', text: 'Rejected', criticality: 'negative' },
+          ],
+        },
+      ];
+
+  // Actions
+  const rawActions = Array.isArray(project.actions) ? project.actions : [];
+  const actions = isAnalytical
+    ? []
+    : rawActions.map((a) => ({
+        name: sanitizePascal(a.name),
+        label: a.label || a.name,
+        entity: sanitizePascal(a.entity || rootEnt.name),
+        enabledIn: Array.isArray(a.enabledIn) && a.enabledIn.length ? a.enabledIn : ['01'],
+        critical: Boolean(a.critical),
+        emphasis: a.emphasis || 'none',
+        multiSelect: Boolean(a.multiSelect),
+        inline: Boolean(a.inline),
+        isFactory: Boolean(a.isFactory),
+        parameters: Array.isArray(a.parameters) ? a.parameters.map((p) => ({ ...p, ...mapEdmType(p), name: sanitizePascal(p.name) })) : [],
+        sideEffects: Array.isArray(a.sideEffects) ? a.sideEffects : ['Status', 'StatusText', 'StatusCriticality'],
+        targetStatus: a.targetStatus || null,
+      }));
+
+  // Value helps
+  const valueHelps = (Array.isArray(project.valueHelps) ? project.valueHelps : []).map((vh) => {
+    const id = sanitizePascal(vh.id || `${vh.entitySet || 'VH'}`);
+    return {
+      id,
+      label: vh.label || id,
+      entitySet: sanitizePascal(vh.entitySet || id),
+      source: vh.source || { kind: 'code_list', name: id },
+      keyField: sanitizePascal(vh.keyField),
+      textField: vh.textField ? sanitizePascal(vh.textField) : undefined,
+      fixedValues: Boolean(vh.fixedValues),
+      validateOnInput: Boolean(vh.validateOnInput),
+      fields: (vh.fields || []).map((f) => ({ ...f, name: sanitizePascal(f.name), ...mapEdmType(f) })),
+      usedBy: (vh.usedBy || []).map((u) => ({
+        entity: sanitizePascal(u.entity || rootEnt.name),
+        field: sanitizePascal(u.field),
+        in: (u.in || []).map((m) => ({ local: sanitizePascal(m.local), help: sanitizePascal(m.help) })),
+        out: (u.out || []).map((m) => ({ local: sanitizePascal(m.local), help: sanitizePascal(m.help) })),
+      })),
+    };
+  });
+
+  // Resolve value help CDS names
+  const resolvedValueHelps = {};
+  for (const vh of valueHelps) {
+    resolvedValueHelps[vh.id] = { valueHelpCds: `${ns}I_${objCamel}${vh.id}`.slice(0, 30) };
+  }
+
+  // Merged Fiori Elements V4 feature switches from Excel catalog
+  const fx = project.uxFeatures || project.uiPreferences || {};
+  const features = {
+    basicSearch: fx.basicSearch !== false,
+    showCounts: fx.showCounts !== undefined ? Boolean(fx.showCounts) : isWorklist,
+    variantManagement: fx.variantManagement || (isWorklist ? 'Control' : 'Page'),
+    liveMode: Boolean(fx.liveMode),
+    initialLoad: fx.initialLoad || 'Enabled',
+    hideFilterBar: fx.hideFilterBar !== undefined ? Boolean(fx.hideFilterBar) : isWorklist,
+    semanticDateRange: Boolean(fx.semanticDateRange),
+    tableType: fx.tableType || (isAnalytical ? 'AnalyticalTable' : 'ResponsiveTable'),
+    selectionMode: fx.selectionMode || (isAnalytical ? 'None' : 'Multi'),
+    enableExport: fx.enableExport !== false,
+    enableFullScreen: fx.enableFullScreen !== false,
+    enablePaste: Boolean(fx.enablePaste),
+    condensedTableLayout: Boolean(fx.condensedTableLayout),
+    frozenColumnCount: Number(fx.frozenColumnCount || 0),
+    sectionLayout: fx.sectionLayout || 'Page',
+    flexibleColumnLayout: Boolean(fx.flexibleColumnLayout),
+    editableHeaderContent: Boolean(fx.editableHeaderContent),
+    showRelatedApps: Boolean(fx.showRelatedApps),
+    emptyTableText: fx.emptyTableText || `No ${rootEnt.labelPlural.toLowerCase()} found.`,
+  };
+
+  // List Report views / tabs
+  const statusField = rootEnt.fields.find((f) => f.name === 'Status' || f.name === 'AdjustmentStatus');
+  const defaultViews = Array.isArray(project.views) && project.views.length > 0
+    ? project.views
+    : statusField && codeLists.length > 0
+    ? [
+        { key: 'All', label: 'All', filters: [] },
+        { key: 'InProgress', label: 'In Progress', filters: [{ field: statusField.name, values: ['01', '05'] }] },
+        { key: 'ForApproval', label: 'For Approval', filters: [{ field: statusField.name, values: ['02'] }] },
+        { key: 'Completed', label: 'Completed', filters: [{ field: statusField.name, values: ['03', '04'] }] },
+      ]
+    : [{ key: 'All', label: 'All', filters: [] }];
+
+  // Chart config (for ALP or optional chart view)
+  const numericMeasure = rootEnt.fields.find((f) => f.measure || /^abap\.(curr|quan|int)/.test(f.abapType) && !f.hidden && f.name !== 'StatusCriticality');
+  const dimField = rootEnt.fields.find((f) => f.dimension || (f.edmType === 'Edm.String' && !f.hidden && !f.key && !f.semanticKey));
+  const chartConfig = isAnalytical || project.chart?.enabled
+    ? {
+        enabled: true,
+        type: project.chart?.type || 'Column',
+        dimension: project.chart?.dimension || dimField?.name || rootEnt.fields.find((f) => !f.hidden && !f.key)?.name,
+        measure: project.chart?.measure || numericMeasure?.name,
+        aggregation: project.chart?.aggregation || 'sum',
+      }
+    : { enabled: false };
 
   const serviceUrl = `/sap/opu/odata4/sap/${serviceBinding.toLowerCase()}/srvd/sap/${serviceDefinition.toLowerCase()}/0001/`;
   const metadataNamespace = `com.sap.gateway.srvd.${serviceDefinition.toLowerCase()}.v0001`;
 
   return {
-    blueprintVersion: '1.0.0',
+    blueprintVersion: '2.0.0',
     app: {
       id: appId,
       title: project.title || `Manage ${rootEnt.labelPlural}`,
-      description: project.description || `Generated Fiori Elements V4 app for ${tcode}`,
+      description: project.description || `Generated Fiori Elements V4 app (${floorplan}) for ${tcode}`,
       module: moduleCode,
       tcode,
       tcodeKind: tcode.startsWith('Z') || tcode.startsWith('Y') ? 'custom' : 'standard',
-      decision: 'BUILD',
-      decisionReason: project.decisionReason || `Approved custom build for ${tcode}.`,
+      decision: project.decision || 'BUILD',
+      decisionReason: project.decisionReason || `Approved Fiori Elements V4 build for ${tcode}.`,
       defaultCurrency,
       evidence: project.evidence || [
         { kind: 'user_statement', ref: 'Requirements Studio', supports: 'Functional requirements provided in Fiorify' },
@@ -316,9 +539,9 @@ export function buildBlueprintFromProject(project = {}) {
       backendSystem: project.backendSystem || 'S21',
       ui5Version: project.ui5Version || '1.120.0',
       odataVersion: '4.0',
-      floorplan: 'ListReportObjectPage',
-      theme: 'sap_horizon',
-      languages: ['en'],
+      floorplan,
+      theme: project.theme || 'sap_horizon',
+      languages: Array.isArray(project.languages) && project.languages.length ? project.languages : ['en'],
     },
     naming: {
       tokens: { ns, module: moduleCode, objCamel, objShort },
@@ -336,34 +559,63 @@ export function buildBlueprintFromProject(project = {}) {
           authorizationObject,
         },
         entity: resolvedEntities,
-        action: {},
-        valueHelp: {},
-        codeList: { DocStatus: { domain: `${ns}${moduleCode}_DOCSTATUS`.toUpperCase() } },
+        action: Object.fromEntries(
+          actions
+            .filter((a) => a.parameters?.length)
+            .map((a) => [a.name, { parameterEntity: `${ns}A_${objCamel}${a.name}`.slice(0, 30) }])
+        ),
+        valueHelp: resolvedValueHelps,
+        codeList: Object.fromEntries(
+          codeLists.map((c) => [c.id, { domain: `${ns}${moduleCode}_${c.id}`.toUpperCase().slice(0, 30) }])
+        ),
       },
     },
     entities,
-    codeLists: [
-      {
-        id: 'DocStatus',
-        values: [
-          { code: '01', text: 'Draft', criticality: 'neutral' },
-          { code: '02', text: 'Submitted', criticality: 'critical' },
-          { code: '03', text: 'Approved', criticality: 'positive' },
-          { code: '04', text: 'Rejected', criticality: 'negative' },
-        ],
+    codeLists,
+    valueHelps,
+    actions,
+    validations: Array.isArray(project.validations) ? project.validations : [],
+    determinations: Array.isArray(project.determinations) ? project.determinations : [],
+    lifecycle: {
+      entity: rootEnt.name,
+      statusField: statusField?.name || null,
+      codeList: codeLists[0]?.id || null,
+      initial: project.lifecycle?.initial || '01',
+      editableIn: project.lifecycle?.editableIn || ['01', '05'],
+      deletableIn: project.lifecycle?.deletableIn || ['01'],
+      final: project.lifecycle?.final || ['04'],
+    },
+    ux: {
+      draft: { enabled: draftEnabled, totalEtagField: draftEnabled ? 'LastChangedAt' : null },
+      features,
+      listReport: {
+        entity: rootEnt.name,
+        views: defaultViews,
+        selectionFields: project.selectionFields || rootEnt.fields.filter((f) => !f.hidden && !f.key && !f.admin).slice(0, 6).map((f) => f.name),
+        columns: project.columns || rootEnt.fields.filter((f) => !f.hidden && !f.key).slice(0, 9).map((f, i) => ({ field: f.name, importance: i < 4 ? 'High' : i < 7 ? 'Medium' : 'Low' })),
+        defaultSort: project.defaultSort || { field: rootEnt.fields.find((f) => f.admin === 'lastChangedAt')?.name || rootEnt.fields.find((f) => !f.hidden && !f.key)?.name, descending: true },
+        actions: actions.filter((a) => a.multiSelect).map((a) => a.name),
+        chart: chartConfig,
       },
-    ],
+      objectPages: buildObjectPages(entities, project),
+    },
+    verification: Array.isArray(project.verification) && project.verification.length
+      ? project.verification
+      : [
+          { id: 'V01', status: 'VERIFY_ON_S21', blocks: 'deployment', question: 'Confirm S/4HANA release and launchpad SAPUI5 version.', assumed: `SAPUI5 ${project.ui5Version || '1.120.0'}`, howToCheck: 'System > Status; sap.ui.version in browser console' },
+          { id: 'V02', status: 'VERIFY_ON_S21', blocks: 'activation', question: 'Confirm all generated CDS/table/service names are free in S21.', assumed: `Package ${appId}`, howToCheck: 'Search resolved names in ADT' },
+          { id: 'V03', status: 'VERIFY_ON_S21', blocks: 'activation', question: 'Confirm abp_* data elements and released value help CDS views exist.', assumed: 'Standard S/4HANA 2023 DDIC', howToCheck: 'Check API State tab in ADT' },
+        ],
     exportContract: {
       service: {
         bindingType: 'ODataV4_UI',
         version: '0001',
         url: serviceUrl,
         metadataNamespace,
-        exposures: entities.map((e) => ({
-          cds: resolvedEntities[e.name].projectionCds,
-          entitySet: e.entitySet,
-          entityType: `${e.entitySet}Type`,
-        })),
+        exposures: [
+          ...entities.map((e) => ({ cds: resolvedEntities[e.name].projectionCds, entitySet: e.entitySet, entityType: `${e.entitySet}Type` })),
+          ...valueHelps.map((v) => ({ cds: resolvedValueHelps[v.id].valueHelpCds, entitySet: v.entitySet, entityType: `${v.entitySet}Type` })),
+        ],
       },
       manifest: {
         sapAppId,
@@ -372,5 +624,90 @@ export function buildBlueprintFromProject(project = {}) {
         rootEntitySet: rootEnt.entitySet,
       },
     },
+    meta: { criticalityCodes: CRITICALITY_CODES },
   };
+}
+
+function buildObjectPages(entities, project) {
+  if (Array.isArray(project.objectPages) && project.objectPages.length > 0) return project.objectPages;
+  const entByName = new Map(entities.map((e) => [e.name, e]));
+  const root = entities[0];
+
+  const routeFor = (ent) => {
+    const chain = [];
+    let cur = ent;
+    while (cur?.parent) {
+      const parent = entByName.get(cur.parent.entity);
+      const comp = parent?.compositions.find((c) => c.entity === cur.name);
+      chain.unshift(comp?.navigation || `_${cur.name}`);
+      cur = parent;
+    }
+    return [root.entitySet, ...chain].join('/');
+  };
+
+  return entities
+    .filter((e) => !['log', 'note', 'attachment'].includes(e.role))
+    .map((e) => {
+      const visible = e.fields.filter((f) => !f.hidden && !f.key && !f.admin);
+      const adminFields = e.fields.filter((f) => f.admin && !f.hidden).map((f) => f.name);
+      const titleField = (visible.find((f) => f.semanticKey) || visible[0] || e.fields[0]).name;
+      const descField = visible.find((f) => f.name !== titleField && f.edmType === 'Edm.String')?.name;
+
+      // Up to 4 rich header facets
+      const headerFacets = [];
+      const statusF = visible.find((f) => f.criticality?.codeList);
+      if (statusF) headerFacets.push({ id: `Header${statusF.name}`, label: statusF.label, kind: 'dataPoint', fields: [statusF.name] });
+      const amountF = visible.find((f) => /^abap\.(curr|quan)/.test(f.abapType));
+      if (amountF) headerFacets.push({ id: `Header${amountF.name}`, label: amountF.label, kind: 'dataPoint', fields: [amountF.name] });
+      const summaryGroup = visible.filter((f) => f.name !== statusF?.name && f.name !== amountF?.name).slice(0, 2).map((f) => f.name);
+      if (summaryGroup.length && e.role === 'root') headerFacets.push({ id: 'HeaderSummary', label: 'Summary', kind: 'fieldGroup', fields: summaryGroup });
+
+      // Sections
+      const sections = [];
+      const mid = Math.ceil(visible.length / 2);
+      const g1 = visible.slice(0, Math.max(mid, 1)).map((f) => f.name);
+      const g2 = visible.slice(Math.max(mid, 1)).map((f) => f.name);
+      sections.push({
+        id: e.role === 'root' ? 'GeneralInformation' : `${e.name}Details`,
+        label: e.role === 'root' ? 'General Information' : `${e.label} Details`,
+        groups: [
+          { id: `${e.name}BasicData`, label: 'Basic Data', fields: g1 },
+          ...(g2.length ? [{ id: `${e.name}MoreData`, label: 'Additional Details', fields: g2 }] : []),
+        ],
+      });
+
+      for (const c of e.compositions || []) {
+        const child = entByName.get(c.entity);
+        if (!child) continue;
+        const cf = child.fields.filter((f) => !f.hidden && !f.key && f.name !== e.fields.find((x) => x.key)?.name);
+        sections.push({
+          id: `${child.name}Section`,
+          label: child.labelPlural,
+          table: {
+            navigation: c.navigation,
+            creationMode: child.role === 'log' ? 'None' : ['note', 'attachment'].includes(child.role) ? 'Inline' : 'NewPage',
+            rowNavigation: !['log', 'note', 'attachment'].includes(child.role),
+            columns: cf.slice(0, 8).map((f, i) => ({ field: f.name, importance: i < 4 ? 'High' : 'Medium' })),
+          },
+        });
+      }
+
+      if (adminFields.length) {
+        sections.push({
+          id: 'AdministrativeData',
+          label: 'Administrative Data',
+          groups: [{ id: 'AdminInfo', label: 'Audit Info', fields: adminFields }],
+        });
+      }
+
+      return {
+        entity: e.name,
+        route: routeFor(e),
+        titleField,
+        ...(descField ? { descriptionField: descField } : {}),
+        headerFacets,
+        headerActions: e.role === 'root' ? (project.actions || []).filter((a) => !a.entity || sanitizePascal(a.entity) === e.name).map((a) => sanitizePascal(a.name)) : [],
+        sections,
+      };
+    });
 }

@@ -1,25 +1,30 @@
 /**
- * Deterministic SAPUI5 1.120.0 Fiori Elements V4 app emitter driven strictly by an AppBlueprint.
- * Guarantees:
- * - Full OData V4 service namespace on UI.DataFieldForAction (so parameter dialogs always open)
- * - Byte-identical metadata.xml between contract/ and app/webapp/localService/mainService/
- * - Multi-page routing (List Report -> Root Object Page -> Child Object Page(s))
- * - Default currency from blueprint.app.defaultCurrency (INR by default, never hardcoded EUR)
+ * AppBlueprint v2 — Orchestrator Fiori Elements V4 Compiler.
+ * Combines:
+ *   - deriveMetadataXml(bp)   -> contract/metadata.xml (+ byte-identical app copy)
+ *   - emitManifestJson(bp)    -> 4 floorplans + FCL + views + tableSettings
+ *   - emitAnnotationXml(bp)   -> single-owner UI.*, full OData V4 action namespace, F4, Chart
+ *   - emitMockFiles(bp)       -> domain-neutral mock JSON (INR default) + FE contributor
+ *   - emitScaffoldFiles(bp)   -> package.json, ui5*.yaml, flpSandbox, index, VERIFY_ON_S21, TODO
+ *   - validateEmittedPackage  -> 0 unresolved paths check
  */
 import { createHash } from 'node:crypto';
+import { emitManifestJson } from './emitters/manifestEmitter.js';
+import { emitAnnotationXml } from './emitters/annotationEmitter.js';
+import { emitMockFiles } from './emitters/mockEmitter.js';
+import { emitScaffoldFiles } from './emitters/scaffoldEmitter.js';
+import { validateEmittedPackage } from './blueprintValidator.js';
 
-const esc = (s) =>
-  String(s ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/"/g, '&quot;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
-
+const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const sha256 = (s) => createHash('sha256').update(s).digest('hex');
 
 export function deriveMetadataXml(bp) {
   const ns = bp.exportContract.service.metadataNamespace;
   const T = (set) => `${ns}.${set}Type`;
+  const hasDraft = Boolean(bp.ux?.draft?.enabled);
+  const rootEnt = bp.entities.find((e) => e.role === 'root') || bp.entities[0];
+  const entByName = new Map(bp.entities.map((e) => [e.name, e]));
+
   const lines = [
     '<?xml version="1.0" encoding="utf-8"?>',
     '<edmx:Edmx Version="4.0" xmlns:edmx="http://docs.oasis-open.org/odata/ns/edmx">',
@@ -31,29 +36,45 @@ export function deriveMetadataXml(bp) {
     `<Schema Namespace="${ns}" Alias="SELF" xmlns="http://docs.oasis-open.org/odata/ns/edm">`,
   ];
 
-  const entByName = new Map(bp.entities.map((e) => [e.name, e]));
+  const propXml = (f, nullable = true) => {
+    const attrs = [
+      `Name="${f.name}"`,
+      `Type="${f.edmType}"`,
+      f.maxLength ? `MaxLength="${f.maxLength}"` : '',
+      f.precision ? `Precision="${f.precision}" Scale="${f.scale}"` : f.edmType === 'Edm.DateTimeOffset' ? 'Precision="7"' : '',
+      nullable ? '' : 'Nullable="false"',
+    ].filter(Boolean);
+    return `<Property ${attrs.join(' ')}/>`;
+  };
+
   for (const e of bp.entities) {
     const key = e.fields.find((f) => f.key);
     lines.push(`<EntityType Name="${e.entitySet}Type">`);
-    lines.push(`<Key><PropertyRef Name="${key.name}"/><PropertyRef Name="IsActiveEntity"/></Key>`);
-    for (const f of e.fields) {
-      const attrs = [
-        `Name="${f.name}"`,
-        `Type="${f.edmType}"`,
-        f.maxLength ? `MaxLength="${f.maxLength}"` : '',
-        f.precision ? `Precision="${f.precision}" Scale="${f.scale}"` : f.edmType === 'Edm.DateTimeOffset' ? 'Precision="7"' : '',
-        f.key ? 'Nullable="false"' : '',
-      ].filter(Boolean);
-      lines.push(`<Property ${attrs.join(' ')}/>`);
-    }
     lines.push(
-      '<Property Name="IsActiveEntity" Type="Edm.Boolean" Nullable="false"/>',
-      '<Property Name="HasDraftEntity" Type="Edm.Boolean" Nullable="false"/>',
-      '<Property Name="HasActiveEntity" Type="Edm.Boolean" Nullable="false"/>'
+      hasDraft
+        ? `<Key><PropertyRef Name="${key.name}"/><PropertyRef Name="IsActiveEntity"/></Key>`
+        : `<Key><PropertyRef Name="${key.name}"/></Key>`
     );
+    for (const f of e.fields) lines.push(propXml(f, !f.key));
+    if (hasDraft) {
+      lines.push(
+        '<Property Name="IsActiveEntity" Type="Edm.Boolean" Nullable="false"/>',
+        '<Property Name="HasDraftEntity" Type="Edm.Boolean" Nullable="false"/>',
+        '<Property Name="HasActiveEntity" Type="Edm.Boolean" Nullable="false"/>'
+      );
+      if (e === rootEnt) {
+        lines.push(`<Property Name="__EntityControl" Type="${ns}.EntityControl"/>`);
+        if (bp.actions?.length) {
+          lines.push(`<Property Name="__OperationControl" Type="${ns}.${rootEnt.entitySet}OperationControl"/>`);
+        }
+      }
+      if (e.fields.some((f) => f.readonlyWhen)) {
+        lines.push(`<Property Name="__FieldControl" Type="${ns}.${e.entitySet}FieldControl"/>`);
+      }
+    }
     if (e.parent) {
       const parentEnt = entByName.get(e.parent.entity);
-      const partner = parentEnt.compositions.find((c) => c.entity === e.name)?.navigation || '_Item';
+      const partner = parentEnt.compositions.find((c) => c.entity === e.name)?.navigation || `_${e.name}`;
       lines.push(
         `<NavigationProperty Name="${e.parent.navigation}" Type="${T(parentEnt.entitySet)}" Partner="${partner}"><ReferentialConstraint Property="${e.parent.foreignKey}" ReferencedProperty="${parentEnt.fields.find((f) => f.key).name}"/></NavigationProperty>`
       );
@@ -64,32 +85,101 @@ export function deriveMetadataXml(bp) {
         `<NavigationProperty Name="${c.navigation}" Type="Collection(${T(childEnt.entitySet)})" Partner="${childEnt.parent.navigation}"><OnDelete Action="Cascade"/></NavigationProperty>`
       );
     }
-    lines.push(`<NavigationProperty Name="SiblingEntity" Type="${T(e.entitySet)}"/>`);
+    if (hasDraft) {
+      lines.push(`<NavigationProperty Name="SiblingEntity" Type="${T(e.entitySet)}"/>`);
+    }
     lines.push('</EntityType>');
+    if (hasDraft && e.fields.some((f) => f.readonlyWhen)) {
+      lines.push(`<ComplexType Name="${e.entitySet}FieldControl">${e.fields.filter((f) => f.readonlyWhen).map((f) => `<Property Name="${f.name}" Type="Edm.Byte"/>`).join('')}</ComplexType>`);
+    }
+  }
+
+  for (const vh of bp.valueHelps || []) {
+    lines.push(`<EntityType Name="${vh.entitySet}Type"><Key><PropertyRef Name="${vh.keyField}"/></Key>${vh.fields.map((f) => propXml(f, f.name !== vh.keyField)).join('')}</EntityType>`);
+  }
+
+  if (hasDraft) {
+    lines.push('<ComplexType Name="EntityControl"><Property Name="Updatable" Type="Edm.Boolean"/><Property Name="Deletable" Type="Edm.Boolean"/></ComplexType>');
+    if (bp.actions?.length) {
+      lines.push(`<ComplexType Name="${rootEnt.entitySet}OperationControl">${bp.actions.map((a) => `<Property Name="${a.name}" Type="Edm.Boolean"/>`).join('')}</ComplexType>`);
+    }
+  }
+
+  const bound = (n, set, params = '', ret = true) =>
+    `<Action Name="${n}" IsBound="true" EntitySetPath="_it"><Parameter Name="_it" Type="${T(set)}" Nullable="false"/>${params}${ret ? `<ReturnType Type="${T(set)}" Nullable="false"/>` : ''}</Action>`;
+
+  for (const a of bp.actions || []) {
+    const ent = entByName.get(a.entity) || rootEnt;
+    const pXml = (a.parameters || [])
+      .map((p) => `<Parameter Name="${p.name}" Type="${p.edmType}"${p.maxLength ? ` MaxLength="${p.maxLength}"` : ''} Nullable="${!p.mandatory}"/>`)
+      .join('');
+    lines.push(bound(a.name, ent.entitySet, pXml));
+  }
+  if (hasDraft) {
+    lines.push(
+      bound('Edit', rootEnt.entitySet, '<Parameter Name="PreserveChanges" Type="Edm.Boolean"/>'),
+      bound('Activate', rootEnt.entitySet),
+      bound('Prepare', rootEnt.entitySet, '<Parameter Name="SideEffectsQualifier" Type="Edm.String"/>'),
+      bound('Resume', rootEnt.entitySet),
+      bound('Discard', rootEnt.entitySet, '', false).replace(' EntitySetPath="_it"', '')
+    );
   }
 
   lines.push('<EntityContainer Name="Container">');
   for (const e of bp.entities) {
     lines.push(`<EntitySet Name="${e.entitySet}" EntityType="${T(e.entitySet)}">`);
-    lines.push(`<NavigationPropertyBinding Path="SiblingEntity" Target="${e.entitySet}"/>`);
-    if (e.parent) {
-      lines.push(`<NavigationPropertyBinding Path="${e.parent.navigation}" Target="${entByName.get(e.parent.entity).entitySet}"/>`);
-    }
-    for (const c of e.compositions || []) {
-      lines.push(`<NavigationPropertyBinding Path="${c.navigation}" Target="${entByName.get(c.entity).entitySet}"/>`);
-    }
+    if (hasDraft) lines.push(`<NavigationPropertyBinding Path="SiblingEntity" Target="${e.entitySet}"/>`);
+    if (e.parent) lines.push(`<NavigationPropertyBinding Path="${e.parent.navigation}" Target="${entByName.get(e.parent.entity).entitySet}"/>`);
+    for (const c of e.compositions || []) lines.push(`<NavigationPropertyBinding Path="${c.navigation}" Target="${entByName.get(c.entity).entitySet}"/>`);
     lines.push('</EntitySet>');
+  }
+  for (const vh of bp.valueHelps || []) {
+    lines.push(`<EntitySet Name="${vh.entitySet}" EntityType="${T(vh.entitySet)}"/>`);
   }
   lines.push('</EntityContainer>');
 
+  // Backend-owned annotations
   for (const e of bp.entities) {
     for (const f of e.fields) {
       const anns = [`<Annotation Term="Common.Label" String="${esc(f.label)}"/>`];
       if (f.control === 'readonly') anns.push('<Annotation Term="Core.Computed" Bool="true"/>');
-      if (f.mandatory) anns.push('<Annotation Term="Common.FieldControl" EnumMember="Common.FieldControlType/Mandatory"/>');
+      if (f.control === 'createonly') anns.push('<Annotation Term="Core.Immutable" Bool="true"/>');
+      if (f.readonlyWhen) anns.push(`<Annotation Term="Common.FieldControl" Path="__FieldControl/${f.name}"/>`);
+      else if (f.mandatory) anns.push('<Annotation Term="Common.FieldControl" EnumMember="Common.FieldControlType/Mandatory"/>');
       if (f.currencyField) anns.push(`<Annotation Term="Measures.ISOCurrency" Path="${f.currencyField}"/>`);
       if (f.unitField) anns.push(`<Annotation Term="Measures.Unit" Path="${f.unitField}"/>`);
       lines.push(`<Annotations Target="${T(e.entitySet)}/${f.name}">${anns.join('')}</Annotations>`);
+    }
+    const o = e.operations || { create: true, update: true, delete: true };
+    const ctl = (p) => (e === rootEnt && hasDraft ? `Path="__EntityControl/${p}"` : `Bool="${o[p === 'Updatable' ? 'update' : 'delete']}"`);
+    const draftAnn = hasDraft
+      ? e === rootEnt
+        ? `<Annotation Term="Common.DraftRoot"><Record Type="Common.DraftRootType">${[['ActivationAction', 'Activate'], ['EditAction', 'Edit'], ['PreparationAction', 'Prepare'], ['DiscardAction', 'Discard']].map(([p, n]) => `<PropertyValue Property="${p}" String="${ns}.${n}"/>`).join('')}</Record></Annotation>`
+        : '<Annotation Term="Common.DraftNode"><Record Type="Common.DraftNodeType"/></Annotation>'
+      : '';
+    lines.push(
+      `<Annotations Target="${ns}.Container/${e.entitySet}">${draftAnn}` +
+        `<Annotation Term="Capabilities.InsertRestrictions"><Record><PropertyValue Property="Insertable" Bool="${e === rootEnt && o.create}"/></Record></Annotation>` +
+        `<Annotation Term="Capabilities.UpdateRestrictions"><Record><PropertyValue Property="Updatable" ${ctl('Updatable')}/></Record></Annotation>` +
+        `<Annotation Term="Capabilities.DeleteRestrictions"><Record><PropertyValue Property="Deletable" ${ctl('Deletable')}/></Record></Annotation>` +
+        '</Annotations>'
+    );
+  }
+
+  for (const a of bp.actions || []) {
+    const ent = entByName.get(a.entity) || rootEnt;
+    const sig = `${ns}.${a.name}(${T(ent.entitySet)})`;
+    lines.push(
+      `<Annotations Target="${sig}"><Annotation Term="Common.Label" String="${esc(a.label)}"/>` +
+        (hasDraft ? `<Annotation Term="Core.OperationAvailable" Path="_it/__OperationControl/${a.name}"/>` : '') +
+        '</Annotations>'
+    );
+    for (const p of a.parameters || []) {
+      lines.push(
+        `<Annotations Target="${sig}/${p.name}"><Annotation Term="Common.Label" String="${esc(p.label)}"/>` +
+          (p.mandatory ? '<Annotation Term="Common.FieldControl" EnumMember="Common.FieldControlType/Mandatory"/>' : '') +
+          '</Annotations>'
+      );
     }
   }
 
@@ -98,134 +188,12 @@ export function deriveMetadataXml(bp) {
 }
 
 export function emitFioriAppFiles(bp) {
-  const appId = bp.naming.resolved.app.sapAppId;
-  const intent = bp.exportContract.manifest.intent;
-  const [semanticObject, semanticAction] = intent.split('-');
-  const ns = bp.exportContract.service.metadataNamespace;
-  const rootEnt = bp.entities.find((e) => e.role === 'root') || bp.entities[0];
-  const children = bp.entities.filter((e) => e.role !== 'root');
   const metadataXml = deriveMetadataXml(bp);
-  const currency = bp.app.defaultCurrency || 'INR';
-
-  const routes = [
-    { pattern: ':?query:', name: `${rootEnt.entitySet}List`, target: `${rootEnt.entitySet}List` },
-    { pattern: `${rootEnt.entitySet}({key}):?query:`, name: `${rootEnt.entitySet}ObjectPage`, target: `${rootEnt.entitySet}ObjectPage` },
-  ];
-  const rootNav = {};
-  for (const c of rootEnt.compositions || []) {
-    const childEnt = bp.entities.find((e) => e.name === c.entity);
-    if (!childEnt) continue;
-    routes.push({
-      pattern: `${rootEnt.entitySet}({key})/${c.navigation}({key2}):?query:`,
-      name: `${childEnt.entitySet}ObjectPage`,
-      target: `${childEnt.entitySet}ObjectPage`,
-    });
-    rootNav[c.navigation] = { detail: { route: `${childEnt.entitySet}ObjectPage` } };
-  }
-
-  const targets = {
-    [`${rootEnt.entitySet}List`]: {
-      type: 'Component',
-      id: `${rootEnt.entitySet}List`,
-      name: 'sap.fe.templates.ListReport',
-      options: {
-        settings: {
-          contextPath: `/${rootEnt.entitySet}`,
-          navigation: { [rootEnt.entitySet]: { detail: { route: `${rootEnt.entitySet}ObjectPage` } } },
-          initialLoad: 'Enabled',
-        },
-      },
-    },
-    [`${rootEnt.entitySet}ObjectPage`]: {
-      type: 'Component',
-      id: `${rootEnt.entitySet}ObjectPage`,
-      name: 'sap.fe.templates.ObjectPage',
-      options: {
-        settings: { contextPath: `/${rootEnt.entitySet}`, navigation: rootNav, editableHeaderContent: false },
-      },
-    },
-  };
-  for (const c of rootEnt.compositions || []) {
-    const childEnt = bp.entities.find((e) => e.name === c.entity);
-    if (!childEnt) continue;
-    targets[`${childEnt.entitySet}ObjectPage`] = {
-      type: 'Component',
-      id: `${childEnt.entitySet}ObjectPage`,
-      name: 'sap.fe.templates.ObjectPage',
-      options: {
-        settings: { contextPath: `/${rootEnt.entitySet}/${c.navigation}`, navigation: {}, editableHeaderContent: false },
-      },
-    };
-  }
-
-  const manifest = {
-    _version: '1.58.0',
-    'sap.app': {
-      id: appId,
-      type: 'application',
-      i18n: 'i18n/i18n.properties',
-      applicationVersion: { version: '0.0.1' },
-      title: '{{appTitle}}',
-      description: '{{appDescription}}',
-      dataSources: {
-        mainService: {
-          uri: bp.exportContract.service.url,
-          type: 'OData',
-          settings: { annotations: ['annotation'], odataVersion: '4.0', localUri: 'localService/mainService/metadata.xml' },
-        },
-        annotation: {
-          type: 'ODataAnnotation',
-          uri: 'annotations/annotation.xml',
-          settings: { localUri: 'annotations/annotation.xml' },
-        },
-      },
-      crossNavigation: {
-        inbounds: {
-          [intent]: { semanticObject, action: semanticAction, title: '{{appTitle}}', signature: { parameters: {}, additionalParameters: 'allowed' } },
-        },
-      },
-    },
-    'sap.ui': { technology: 'UI5', deviceTypes: { desktop: true, tablet: true, phone: true } },
-    'sap.ui5': {
-      flexEnabled: true,
-      dependencies: { minUI5Version: bp.target.ui5Version, libs: { 'sap.m': {}, 'sap.ui.core': {}, 'sap.fe.templates': {} } },
-      models: {
-        i18n: { type: 'sap.ui.model.resource.ResourceModel', settings: { bundleName: `${appId}.i18n.i18n` } },
-        '': { dataSource: 'mainService', preload: true, settings: { operationMode: 'Server', autoExpandSelect: true, earlyRequests: true } },
-      },
-      routing: { config: {}, routes, targets },
-    },
-  };
-
-  // Single-owner annotation.xml (all UI.* targeting SELF.<EntitySet>Type)
-  const visibleRootFields = rootEnt.fields.filter((f) => !f.hidden && !f.key);
-  const titleField = (visibleRootFields.find((f) => f.semanticKey) || visibleRootFields[0])?.name || rootEnt.fields[0].name;
-  const annLines = [
-    '<?xml version="1.0" encoding="utf-8"?>',
-    '<edmx:Edmx Version="4.0" xmlns:edmx="http://docs.oasis-open.org/odata/ns/edmx">',
-    '<edmx:Reference Uri="https://sap.github.io/odata-vocabularies/vocabularies/Common.xml"><edmx:Include Namespace="com.sap.vocabularies.Common.v1" Alias="Common"/></edmx:Reference>',
-    '<edmx:Reference Uri="https://sap.github.io/odata-vocabularies/vocabularies/UI.xml"><edmx:Include Namespace="com.sap.vocabularies.UI.v1" Alias="UI"/></edmx:Reference>',
-    `<edmx:Reference Uri="${bp.exportContract.service.url}$metadata"><edmx:Include Namespace="${ns}" Alias="SELF"/></edmx:Reference>`,
-    '<edmx:DataServices><Schema Namespace="local" xmlns="http://docs.oasis-open.org/odata/ns/edm">',
-    `<Annotations Target="SELF.${rootEnt.entitySet}Type">`,
-    `<Annotation Term="UI.HeaderInfo"><Record><PropertyValue Property="TypeName" String="${esc(rootEnt.label)}"/><PropertyValue Property="TypeNamePlural" String="${esc(rootEnt.labelPlural)}"/><PropertyValue Property="Title"><Record Type="UI.DataField"><PropertyValue Property="Value" Path="${titleField}"/></Record></PropertyValue></Record></Annotation>`,
-    `<Annotation Term="UI.SelectionFields"><Collection>${visibleRootFields.slice(0, 5).map((f) => `<PropertyPath>${f.name}</PropertyPath>`).join('')}</Collection></Annotation>`,
-    `<Annotation Term="UI.LineItem"><Collection>${visibleRootFields.slice(0, 8).map((f) => `<Record Type="UI.DataField"><PropertyValue Property="Value" Path="${f.name}"/>${f.criticality ? `<PropertyValue Property="Criticality" Path="${f.criticality.field}"/>` : ''}</Record>`).join('')}</Collection></Annotation>`,
-    `<Annotation Term="UI.Facets"><Collection><Record Type="UI.ReferenceFacet"><PropertyValue Property="ID" String="General"/><PropertyValue Property="Label" String="General Information"/><PropertyValue Property="Target" AnnotationPath="@UI.FieldGroup#General"/></Record>${(rootEnt.compositions || []).map((c) => `<Record Type="UI.ReferenceFacet"><PropertyValue Property="ID" String="${c.entity}"/><PropertyValue Property="Label" String="${esc(children.find((x) => x.name === c.entity)?.labelPlural || c.entity)}"/><PropertyValue Property="Target" AnnotationPath="${c.navigation}/@UI.LineItem"/></Record>`).join('')}</Collection></Annotation>`,
-    `<Annotation Term="UI.FieldGroup" Qualifier="General"><Record><PropertyValue Property="Data"><Collection>${visibleRootFields.map((f) => `<Record Type="UI.DataField"><PropertyValue Property="Value" Path="${f.name}"/></Record>`).join('')}</Collection></PropertyValue></Record></Annotation>`,
-    '</Annotations>',
-  ];
-  for (const child of children) {
-    const cf = child.fields.filter((f) => !f.hidden && !f.key);
-    annLines.push(
-      `<Annotations Target="SELF.${child.entitySet}Type">`,
-      `<Annotation Term="UI.LineItem"><Collection>${cf.map((f) => `<Record Type="UI.DataField"><PropertyValue Property="Value" Path="${f.name}"/></Record>`).join('')}</Collection></Annotation>`,
-      `<Annotation Term="UI.Facets"><Collection><Record Type="UI.ReferenceFacet"><PropertyValue Property="ID" String="Details"/><PropertyValue Property="Label" String="${esc(child.label)} Details"/><PropertyValue Property="Target" AnnotationPath="@UI.FieldGroup#Details"/></Record></Collection></Annotation>`,
-      `<Annotation Term="UI.FieldGroup" Qualifier="Details"><Record><PropertyValue Property="Data"><Collection>${cf.map((f) => `<Record Type="UI.DataField"><PropertyValue Property="Value" Path="${f.name}"/></Record>`).join('')}</Collection></PropertyValue></Record></Annotation>`,
-      '</Annotations>'
-    );
-  }
-  annLines.push('</Schema></edmx:DataServices></edmx:Edmx>', '');
+  const manifestJson = emitManifestJson(bp);
+  const annotationXml = emitAnnotationXml(bp);
+  const mockFiles = emitMockFiles(bp);
+  const scaffoldFiles = emitScaffoldFiles(bp);
+  const manifestObj = JSON.parse(manifestJson);
 
   const files = {
     'contract/blueprint.json': JSON.stringify(bp, null, 2) + '\n',
@@ -235,20 +203,29 @@ export function emitFioriAppFiles(bp) {
         {
           blueprintVersion: bp.blueprintVersion,
           appId: bp.app.id,
-          defaultCurrency: currency,
+          floorplan: bp.target.floorplan,
+          defaultCurrency: bp.app.defaultCurrency,
           metadataSha256: sha256(metadataXml),
           namingResolved: bp.naming.resolved,
         },
         null,
         2
       ) + '\n',
-    'app/webapp/manifest.json': JSON.stringify(manifest, null, 2) + '\n',
-    'app/webapp/annotations/annotation.xml': annLines.join('\n'),
+    'app/webapp/manifest.json': manifestJson,
+    'app/webapp/annotations/annotation.xml': annotationXml,
     'app/webapp/localService/mainService/metadata.xml': metadataXml,
-    'app/webapp/i18n/i18n.properties': `appTitle=${bp.app.title}\nappDescription=${bp.app.description}\n`,
-    'app/webapp/Component.js': `sap.ui.define(["sap/fe/core/AppComponent"], function (AppComponent) {\n  "use strict";\n  return AppComponent.extend("${appId}.Component", { metadata: { manifest: "json" } });\n});\n`,
-    'app/webapp/index.html': `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><title>${esc(bp.app.title)}</title><style>html,body,body>div,#container{height:100%;margin:0;}</style><script id="sap-ui-bootstrap" src="resources/sap-ui-core.js" data-sap-ui-theme="sap_horizon" data-sap-ui-resourceroots='{"${appId}":"./"}' data-sap-ui-oninit="module:sap/ui/core/ComponentSupport" data-sap-ui-compatVersion="edge" data-sap-ui-async="true"></script></head><body class="sapUiBody sapUiSizeCompact" id="content"><div data-sap-ui-component data-name="${appId}" data-id="container" data-settings='{"id":"${appId}"}' data-handle-validation="true" data-height="100%"></div></body></html>\n`,
+    ...mockFiles,
+    ...scaffoldFiles,
   };
 
-  return { files, metadataXml, defaultCurrency: currency, routeCount: routes.length };
+  const validation = validateEmittedPackage(files);
+
+  return {
+    files,
+    metadataXml,
+    defaultCurrency: bp.app.defaultCurrency,
+    floorplan: bp.target.floorplan,
+    routeCount: manifestObj['sap.ui5'].routing.routes.length,
+    validation,
+  };
 }
