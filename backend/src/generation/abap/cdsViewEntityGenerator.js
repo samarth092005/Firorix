@@ -140,12 +140,22 @@ export function generateCdsEntities(project, architecture) {
 
     cds += `{\n`;
 
-    // Fields
+    // Fields (skip audit columns emitted unconditionally below to prevent G3 duplicate CDS elements)
+    const AUDIT_COLS = new Set([
+      'created_by', 'createdby', 'created_at', 'createdat',
+      'last_changed_by', 'lastchangedby', 'last_changed_at', 'lastchangedat',
+      'local_last_changed_at', 'locallastchangedat'
+    ]);
+    const emittedAliases = new Set();
     for (const f of ent.fields || []) {
+      const colName = toDdicFieldName(f.name);
+      const alias = f.name;
+      if (AUDIT_COLS.has(colName) || AUDIT_COLS.has(String(alias || '').toLowerCase()) || emittedAliases.has(String(alias || '').toLowerCase())) {
+        continue;
+      }
+      emittedAliases.add(String(alias || '').toLowerCase());
       const isKey = f.isKey;
       const keyPrefix = isKey ? 'key ' : '    ';
-      const alias = f.name;
-      const colName = toDdicFieldName(f.name);
 
       // Check semantic currency / unit annotations (by semanticRole OR DDIC type)
       if (f.semanticRole === 'AMOUNT' || f.type === 'abap.curr') {

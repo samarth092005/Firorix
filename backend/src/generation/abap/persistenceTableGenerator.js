@@ -78,8 +78,9 @@ export function generatePersistenceTables(project, architecture) {
     const rawTableName = (archEntity?.tableName || entity.tableName || `Z${entity.name.toUpperCase()}`)
       .toUpperCase()
       .replace(/[^A-Z0-9_]/g, '')
-      .replace(/^ZZ+/, 'Z');
-    let tableName = (rawTableName.startsWith('Z') ? rawTableName : `Z${rawTableName}`).slice(0, 16);
+      .replace(/^ZZ+/, 'Z')
+      .replace(/^([ZY])_+/, '$1');
+    let tableName = (rawTableName.startsWith('Z') || rawTableName.startsWith('Y') ? rawTableName : `Z${rawTableName}`).slice(0, 16);
     if (usedTableNames.has(tableName)) {
       tableName = `${tableName.slice(0, 14)}_${usedTableNames.size}`.slice(0, 16);
     }
@@ -238,6 +239,12 @@ export function generatePersistenceTables(project, architecture) {
         draftDdl += `  ${keyPrefix}${fieldName.padEnd(22)}: ${dictType}${notNull}\n`;
       }
 
+      draftDdl += `  /* Administrative & ETag Tracking Fields (mirrors active table for draft BDEF mapping — G5) */\n`;
+      draftDdl += `  created_by                : abp_creation_user;\n`;
+      draftDdl += `  created_at                : abp_creation_utclong;\n`;
+      draftDdl += `  last_changed_by           : abp_lastchange_user;\n`;
+      draftDdl += `  last_changed_at           : abp_lastchange_utclong;\n`;
+      draftDdl += `  local_last_changed_at     : abp_locinst_lastchange_utclong;\n`;
       draftDdl += `  /* Draft Administrative Key & Operational Flags */\n`;
       draftDdl += `  draftuuid                 : sysuuid_x16;\n`;
       draftDdl += `  "%admin"                  : include sych_bdl_draft_admin_inc;\n`;

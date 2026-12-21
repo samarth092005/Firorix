@@ -28,7 +28,7 @@ export function generateServiceBindingProposal(project, architecture) {
     schemaVersion: '1.1.0',
     nature: 'Fiorify_PLANNING_ARTIFACT_ONLY',
     classification: 'DEPLOYMENT_BLUEPRINT',
-    warning: 'IMPORTANT ARCHITECTURAL NOTICE: This .srvb.json file is a planning and deployment proposal. It is NOT a TADIR-activatable binary object (R3TR SRVB). Service Binding registration and local endpoint publication must be performed via Eclipse ADT or SAP Gateway (/IWFND/MAINT_SERVICE).',
+    warning: 'IMPORTANT ARCHITECTURAL NOTICE: This .srvb.json file is a planning and deployment proposal. It is NOT a TADIR-activatable binary object (R3TR SRVB). Service Binding registration and OData V4 service group publication must be performed via Eclipse ADT or transaction /IWFND/V4_ADMIN.',
     bindingName,
     bindingType: 'ODATA_V4_UI',
     serviceDefinition: serviceDefinitionName,
@@ -74,7 +74,7 @@ export function generateServiceBindingProposal(project, architecture) {
       ],
       sapGatewayMethod: [
         `1. Log into SAP GUI on target system (e.g. S21, Client 200).`,
-        `2. Execute transaction /IWFND/MAINT_SERVICE (Activate and Maintain Services).`,
+        `2. Execute transaction /IWFND/V4_ADMIN (SAP Gateway Service Administration for OData V4).`,
         `3. Verify that service group "${serviceDefinitionName}" or "${bindingName}" is listed.`,
         `4. If unlisted, click "Add Service", select System Alias "LOCAL", and add the technical service.`,
         `5. Click "Call Browser" to verify HTTP 200 / $metadata response.`

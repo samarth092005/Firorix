@@ -45,6 +45,24 @@ export class StaticValidationEngine {
       });
     }
 
+    // Target Package validation (E8: must be Z*/Y*, max 30 chars, valid ABAP chars)
+    const targetPkg = String(project.targetPackage || project.assessmentContext?.packageName || '').trim();
+    if (targetPkg && !['PENDING_VERIFICATION', 'UNKNOWN'].includes(targetPkg.toUpperCase())) {
+      if (!/^[ZY][A-Z0-9_]{0,29}$/i.test(targetPkg)) {
+        findings.push({
+          ruleId: 'RULE_GEN05_INVALID_TARGET_PACKAGE',
+          severity: 'ERROR',
+          category: 'ABAP_NAMING',
+          artifactId: null,
+          location: `Project targetPackage: ${targetPkg}`,
+          message: `Invalid target package "${targetPkg}". Must start with Z or Y and be <= 30 alphanumeric/underscore characters.`,
+          explanation: 'SAP customer packages must follow customer namespace rules (Z*/Y*, max 30 characters, no spaces or special symbols).',
+          suggestedCorrection: 'Use a valid customer package name such as ZMM_STOCK_ADJ.',
+          evidenceBasis: 'SAP ABAP Package Naming Rules'
+        });
+      }
+    }
+
     // Customer Namespace check (Z* or Y*)
     for (const ent of entities) {
       if (!ent.name.startsWith('Z') && !ent.name.startsWith('Y') && !ent.name.startsWith('I_') && !ent.name.startsWith('C_')) {
