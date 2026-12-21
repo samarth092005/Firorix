@@ -439,14 +439,20 @@ export class FioriMatchingEngine {
         ? this._buildAutonomousModernizationPrep(tcode, transaction, targetRelease)
         : null,
       scoringWeights: this.weights,
-      assessmentHandoff: (transaction.classification === 'CUSTOM' || tcode.startsWith('Z') || tcode.startsWith('Y')) ? {
+      assessmentHandoff: {
         requirement: {
-          title: `Modernise custom transaction ${tcode}`,
+          title: (transaction.classification === 'CUSTOM' || tcode.startsWith('Z') || tcode.startsWith('Y'))
+            ? `Modernise custom transaction ${tcode}`
+            : `Review standard transaction ${tcode} (no native Fiori match in current cache)`,
           tcode,
-          statement: `Customer proprietary transaction ${tcode} requires Clean Core RAP modernization in Generation Studio.`,
-          businessProcess: 'Custom Modernization',
-          capabilities: ['Custom Business Logic', 'Fiori Elements UI'],
-          isCustom: true
+          statement: (transaction.classification === 'CUSTOM' || tcode.startsWith('Z') || tcode.startsWith('Y'))
+            ? `Customer proprietary transaction ${tcode} requires evidence-backed Clean Core assessment before generation.`
+            : `No verified native Fiori app matched ${tcode} in the current catalogue snapshot. Verify classic UI / WebGUI or complete catalogue lookup before considering BUILD.`,
+          businessProcess: (transaction.classification === 'CUSTOM' || tcode.startsWith('Z') || tcode.startsWith('Y'))
+            ? 'Custom Modernization'
+            : 'Standard Transaction Review',
+          capabilities: ['Fiori / Classic UI Assessment'],
+          isCustom: Boolean(transaction.classification === 'CUSTOM' || tcode.startsWith('Z') || tcode.startsWith('Y'))
         },
         candidate: null,
         context: {
@@ -454,7 +460,7 @@ export class FioriMatchingEngine {
           client: (params.transaction && (params.transaction.client || params.transaction.targetSystem?.client)) || '200',
           systemRelease: targetRelease
         }
-      } : null,
+      },
       evaluatedAt: new Date().toISOString()
     };
   }
@@ -532,7 +538,7 @@ export class FioriMatchingEngine {
       'F1708': ['SM30'],
       'F1709': ['SPRO'],
       'F2850': ['FB70'],
-      'F3389': ['MIGO'],
+      // Removed F3389 -> MIGO (cache confirms F3389 is "Schedule Hydrocarbon Trips", not Goods Movement)
       'F1595': ['MB51'],
       'F2342': ['MB52'],
       'F0247': ['MD04'],

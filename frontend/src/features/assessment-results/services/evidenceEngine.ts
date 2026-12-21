@@ -1404,9 +1404,9 @@ export class EvidenceEngine {
         isBusinessOutcome: true,
         recommendedAction: `Modernize transaction ${cleanTcode} into a Clean Core Tier 2 ABAP RESTful Application Programming Model (RAP) Business Object and SAP Fiori Elements application. S21 DDIC verified with 0% standard Fiori successor coverage in SAP Fiori Apps Reference Library.`,
         supportingEvidence: [
-          `Transaction ${cleanTcode} verified in S21 DDIC (Program: ${assessment.programName || 'SAPMS380'}, Package: ${assessment.packageName || 'SABP'}, Component: ${assessment.softwareComponent || 'SAP_BASIS'}).`,
-          `Official SAP Fiori Apps Reference Library (18,225+ apps) contains zero standard replacement applications for ${cleanTcode}.`,
-          `Target landscape ${assessment.systemId || 'S21'} (${assessment.targetRelease || assessment.release || 'SAP S/4HANA 2023 Private Edition'}) fully supports native RAP Managed runtime and OData V4 service bindings without modifying SAP standard core.`
+          `Transaction ${cleanTcode} metadata (Program: ${assessment.programName || 'Not verified'}, Package: ${assessment.packageName || 'Not verified'}, Component: ${assessment.softwareComponent || 'Not verified'}).`,
+          `Synced SAP Fiori Apps Reference Library cache returned zero standard replacement applications for ${cleanTcode}. Live library verification is still recommended if cache is incomplete.`,
+          `Target landscape ${assessment.systemId || 'S21'} (${assessment.targetRelease || assessment.release || 'SAP S/4HANA 2023 Private Edition'}) supports native RAP Managed runtime and OData V4 service bindings.`
         ],
         knownLimitations: [
           'Classic Dynpro screen controls and batch input recordings (BDC) must be refactored into RAP actions, determinations, and validations.',

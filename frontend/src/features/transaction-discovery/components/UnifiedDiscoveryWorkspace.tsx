@@ -1055,7 +1055,7 @@ export const UnifiedDiscoveryWorkspace: React.FC<UnifiedDiscoveryWorkspaceProps>
               Transaction Code &quot;{metadata.tcode}&quot; Not Found
             </h3>
             <p style={{ fontSize: '13px', color: '#64748B', maxWidth: '540px', margin: '0 auto', lineHeight: 1.5 }}>
-              Kernel inspection in table <code>TSTC</code> (Transaction Codes) in system <strong>{systemId} (Client {client})</strong> and search across the official <strong>SAP Fiori Apps Reference Library (18,225+ apps)</strong> returned 0 matching records.
+              Kernel inspection in table <code>TSTC</code> (Transaction Codes) in system <strong>{systemId} (Client {client})</strong> and search across the synced <strong>SAP Fiori Apps Reference Library cache</strong> returned 0 matching records.
             </p>
             <div style={{ marginTop: '10px', fontSize: '12px', color: '#94A3B8' }}>
               Please verify the transaction code spelling or confirm the object exists in this landscape.

@@ -83,8 +83,8 @@ function mapRecordToCatalogueReference(record: CatalogueAppRecord): CatalogueRef
  * Target: https://fal.cloud.sap
  *
  * Live Backend Synchronization:
- * Fiorify combines live OData endpoint access against the SAP FAL index (18,225+ apps)
- * with locally cached release snapshots and curated baselines for ultra-fast response.
+ * Fiorify combines live OData endpoint access against the SAP FAL index
+ * with locally cached release snapshots for fast response.
  */
 class FioriCatalogueAdapter implements IFioriCatalogueAdapter {
   private indexedApps: Map<string, CatalogueReference> = new Map();
