@@ -122,7 +122,7 @@ test('Artifact Engineering & Defensive Scaffolding (Sprint 13.3 / REM-GEN-01, RE
     assert.ok(Array.isArray(parsed.manualActivationGuide.adtMethod));
     assert.ok(parsed.manualActivationGuide.adtMethod.some(step => step.includes('Publish')));
     assert.ok(Array.isArray(parsed.manualActivationGuide.sapGatewayMethod));
-    assert.ok(parsed.manualActivationGuide.sapGatewayMethod.some(step => step.includes('/IWFND/MAINT_SERVICE')));
+    assert.ok(parsed.manualActivationGuide.sapGatewayMethod.some(step => step.includes('/IWFND/V4_ADMIN')));
   });
 
   await t.test('3. DCL Access Control: Maps domain-specific authorization objects (REM-GEN-03)', () => {

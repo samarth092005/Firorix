@@ -76,6 +76,8 @@ export function generatePersistenceTables(project, architecture) {
 
   const usedTableNames = new Set();
   for (const entity of entities) {
+    // #5: Never generate persistent Z-tables or draft tables for REFERENCE/check/master entities
+    if (entity.entityType === 'REFERENCE') continue;
     const isRoot = entity.entityType === 'ROOT' || entity.isRoot;
     const archEntity = isRoot
       ? architecture.rootEntity

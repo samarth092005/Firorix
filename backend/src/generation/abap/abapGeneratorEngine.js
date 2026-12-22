@@ -21,6 +21,7 @@ import { defaultArchitectureDecisionEngine } from '../architecture/architectureD
 import { LIFECYCLE_STATUSES } from '../contracts/generationProjectContract.js';
 import { domainModelToDataModelSpec } from '../datamodel/dataModelService.js';
 import { sanitizeCustomDataModel } from '../validation/inputGuardrails.js';
+import { buildBlueprintFromProject } from '../blueprint/blueprintBuilder.js';
 
 export class AbapGeneratorEngine {
   constructor(projectStore = defaultGenerationProjectStore, archEngine = defaultArchitectureDecisionEngine) {
@@ -88,6 +89,35 @@ export class AbapGeneratorEngine {
       err.code = 'BAD_REQUEST';
       err.issues = architecture.unresolvedDesignDecisions;
       throw err;
+    }
+
+    // #10: Build shared AppBlueprint v2 naming contract on-the-fly so ABAP & Fiori share exact names
+    if (!architecture.blueprint && (project.dataModelSpec?.entities || []).length > 0) {
+      const bpEntities = (project.dataModelSpec.entities || [])
+        .filter((e) => e.entityType !== 'REFERENCE')
+        .map((e, idx) => ({
+          name: e.entityName || e.name || (idx === 0 ? 'Header' : `Item${idx}`),
+          role: (e.entityType === 'ROOT' || e.isRoot || idx === 0) ? 'root' : 'item',
+          label: e.label || e.entityName || e.name,
+          ...(e.parent || e.parentEntity ? { parent: e.parent || e.parentEntity } : {}),
+          fields: (e.fields || []).map((f) => ({
+            name: f.fieldName || f.name,
+            label: f.label || f.fieldName || f.name,
+            type: f.dataType || f.type,
+            edmType: f.edmType,
+            maxLength: f.length || f.maxLength,
+            precision: f.precision,
+            scale: f.scale ?? f.decimals,
+          })),
+        }));
+      if (bpEntities.length > 0) {
+        architecture.blueprint = buildBlueprintFromProject({
+          tcode: String(project.sourceTransactionCode || project.projectId || 'ZCUSTOM').toUpperCase(),
+          title: project.projectName || project.title || project.sourceTransactionCode,
+          actions: project.dataModelSpec?.actions || project.requirementsSpec?.uiPreferences?.customActions || [],
+          entities: bpEntities,
+        });
+      }
     }
 
     const generatedArtifacts = [];

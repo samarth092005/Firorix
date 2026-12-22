@@ -55,6 +55,7 @@ export function generateCdsEntities(project, architecture) {
   // Helper map for entity interface and projection names
   const entityNames = new Map();
   for (const ent of entities) {
+    if (ent.entityType === 'REFERENCE') continue; // #5: REFERENCE entities stay associations/value helps, never child views
     const isRoot = ent.entityId === rootEntity.entityId;
     entityNames.set(ent.entityId, {
       interfaceName: isRoot ? rootInterfaceName : formatChildCdsViewName('ZI_', prefix, ent.name),
@@ -67,6 +68,7 @@ export function generateCdsEntities(project, architecture) {
   // 1. Generate Interface View Entities (ZI_*)
   // -----------------------------------------------------------
   for (const ent of entities) {
+    if (ent.entityType === 'REFERENCE') continue; // #5: REFERENCE entities stay associations/value helps, never child views
     const isRoot = ent.entityId === rootEntity.entityId;
     const names = entityNames.get(ent.entityId);
     const viewName = names.interfaceName;
@@ -215,6 +217,7 @@ export function generateCdsEntities(project, architecture) {
   // 2. Generate Consumption / Projection Views (ZC_*)
   // -----------------------------------------------------------
   for (const ent of entities) {
+    if (ent.entityType === 'REFERENCE') continue; // #5: REFERENCE entities stay associations/value helps, never child views
     const isRoot = ent.entityId === rootEntity.entityId;
     const names = entityNames.get(ent.entityId);
     const projName = names.projectionName;
@@ -224,11 +227,25 @@ export function generateCdsEntities(project, architecture) {
     const incomingCompositions = relationships.filter((r) => r.targetEntityId === ent.entityId && r.relationshipType === 'COMPOSITION');
     const parentRel = incomingCompositions[0] || null;
 
+    // #26: Ensure @Search.searchable: true is ONLY emitted when at least one non-UUID field has @Search.defaultSearchElement: true
+    const isUuidFieldFn = (fld) => fld.type === 'sysuuid_x16' || /uuid$/i.test(fld.name || '');
+    const explicitSearchFields = (ent.fields || []).filter(
+      (fld) => !isUuidFieldFn(fld) && (fld.semanticRole === 'DOCUMENT_NUMBER' || fld.semanticRole === 'TITLE' || fld.isKey || /^(description|name|title)$/i.test(fld.name || ''))
+    );
+    const fallbackSearchField = explicitSearchFields.length === 0
+      ? (ent.fields || []).find((fld) => !isUuidFieldFn(fld) && !/curr|quan|dats|tims|bool/i.test(String(fld.type || '')))
+      : null;
+    const searchFieldNames = new Set(
+      (explicitSearchFields.length > 0 ? explicitSearchFields : (fallbackSearchField ? [fallbackSearchField] : [])).map((fld) => fld.name)
+    );
+
     let projCds = `@AccessControl.authorizationCheck: #CHECK\n`;
     projCds += `@VDM.viewType: #CONSUMPTION\n`;
     projCds += `@EndUserText.label: '${ent.businessName || ent.name} Projection View'\n`;
     projCds += `@Metadata.allowExtensions: true\n`;
-    projCds += `@Search.searchable: true\n`;
+    if (searchFieldNames.size > 0) {
+      projCds += `@Search.searchable: true\n`;
+    }
 
     if (isRoot) {
       projCds += `define root view entity ${projName}\n`;
@@ -248,8 +265,7 @@ export function generateCdsEntities(project, architecture) {
       const keyPrefix = isKey ? 'key ' : '    ';
       const alias = f.name;
 
-      const isUuidField = f.type === 'sysuuid_x16' || /uuid$/i.test(f.name || '');
-      if (!isUuidField && (f.semanticRole === 'DOCUMENT_NUMBER' || f.semanticRole === 'TITLE' || f.isKey || /^(description|name|title)$/i.test(f.name || ''))) {
+      if (searchFieldNames.has(f.name)) {
         projCds += `  @Search.defaultSearchElement: true\n`;
         projCds += `  @Search.fuzzinessThreshold: 0.8\n`;
       }

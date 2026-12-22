@@ -44,7 +44,8 @@ export function generateDclAccessControl(project, architecture) {
   const combinedContext = `${tcode} ${entityName} ${businessName}`;
 
   const isReadOnly = architecture?.selectedProfile === 'READ_ONLY_QUERY';
-  const actvtClause = isReadOnly ? `ACTVT = '03'` : `ACTVT = '01', '02', '03'`;
+  // #20: CDS read DCL always checks display activity '03' (write activities belong in RAP BDEF authorizations)
+  const actvtClause = `ACTVT = '03'`;
   const configuredAuthObj = project.securitySpec?.authObject || architecture?.security?.authObject || null;
 
   let authObject = 'S_TABU_DIS';

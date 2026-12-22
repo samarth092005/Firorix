@@ -216,7 +216,7 @@ describe('GEN-05 & GEN-06 Post-Implementation Deep Audit', () => {
     // 1. Table DDL has client key and ETag audit fields
     const hdrTable = tables.find((t) => t.objectName === 'ZPURCH_ORDER');
     assert.ok(hdrTable.content.includes('key client            : abap.clnt not null;'));
-    assert.ok(hdrTable.content.includes('local_last_changed_at : abp_locinst_lastchange_utclong;'));
+    assert.ok(hdrTable.content.includes('local_last_changed_at : abp_locinst_lastchange_tstmpl;'));
 
     // 2. CDS View Entity uses define view entity, no sqlViewName
     const ifaceView = cds.find((c) => c.objectName === 'ZI_PurchaseOrder');

@@ -166,7 +166,8 @@ export function generateBehaviorImplementationClass(project, architecture, optio
     `Z${String(prefix || 'CUST').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 7)}_AO`
   ).toUpperCase().slice(0, 10);
   code += `  METHOD get_instance_authorizations.\n`;
-  code += `    " HANDOVER STATUS: VERIFY_ON_S21 - Create/configure SU21 auth object '${resolvedAuthObject}' & org-level fields (e.g. Plant/BUKRS)\n`;
+  code += `    " HANDOVER STATUS: SCAFFOLD GENERATED - DOMAIN LOGIC EXTENSION REQUIRED\n`;
+  code += `    " VERIFY_ON_S21: Create/configure SU21 auth object '${resolvedAuthObject}' & org-level fields (e.g. Plant/BUKRS)\n`;
   code += `    " SEC-RAP-01: Explicit Deny-by-Default Instance Authorization Guardrail\n`;
   code += `    LOOP AT keys ASSIGNING FIELD-SYMBOL(<ls_key>).\n`;
   code += `      DATA(lv_update_allowed) = if_abap_behv=>auth-unauthorized.\n`;
@@ -557,7 +558,8 @@ export function generateBehaviorImplementationClass(project, architecture, optio
       }
     }
     const statusFieldObj = rootFields.find((f) => f.name === actionStatusField);
-    const usesShortStatusCode = Number(statusFieldObj?.length || 0) > 0 && Number(statusFieldObj?.length || 0) <= 2;
+    const hasBlueprintLifecycle = Boolean(architecture?.blueprint?.codeLists?.length);
+    const usesShortStatusCode = hasBlueprintLifecycle || (Number(statusFieldObj?.length || 0) > 0 && Number(statusFieldObj?.length || 0) <= 2);
     const blueprintCodes = architecture?.blueprint?.codeLists?.find(
       (c) => c.id === architecture?.blueprint?.lifecycle?.codeList
     )?.values || [];
@@ -565,16 +567,33 @@ export function generateBehaviorImplementationClass(project, architecture, optio
       const hit = blueprintCodes.find((v) => String(v.text || '').toUpperCase().includes(word));
       return hit?.code || null;
     };
-    const resolvedTargetStatus = spec.targetValue || matchedRule?.targetStatus || (
-      titleLower.includes('submit') ? (bpCodeFor('REVIEW') || bpCodeFor('SUBMIT') || (usesShortStatusCode ? '02' : 'PENDING_APPROVAL'))
-      : (titleLower.includes('reject') ? (bpCodeFor('REJECT') || (usesShortStatusCode ? '06' : 'REJECTED'))
-      : (titleLower.includes('approve') ? (bpCodeFor('APPROV') || (usesShortStatusCode ? '03' : 'APPROVED'))
-      : (titleLower.includes('post') ? (bpCodeFor('POST') || (usesShortStatusCode ? '05' : 'POSTED'))
-      : (titleLower.includes('release') ? (bpCodeFor('RELEAS') || (usesShortStatusCode ? '03' : 'RELEASED'))
-      : (titleLower.includes('close') ? (bpCodeFor('CLOS') || (usesShortStatusCode ? '07' : 'CLOSED'))
-      : (titleLower.includes('complete') ? (bpCodeFor('COMPLET') || (usesShortStatusCode ? '07' : 'COMPLETED'))
-      : (titleLower.includes('confirm') ? (bpCodeFor('CONFIRM') || (usesShortStatusCode ? '03' : 'CONFIRMED'))
-      : (titleLower.includes('cancel') ? (bpCodeFor('CANCEL') || (usesShortStatusCode ? '08' : 'CANCELLED')) : null))))))))
+    // #11: Always prefer blueprint char(2) status codes; never write display label text into status code field
+    const normalizedSpecStatus = (val) => {
+      if (!val) return null;
+      const s = String(val).trim();
+      if (/^\d{2}$/.test(s)) return s;
+      if (usesShortStatusCode) {
+        const up = s.toUpperCase();
+        if (up.includes('NEW') || up.includes('DRAFT')) return bpCodeFor('NEW') || bpCodeFor('DRAFT') || '01';
+        if (up.includes('REVIEW') || up.includes('SUBMIT') || up.includes('PENDING')) return bpCodeFor('REVIEW') || bpCodeFor('SUBMIT') || '02';
+        if (up.includes('APPROV') || up.includes('RELEAS') || up.includes('CONFIRM')) return bpCodeFor('APPROV') || '03';
+        if (up.includes('POST')) return bpCodeFor('POST') || '05';
+        if (up.includes('REJECT')) return bpCodeFor('REJECT') || '06';
+        if (up.includes('CLOS') || up.includes('COMPLET')) return bpCodeFor('CLOS') || '07';
+        if (up.includes('CANCEL')) return bpCodeFor('CANCEL') || '08';
+      }
+      return s;
+    };
+    const resolvedTargetStatus = normalizedSpecStatus(spec.targetValue || matchedRule?.targetStatus) || (
+      titleLower.includes('submit') ? (bpCodeFor('REVIEW') || bpCodeFor('SUBMIT') || (usesShortStatusCode ? '02' : '02'))
+      : (titleLower.includes('reject') ? (bpCodeFor('REJECT') || '06')
+      : (titleLower.includes('approve') ? (bpCodeFor('APPROV') || '03')
+      : (titleLower.includes('post') ? (bpCodeFor('POST') || '05')
+      : (titleLower.includes('release') ? (bpCodeFor('RELEAS') || '03')
+      : (titleLower.includes('close') ? (bpCodeFor('CLOS') || '07')
+      : (titleLower.includes('complete') ? (bpCodeFor('COMPLET') || '07')
+      : (titleLower.includes('confirm') ? (bpCodeFor('CONFIRM') || '03')
+      : (titleLower.includes('cancel') ? (bpCodeFor('CANCEL') || '08') : null))))))))
     );
 
     if ((matchedRule?.formula === 'PERCENT_REDUCE' || matchedRule?.formula === 'PERCENT_INCREASE') && matchedRule?.targetField) {

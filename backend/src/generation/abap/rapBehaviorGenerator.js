@@ -273,8 +273,10 @@ export function generateBehaviorDefinition(project, architecture) {
 
   bdef += `}\n\n`;
 
-  // 2. Child Entity Behavior Definitions
-  const childEntities = entities.filter((e) => e.entityId !== rootEntity.entityId);
+  // 2. Child Entity Behavior Definitions (exclude REFERENCE check/master entities — #5)
+  const childEntities = entities.filter(
+    (e) => e.entityId !== rootEntity.entityId && e.entityType !== 'REFERENCE'
+  );
   for (const child of childEntities) {
     const childNames = architecture.childEntities?.find((c) => c.entityId === child.entityId);
     const childViewName = formatChildCdsViewName('ZI_', prefix, child.name);

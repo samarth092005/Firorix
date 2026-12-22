@@ -428,11 +428,15 @@ export function buildBlueprintFromProject(project = {}) {
 
   // Actions
   const rawActions = Array.isArray(project.actions) ? project.actions : [];
+  const normalizeAction = (a) => (typeof a === 'string' ? { name: a, label: a } : (a || {}));
   const actions = isAnalytical
     ? []
-    : rawActions.map((a) => ({
-        name: sanitizePascal(a.name),
-        label: a.label || a.name,
+    : rawActions.map((rawA) => {
+        const a = normalizeAction(rawA);
+        const label = a.label || a.name || 'Action';
+        return {
+        name: sanitizePascal(a.name || label, 'Action'),
+        label,
         entity: sanitizePascal(a.entity || rootEnt.name),
         enabledIn: Array.isArray(a.enabledIn) && a.enabledIn.length ? a.enabledIn : ['01'],
         critical: Boolean(a.critical),
@@ -443,7 +447,8 @@ export function buildBlueprintFromProject(project = {}) {
         parameters: Array.isArray(a.parameters) ? a.parameters.map((p) => ({ ...p, ...mapEdmType(p), name: sanitizePascal(p.name) })) : [],
         sideEffects: Array.isArray(a.sideEffects) ? a.sideEffects : ['Status', 'StatusText', 'StatusCriticality'],
         targetStatus: a.targetStatus || null,
-      }));
+        };
+      });
 
   // Value helps
   const valueHelps = (Array.isArray(project.valueHelps) ? project.valueHelps : []).map((vh) => {
@@ -714,7 +719,12 @@ function buildObjectPages(entities, project) {
         titleField,
         ...(descField ? { descriptionField: descField } : {}),
         headerFacets,
-        headerActions: e.role === 'root' ? (project.actions || []).filter((a) => !a.entity || sanitizePascal(a.entity) === e.name).map((a) => sanitizePascal(a.name)) : [],
+        headerActions: e.role === 'root'
+          ? (project.actions || [])
+              .map((rawA) => (typeof rawA === 'string' ? { name: rawA, label: rawA } : (rawA || {})))
+              .filter((a) => !a.entity || sanitizePascal(a.entity) === e.name)
+              .map((a) => sanitizePascal(a.name || a.label, 'Action'))
+          : [],
         sections,
       };
     });

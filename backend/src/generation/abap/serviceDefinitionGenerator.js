@@ -25,16 +25,24 @@ export function generateServiceDefinition(project, architecture) {
     formatCdsViewName('ZUI_', prefix)
   ).toUpperCase();
 
+  const bpEntitySets = architecture?.blueprint?.entities || project.blueprintSpec?.entities || [];
+  const entitySetFor = (ent) => {
+    const clean = String(ent.name || '').replace(/[^A-Za-z0-9]/g, '');
+    const hit = bpEntitySets.find((be) => String(be.name || '').toLowerCase() === clean.toLowerCase());
+    return hit?.entitySet || ent.name;
+  };
   let srvd = `@EndUserText.label: '${rootEntity.businessName || rootEntity.name} Service Definition'\n`;
   srvd += `define service ${serviceName} {\n`;
-  srvd += `  expose ${rootProjectionName} as ${rootEntity.name};\n`;
+  srvd += `  expose ${rootProjectionName} as ${entitySetFor(rootEntity)};\n`;
 
-  const childEntities = entities.filter((e) => e.entityId !== rootEntity.entityId);
+  const childEntities = entities.filter((e) => e.entityId !== rootEntity.entityId && e.entityType !== 'REFERENCE');
   const childProjNames = [];
   for (const child of childEntities) {
-    const childProjName = formatChildCdsViewName('ZC_', prefix, child.name);
+    const childProjName =
+      bpResolved?.entity?.[child.name]?.projectionCds ||
+      formatChildCdsViewName('ZC_', prefix, child.name);
     childProjNames.push(childProjName);
-    srvd += `  expose ${childProjName} as ${child.name};\n`;
+    srvd += `  expose ${childProjName} as ${entitySetFor(child)};\n`;
   }
 
   srvd += `}\n`;

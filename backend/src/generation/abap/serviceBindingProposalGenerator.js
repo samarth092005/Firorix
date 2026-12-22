@@ -19,10 +19,22 @@ export function generateServiceBindingProposal(project, architecture) {
   if (!rootEntity) return [];
 
   const prefix = (rootEntity.name || 'CUSTOM').replace(/[^a-zA-Z0-9_]/g, '');
-  const serviceDefinitionName = formatCdsViewName('ZUI_', prefix).toUpperCase();
-  const bindingName = `${serviceDefinitionName}_O4`.toUpperCase();
+  const bpResolved = architecture?.blueprint?.naming?.resolved || project.blueprintSpec?.naming?.resolved || null;
+  const bpEntitySets = architecture?.blueprint?.entities || project.blueprintSpec?.entities || [];
+  const entitySetFor = (ent) => {
+    const clean = String(ent.name || '').replace(/[^A-Za-z0-9]/g, '');
+    const hit = bpEntitySets.find((be) => String(be.name || '').toLowerCase() === clean.toLowerCase());
+    return hit?.entitySet || ent.name;
+  };
+  const serviceDefinitionName = String(
+    bpResolved?.app?.serviceDefinition || formatCdsViewName('ZUI_', prefix)
+  ).toUpperCase();
+  const bindingName = String(
+    bpResolved?.app?.serviceBinding || `${serviceDefinitionName}_O4`
+  ).toUpperCase();
   const sapNamespace = project.targetPackage || 'ZCUSTOM_CORE';
   const targetRelease = project.targetRelease || 'SAP S/4HANA 2023 On-Premise';
+  const expectedUrl = `/sap/opu/odata4/sap/${bindingName.toLowerCase()}/srvd/sap/${serviceDefinitionName.toLowerCase()}/0001/`;
 
   const proposal = {
     schemaVersion: '1.1.0',
@@ -34,7 +46,7 @@ export function generateServiceBindingProposal(project, architecture) {
     serviceDefinition: serviceDefinitionName,
     package: sapNamespace,
     targetRelease,
-    expectedServiceUrlPattern: `/sap/opu/odata4/sap/${serviceDefinitionName.toLowerCase()}/srvd/sap/${serviceDefinitionName.toLowerCase()}/0001/`,
+    expectedServiceUrlPattern: expectedUrl,
     bindingSpecification: {
       bindingName,
       bindingType: 'ODATA_V4_UI',
@@ -44,17 +56,19 @@ export function generateServiceBindingProposal(project, architecture) {
       version: '0001',
       package: sapNamespace,
       targetRelease,
-      expectedServiceUrlPattern: `/sap/opu/odata4/sap/${serviceDefinitionName.toLowerCase()}/srvd/sap/${serviceDefinitionName.toLowerCase()}/0001/`
+      expectedServiceUrlPattern: expectedUrl
     },
     entitySets: [
       {
-        entitySetName: rootEntity.name,
-        cdsView: formatCdsViewName('ZC_', prefix)
+        entitySetName: entitySetFor(rootEntity),
+        cdsView: bpResolved?.entity?.[rootEntity.name]?.projectionCds || formatCdsViewName('ZC_', prefix)
       },
-      ...entities.filter((e) => e.entityId !== rootEntity.entityId).map((c) => ({
-        entitySetName: c.name,
-        cdsView: formatChildCdsViewName('ZC_', prefix, c.name)
-      }))
+      ...entities
+        .filter((e) => e.entityId !== rootEntity.entityId && e.entityType !== 'REFERENCE')
+        .map((c) => ({
+          entitySetName: entitySetFor(c),
+          cdsView: bpResolved?.entity?.[c.name]?.projectionCds || formatChildCdsViewName('ZC_', prefix, c.name)
+        }))
     ],
     odataV2Fallback: {
       bindingName: `${serviceDefinitionName}_O2`.toUpperCase(),

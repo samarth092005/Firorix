@@ -94,27 +94,29 @@ export class FioriGeneratorEngine {
         valueHelps: project.dataModelSpec?.valueHelps || project.valueHelps || [],
         lifecycle: project.dataModelSpec?.lifecycle || project.lifecycle || undefined,
         validations: project.dataModelSpec?.validations || project.validations || [],
-        entities: (project.dataModelSpec?.entities || []).map((e, idx) => ({
-          name: e.entityName || e.name || (idx === 0 ? 'Header' : `Item${idx}`),
-          role: (e.entityType === 'ROOT' || e.isRoot || idx === 0) ? 'root' : 'item',
-          label: e.label || e.entityName || e.name,
-          labelPlural: e.labelPlural || `${e.label || e.entityName || e.name}s`,
-          ...(e.parent ? { parent: e.parent } : {}),
-          fields: (e.fields || []).map((f) => ({
-            name: f.fieldName || f.name,
-            label: f.label || f.fieldName || f.name,
-            edmType: f.edmType,
-            type: f.dataType || f.type,
-            maxLength: f.length || f.maxLength,
-            precision: f.precision,
-            scale: f.scale ?? f.decimals,
-            semanticRole: f.semanticRole,
-            currencyRef: f.currencyRef || f.cukyField,
-            unitRef: f.unitRef || f.unitField,
-            mandatory: Boolean(f.isMandatory || f.mandatory),
-            semanticKey: Boolean(f.isSemanticKey || f.semanticKey),
+        entities: (project.dataModelSpec?.entities || [])
+          .filter((e) => e.entityType !== 'REFERENCE')
+          .map((e, idx) => ({
+            name: e.entityName || e.name || (idx === 0 ? 'Header' : `Item${idx}`),
+            role: (e.entityType === 'ROOT' || e.isRoot || idx === 0) ? 'root' : 'item',
+            label: e.label || e.entityName || e.name,
+            labelPlural: e.labelPlural || `${e.label || e.entityName || e.name}s`,
+            ...(e.parent || e.parentEntity ? { parent: e.parent || e.parentEntity } : {}),
+            fields: (e.fields || []).map((f) => ({
+              name: f.fieldName || f.name,
+              label: f.label || f.fieldName || f.name,
+              edmType: f.edmType,
+              type: f.dataType || f.type,
+              maxLength: f.length || f.maxLength,
+              precision: f.precision,
+              scale: f.scale ?? f.decimals,
+              semanticRole: f.semanticRole,
+              currencyRef: f.currencyRef || f.cukyField,
+              unitRef: f.unitRef || f.unitField,
+              mandatory: Boolean(f.isMandatory || f.mandatory),
+              semanticKey: Boolean(f.isSemanticKey || f.semanticKey),
+            })),
           })),
-        })),
       };
       const blueprint = buildBlueprintFromProject(bpInput);
       const emittedBp = emitFioriAppFiles(blueprint);
