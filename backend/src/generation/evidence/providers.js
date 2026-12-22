@@ -146,8 +146,8 @@ export function evaluateProviderPermission(provider, consent, env = process.env,
   }
   if (env.FIORIX_EXTERNAL_AI_ENABLED !== 'true') return { allowed: false, reason: 'EXTERNAL_PROCESSING_DISABLED_BY_PLATFORM' };
   if (consent?.status === 'REVOKED') return { allowed: false, reason: 'CUSTOMER_CONSENT_REVOKED' };
-  if (!consent || consent.status === 'NOT_GRANTED') {
-    return { allowed: true, reason: 'PLATFORM_EXTERNAL_AI_ENABLED' };
+  if (!consent || consent.status === 'NOT_GRANTED' || consent.status !== 'GRANTED') {
+    return { allowed: false, reason: 'CUSTOMER_CONSENT_NOT_RECORDED' };
   }
   if (consent.expiresAt) {
     const exp = Date.parse(consent.expiresAt);

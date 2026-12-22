@@ -248,7 +248,8 @@ export function generateCdsEntities(project, architecture) {
       const keyPrefix = isKey ? 'key ' : '    ';
       const alias = f.name;
 
-      if (f.semanticRole === 'DOCUMENT_NUMBER' || f.isKey) {
+      const isUuidField = f.type === 'sysuuid_x16' || /uuid$/i.test(f.name || '');
+      if (!isUuidField && (f.semanticRole === 'DOCUMENT_NUMBER' || f.semanticRole === 'TITLE' || f.isKey || /^(description|name|title)$/i.test(f.name || ''))) {
         projCds += `  @Search.defaultSearchElement: true\n`;
         projCds += `  @Search.fuzzinessThreshold: 0.8\n`;
       }
@@ -331,11 +332,16 @@ export function generateCdsEntities(project, architecture) {
     // 3. Generate Metadata Extension (ZC_*.mde)
     // -----------------------------------------------------------
     let mde = `@Metadata.layer: #CORE\n`;
+    const isUuid = (fld) => fld?.type === 'sysuuid_x16' || /uuid$/i.test(fld?.name || '');
+    mde += `/* Annotation owner: aligned with AppBlueprint v2 (#12) — review before activating on S21 (VERIFY_ON_S21) */\n`;
     mde += `@UI: {\n`;
     mde += `  headerInfo: {\n`;
     mde += `    typeName: '${ent.businessName || ent.name}',\n`;
     mde += `    typeNamePlural: '${ent.businessName || ent.name}s',\n`;
-    const titleField = (ent.fields || []).find((f) => f.semanticRole === 'DOCUMENT_NUMBER' || f.isKey)?.name || ent.fields?.[0]?.name || 'ID';
+    const titleField = (ent.fields || []).find((f) => !isUuid(f) && (f.semanticRole === 'DOCUMENT_NUMBER' || f.isKey))?.name
+      || (ent.fields || []).find((f) => !isUuid(f))?.name
+      || ent.fields?.[0]?.name
+      || 'ID';
     mde += `    title: { type: #STANDARD, value: '${titleField}' }\n`;
     mde += `  }\n`;
     mde += `}\n`;
@@ -383,19 +389,26 @@ export function generateCdsEntities(project, architecture) {
     let lineItemPos = 10;
     let identPos = 10;
     for (const f of ent.fields || []) {
-      const actionEntries = isRoot && lineItemPos === 10 && mdeActions.length > 0
+      const hiddenTechKey = isUuid(f);
+      const isStatus = f.semanticRole === 'STATUS' || /status/i.test(f.name || '');
+      const actionEntries = isRoot && !hiddenTechKey && lineItemPos === 10 && mdeActions.length > 0
         ? mdeActions.map((a, idx) => `, { position: ${lineItemPos + idx + 1}, type: #FOR_ACTION, dataAction: '${a.dataAction}', label: '${a.label}' }`).join('')
         : '';
-      mde += `  @UI: {\n`;
-      mde += `    lineItem: [ { position: ${lineItemPos}, label: '${f.label || f.name}' }${actionEntries} ],\n`;
-      mde += `    identification: [ { position: ${identPos}, label: '${f.label || f.name}' }${actionEntries} ]\n`;
-      if (f.semanticRole === 'DOCUMENT_NUMBER' || f.isKey || lineItemPos <= 20) {
-        mde += `   ,selectionField: [ { position: ${lineItemPos} } ]\n`;
+      const critEntry = isStatus ? `, criticality: '${f.name}Criticality'` : '';
+      if (hiddenTechKey) {
+        mde += `  @UI.hidden: true\n`;
+      } else {
+        mde += `  @UI: {\n`;
+        mde += `    lineItem: [ { position: ${lineItemPos}, label: '${f.label || f.name}'${critEntry} }${actionEntries} ],\n`;
+        mde += `    identification: [ { position: ${identPos}, label: '${f.label || f.name}'${critEntry} }${actionEntries} ]\n`;
+        if (f.semanticRole === 'DOCUMENT_NUMBER' || f.isKey || isStatus || lineItemPos <= 20) {
+          mde += `   ,selectionField: [ { position: ${lineItemPos} } ]\n`;
+        }
+        mde += `  }\n`;
+        lineItemPos += 10;
+        identPos += 10;
       }
-      mde += `  }\n`;
       mde += `  ${f.name};\n\n`;
-      lineItemPos += 10;
-      identPos += 10;
     }
 
     mde += `}\n`;

@@ -1,6 +1,10 @@
 /**
  * FioriX — Design-driven SAPUI5 application generator (Sprint 11).
  *
+ * @deprecated Legacy freestyle/CAP UI5 emitter (#15). Canonical Fiori Elements V4
+ * generation lives in `backend/src/generation/blueprint/blueprintFioriEmitter.js` (AppBlueprint v2).
+ * Retained temporarily for Sprint 11 compatibility tests; do not add new features here.
+ *
  * Generates a runnable freestyle SAPUI5 application (OpenUI5 LTS: sap.m,
  * sap.f, sap.uxap, sap.tnt) under app/<appSlug>/ from:
  *   - the APPROVED canonical application specification (labels, types,

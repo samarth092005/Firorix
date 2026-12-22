@@ -158,32 +158,34 @@ export function generateBehaviorImplementationClass(project, architecture, optio
   code += `CLASS lhc_${rootEntity.name.toLowerCase()} IMPLEMENTATION.\n\n`;
 
   // get_instance_authorizations
+  const resolvedAuthObject = String(
+    project.securitySpec?.authObject ||
+    architecture?.security?.authObject ||
+    architecture?.blueprint?.naming?.resolved?.app?.authorizationObject ||
+    architecture?.blueprint?.naming?.resolved?.authObject ||
+    `Z${String(prefix || 'CUST').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 7)}_AO`
+  ).toUpperCase().slice(0, 10);
   code += `  METHOD get_instance_authorizations.\n`;
-  code += `    " HANDOVER STATUS: SCAFFOLD GENERATED - DOMAIN LOGIC EXTENSION REQUIRED\n`;
+  code += `    " HANDOVER STATUS: VERIFY_ON_S21 - Create/configure SU21 auth object '${resolvedAuthObject}' & org-level fields (e.g. Plant/BUKRS)\n`;
   code += `    " SEC-RAP-01: Explicit Deny-by-Default Instance Authorization Guardrail\n`;
-  code += `    " Evaluates requested instance authorizations against PFCG authorization objects\n`;
   code += `    LOOP AT keys ASSIGNING FIELD-SYMBOL(<ls_key>).\n`;
-  code += `      " Deny-by-default initialization:\n`;
   code += `      DATA(lv_update_allowed) = if_abap_behv=>auth-unauthorized.\n`;
   code += `      DATA(lv_delete_allowed) = if_abap_behv=>auth-unauthorized.\n\n`;
-  code += `      " Defensive Authorization Check (S_TABU_DIS / Activity 02 = Change)\n`;
-  code += `      AUTHORITY-CHECK OBJECT 'S_TABU_DIS'\n`;
-  code += `        ID 'DICBERCLS' FIELD '&NC&'\n`;
+  code += `      " Project Authorization Check (Activity 02 = Change) — VERIFY_ON_S21\n`;
+  code += `      AUTHORITY-CHECK OBJECT '${resolvedAuthObject}'\n`;
   code += `        ID 'ACTVT' FIELD '02'.\n`;
   code += `      IF sy-subrc = 0.\n`;
   code += `        lv_update_allowed = if_abap_behv=>auth-allowed.\n`;
   code += `      ENDIF.\n\n`;
-  code += `      " Defensive Authorization Check (S_TABU_DIS / Activity 06 = Delete)\n`;
-  code += `      AUTHORITY-CHECK OBJECT 'S_TABU_DIS'\n`;
-  code += `        ID 'DICBERCLS' FIELD '&NC&'\n`;
+  code += `      " Project Authorization Check (Activity 06 = Delete) — VERIFY_ON_S21\n`;
+  code += `      AUTHORITY-CHECK OBJECT '${resolvedAuthObject}'\n`;
   code += `        ID 'ACTVT' FIELD '06'.\n`;
   code += `      IF sy-subrc = 0.\n`;
   code += `        lv_delete_allowed = if_abap_behv=>auth-allowed.\n`;
   code += `      ENDIF.\n\n`;
-  code += `      " Scaffolding fallback assigns validated authority or auth-allowed conditionally\n`;
   code += `      APPEND VALUE #( %tky = <ls_key>-%tky\n`;
-  code += `                      %update = lv_update_allowed " %update = if_abap_behv=>auth-allowed\n`;
-  code += `                      %delete = lv_delete_allowed " %delete = if_abap_behv=>auth-allowed\n`;
+  code += `                      %update = lv_update_allowed\n`;
+  code += `                      %delete = lv_delete_allowed\n`;
   code += `                    ) TO result.\n`;
   code += `    ENDLOOP.\n`;
   code += `  ENDMETHOD.\n\n`;
@@ -554,16 +556,25 @@ export function generateBehaviorImplementationClass(project, architecture, optio
         }
       }
     }
+    const statusFieldObj = rootFields.find((f) => f.name === actionStatusField);
+    const usesShortStatusCode = Number(statusFieldObj?.length || 0) > 0 && Number(statusFieldObj?.length || 0) <= 2;
+    const blueprintCodes = architecture?.blueprint?.codeLists?.find(
+      (c) => c.id === architecture?.blueprint?.lifecycle?.codeList
+    )?.values || [];
+    const bpCodeFor = (word) => {
+      const hit = blueprintCodes.find((v) => String(v.text || '').toUpperCase().includes(word));
+      return hit?.code || null;
+    };
     const resolvedTargetStatus = spec.targetValue || matchedRule?.targetStatus || (
-      titleLower.includes('submit') ? 'PENDING_APPROVAL'
-      : (titleLower.includes('reject') ? 'REJECTED'
-      : (titleLower.includes('approve') ? 'APPROVED'
-      : (titleLower.includes('post') ? 'POSTED'
-      : (titleLower.includes('release') ? 'RELEASED'
-      : (titleLower.includes('close') ? 'CLOSED'
-      : (titleLower.includes('complete') ? 'COMPLETED'
-      : (titleLower.includes('confirm') ? 'CONFIRMED'
-      : (titleLower.includes('cancel') ? 'CANCELLED' : null))))))))
+      titleLower.includes('submit') ? (bpCodeFor('REVIEW') || bpCodeFor('SUBMIT') || (usesShortStatusCode ? '02' : 'PENDING_APPROVAL'))
+      : (titleLower.includes('reject') ? (bpCodeFor('REJECT') || (usesShortStatusCode ? '06' : 'REJECTED'))
+      : (titleLower.includes('approve') ? (bpCodeFor('APPROV') || (usesShortStatusCode ? '03' : 'APPROVED'))
+      : (titleLower.includes('post') ? (bpCodeFor('POST') || (usesShortStatusCode ? '05' : 'POSTED'))
+      : (titleLower.includes('release') ? (bpCodeFor('RELEAS') || (usesShortStatusCode ? '03' : 'RELEASED'))
+      : (titleLower.includes('close') ? (bpCodeFor('CLOS') || (usesShortStatusCode ? '07' : 'CLOSED'))
+      : (titleLower.includes('complete') ? (bpCodeFor('COMPLET') || (usesShortStatusCode ? '07' : 'COMPLETED'))
+      : (titleLower.includes('confirm') ? (bpCodeFor('CONFIRM') || (usesShortStatusCode ? '03' : 'CONFIRMED'))
+      : (titleLower.includes('cancel') ? (bpCodeFor('CANCEL') || (usesShortStatusCode ? '08' : 'CANCELLED')) : null))))))))
     );
 
     if ((matchedRule?.formula === 'PERCENT_REDUCE' || matchedRule?.formula === 'PERCENT_INCREASE') && matchedRule?.targetField) {
@@ -577,7 +588,9 @@ export function generateBehaviorImplementationClass(project, architecture, optio
       code += `        ${tf} = ls_ent-${tf} * ( 100 ${op} keys[ 1 ]-%param-Percent ) / 100\n`;
       code += `      ) )\n`;
       code += `      FAILED DATA(lt_mod_failed)\n`;
-      code += `      REPORTED DATA(lt_mod_reported).\n\n`;
+      code += `      REPORTED DATA(lt_mod_reported).\n`;
+      code += `    APPEND LINES OF lt_mod_failed-${targetEntLower} TO failed-${targetEntLower}.\n`;
+      code += `    APPEND LINES OF lt_mod_reported-${targetEntLower} TO reported-${targetEntLower}.\n\n`;
       code += `    READ ENTITIES OF ${rootInterfaceName.toLowerCase()} IN LOCAL MODE\n`;
       code += `      ENTITY ${targetEntLower}\n`;
       code += `      ALL FIELDS WITH CORRESPONDING #( keys )\n`;
@@ -597,7 +610,9 @@ export function generateBehaviorImplementationClass(project, architecture, optio
       code += `        ${fField} = ${rhs}\n`;
       code += `      ) )\n`;
       code += `      FAILED DATA(lt_mod_failed)\n`;
-      code += `      REPORTED DATA(lt_mod_reported).\n\n`;
+      code += `      REPORTED DATA(lt_mod_reported).\n`;
+      code += `    APPEND LINES OF lt_mod_failed-${targetEntLower} TO failed-${targetEntLower}.\n`;
+      code += `    APPEND LINES OF lt_mod_reported-${targetEntLower} TO reported-${targetEntLower}.\n\n`;
       if (matchedRule.decrementParentField && matchedRule.targetEntity) {
         const decField = sanitizeAbapIdent(matchedRule.decrementParentField, 'OccupiedEcon');
         code += `    READ ENTITIES OF ${rootInterfaceName.toLowerCase()} IN LOCAL MODE\n`;
@@ -643,7 +658,9 @@ export function generateBehaviorImplementationClass(project, architecture, optio
       }
       code += `      ) )\n`;
       code += `      FAILED DATA(lt_mod_failed)\n`;
-      code += `      REPORTED DATA(lt_mod_reported).\n\n`;
+      code += `      REPORTED DATA(lt_mod_reported).\n`;
+      code += `    APPEND LINES OF lt_mod_failed-${targetEntLower} TO failed-${targetEntLower}.\n`;
+      code += `    APPEND LINES OF lt_mod_reported-${targetEntLower} TO reported-${targetEntLower}.\n\n`;
       code += `    READ ENTITIES OF ${rootInterfaceName.toLowerCase()} IN LOCAL MODE\n`;
       code += `      ENTITY ${rootEntity.name.toLowerCase()}\n`;
       code += `      ALL FIELDS WITH CORRESPONDING #( keys )\n`;
@@ -682,13 +699,11 @@ export function generateBehaviorImplementationClass(project, architecture, optio
   code += `    go_cds_env->destroy( ).\n`;
   code += `  ENDMETHOD.\n\n`;
   code += `  METHOD test_create_and_read.\n`;
-  code += `    " Verify RAP EML Create & Read cycle against CDS test double\n`;
-  code += `    READ ENTITIES OF ${rootInterfaceName.toLowerCase()}\n`;
-  code += `      ENTITY ${rootEntity.name.toLowerCase()}\n`;
-  code += `      ALL FIELDS WITH VALUE #( )\n`;
-  code += `      RESULT DATA(lt_result)\n`;
-  code += `      FAILED DATA(lt_failed).\n`;
-  code += `    cl_abap_unit_assert=>assert_initial( act = lt_failed ).\n`;
+  code += `    " TODO (VERIFY_ON_S21 #24): Seed test records in transactional buffer double before enabling assertions.\n`;
+  code += `    " Replacing empty READ assertion prevents fake-green ABAP Unit results.\n`;
+  code += `    " T100 Message Class hint (#23): Replace new_message_with_text with:\n`;
+  code += `    "   new_message( id = '${resolvedAuthObject.slice(0, 20)}' number = '001' severity = if_abap_behv_message=>severity-error )\n`;
+  code += `    cl_abap_unit_assert=>fail( msg = 'TODO: seed RAP test data and implement assertions (VERIFY_ON_S21)' ).\n`;
   code += `  ENDMETHOD.\n`;
   code += `ENDCLASS.\n`;
 

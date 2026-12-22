@@ -32,18 +32,24 @@ function mapAbapTypeToDictionary(type, length, precision, scale) {
       return 'abap.int8';
     case 'abap.dec': {
       const p = Math.min(31, Number(precision) || 15);
-      const s = Math.min(Math.max(0, p - 1), Number(scale) ?? 2);
+      const rawScale = Number(scale);
+      const s = Math.min(Math.max(0, p - 1), Number.isFinite(rawScale) ? rawScale : 2);
       return `abap.dec(${p},${s})`;
     }
     case 'abap.curr': {
       const p = Math.min(31, Number(precision) || 15);
-      const s = Math.min(Math.max(0, p - 1), Number(scale) ?? 2);
+      const rawScale = Number(scale);
+      const s = Math.min(Math.max(0, p - 1), Number.isFinite(rawScale) ? rawScale : 2);
       return `abap.curr(${p},${s})`;
     }
-    case 'abap.quan':
-      return `abap.quan(${precision || 13},${scale || 3})`;
+    case 'abap.quan': {
+      const p = Math.min(31, Number(precision) || 13);
+      const rawScale = Number(scale);
+      const s = Math.min(Math.max(0, p - 1), Number.isFinite(rawScale) ? rawScale : 3);
+      return `abap.quan(${p},${s})`;
+    }
     case 'abap.cuky':
-      return 'abap.cuky';
+      return 'abap.cuky(5)';
     case 'abap.unit':
       return 'abap.unit(3)';
     case 'abap.dats':
@@ -124,6 +130,8 @@ export function generatePersistenceTables(project, architecture) {
         }
       }
       for (const pk of effectiveRootKeys) {
+        // #25: Do not duplicate parent UUID column when parent_uuid is already present
+        if (isTechUuidKey(pk)) continue;
         if (!existingCols.has(toDdicFieldName(pk.name))) {
           fields.push({ ...pk, isKey: false, isMandatory: true });
         }
@@ -174,7 +182,7 @@ export function generatePersistenceTables(project, architecture) {
       if (ADMIN_AND_CLIENT_COLS.has(fieldName) || seenCols.has(fieldName)) continue;
       seenCols.add(fieldName);
       const isKey = field.isKey;
-      const dictType = mapAbapTypeToDictionary(field.type, field.length, field.precision, field.scale);
+      const dictType = mapAbapTypeToDictionary(field.type, field.length, field.precision, field.scale ?? field.decimals);
       const notNull = isKey || field.isMandatory ? ' not null;' : ';';
       const keyPrefix = isKey ? 'key ' : '    ';
       if (field.type === 'abap.curr' || field.semanticRole === 'AMOUNT') {
@@ -187,13 +195,13 @@ export function generatePersistenceTables(project, architecture) {
       ddl += `  ${keyPrefix}${fieldName.padEnd(18)}: ${dictType}${notNull}\n`;
     }
 
-    // Administrative audit fields for ETag and change tracking
+    // Administrative audit fields for ETag and change tracking (VERIFY_ON_S21: standard *_tstmpl data elements)
     ddl += `  /* Administrative & ETag Tracking Fields */\n`;
     ddl += `  created_by            : abp_creation_user;\n`;
-    ddl += `  created_at            : abp_creation_utclong;\n`;
+    ddl += `  created_at            : abp_creation_tstmpl;\n`;
     ddl += `  last_changed_by       : abp_lastchange_user;\n`;
-    ddl += `  last_changed_at       : abp_lastchange_utclong;\n`;
-    ddl += `  local_last_changed_at : abp_locinst_lastchange_utclong;\n`;
+    ddl += `  last_changed_at       : abp_lastchange_tstmpl;\n`;
+    ddl += `  local_last_changed_at : abp_locinst_lastchange_tstmpl;\n`;
     ddl += `}\n`;
 
     artifacts.push(createAbapArtifact({
@@ -226,7 +234,7 @@ export function generatePersistenceTables(project, architecture) {
         const fieldName = toDdicFieldName(field.name);
         if (ADMIN_AND_CLIENT_COLS.has(fieldName) || seenDraftCols.has(fieldName)) continue;
         seenDraftCols.add(fieldName);
-        const dictType = mapAbapTypeToDictionary(field.type, field.length, field.precision, field.scale);
+        const dictType = mapAbapTypeToDictionary(field.type, field.length, field.precision, field.scale ?? field.decimals);
         const keyPrefix = field.isKey ? 'key ' : '    ';
         const notNull = field.isKey ? ' not null;' : ';';
         if (field.type === 'abap.curr' || field.semanticRole === 'AMOUNT') {
@@ -239,12 +247,12 @@ export function generatePersistenceTables(project, architecture) {
         draftDdl += `  ${keyPrefix}${fieldName.padEnd(22)}: ${dictType}${notNull}\n`;
       }
 
-      draftDdl += `  /* Administrative & ETag Tracking Fields (mirrors active table for draft BDEF mapping — G5) */\n`;
+      draftDdl += `  /* Administrative & ETag Tracking Fields (mirrors active table for draft BDEF mapping — G5, VERIFY_ON_S21) */\n`;
       draftDdl += `  created_by                : abp_creation_user;\n`;
-      draftDdl += `  created_at                : abp_creation_utclong;\n`;
+      draftDdl += `  created_at                : abp_creation_tstmpl;\n`;
       draftDdl += `  last_changed_by           : abp_lastchange_user;\n`;
-      draftDdl += `  last_changed_at           : abp_lastchange_utclong;\n`;
-      draftDdl += `  local_last_changed_at     : abp_locinst_lastchange_utclong;\n`;
+      draftDdl += `  last_changed_at           : abp_lastchange_tstmpl;\n`;
+      draftDdl += `  local_last_changed_at     : abp_locinst_lastchange_tstmpl;\n`;
       draftDdl += `  /* Draft Administrative Key & Operational Flags */\n`;
       draftDdl += `  draftuuid                 : sysuuid_x16;\n`;
       draftDdl += `  "%admin"                  : include sych_bdl_draft_admin_inc;\n`;

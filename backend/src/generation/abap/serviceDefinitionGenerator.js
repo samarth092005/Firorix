@@ -14,8 +14,16 @@ export function generateServiceDefinition(project, architecture) {
   if (!rootEntity) return artifacts;
 
   const prefix = (rootEntity.name || 'CUSTOM').replace(/[^a-zA-Z0-9_]/g, '');
-  const rootProjectionName = formatCdsViewName('ZC_', prefix);
-  const serviceName = formatCdsViewName('ZUI_', prefix).toUpperCase();
+  const bpResolved = architecture?.blueprint?.naming?.resolved || project.blueprintSpec?.naming?.resolved || null;
+  const rootProjectionName =
+    bpResolved?.entity?.[rootEntity.name]?.projectionCds ||
+    bpResolved?.entities?.[rootEntity.name]?.projectionCds ||
+    formatCdsViewName('ZC_', prefix);
+  const serviceName = String(
+    bpResolved?.app?.serviceDefinition ||
+    bpResolved?.service?.definition ||
+    formatCdsViewName('ZUI_', prefix)
+  ).toUpperCase();
 
   let srvd = `@EndUserText.label: '${rootEntity.businessName || rootEntity.name} Service Definition'\n`;
   srvd += `define service ${serviceName} {\n`;

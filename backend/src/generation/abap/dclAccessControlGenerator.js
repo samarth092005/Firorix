@@ -59,7 +59,7 @@ export function generateDclAccessControl(project, architecture) {
     const matchedField = dclField ? findFieldByNames(rootEntity, [dclField]) : null;
     aspectSnippet = matchedField
       ? `( ${matchedField} ) = aspect pfcg_auth( ${authObject}, ${matchedField.toUpperCase()}, ${actvtClause} );`
-      : `aspect pfcg_auth( ${authObject}, ${actvtClause} );`;
+      : `/* VERIFY_ON_S21: Map org-level field for ${authObject} before activation */\n    aspect pfcg_auth( ${authObject}, ${actvtClause} );`;
     rationale = `Mapped to configured authorization object ${authObject}.`;
   }
   // 1. Purchasing Domain (ME21N, ME51N, Purchase Order/Requisition, MM-PUR)

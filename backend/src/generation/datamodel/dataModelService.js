@@ -419,42 +419,63 @@ export function extractDdicTablesFromStandardAnalysis(standardAnalysis = null) {
   return tables;
 }
 
+const MASTER_OR_CHECK_TABLE_RE = /^(T00\d[A-Z0-9]*|T\d{3}[A-Z0-9]*|DD\d{2}[A-Z]|MARA|MAKT|MARC|MBEW|MVKE|LFA1|LFB1|LFM1|KNA1|KNB1|KNVV|BUT\d+|CSKS|SKA1|SKAT|BNKA|TCUR[A-Z]*|NRIV)$/i;
+
+function isMasterOrCheckTable(tbl) {
+  const name = String(tbl?.tableName || tbl?.name || '').toUpperCase().trim();
+  const cat = String(tbl?.tableCategory || tbl?.tableType || tbl?.role || '').toUpperCase();
+  if (cat === 'CHECK' || cat === 'TEXT' || cat === 'MASTER' || cat === 'VALUE_HELP' || cat === 'CUSTOMIZING') {
+    return true;
+  }
+  return MASTER_OR_CHECK_TABLE_RE.test(name);
+}
+
 export function buildEntitiesFromS21DdicTables(s21Tables = [], cleanTcode = 'APP') {
   const validTables = (Array.isArray(s21Tables) ? s21Tables : []).filter(
     (t) => t && t.tableName && Array.isArray(t.fields) && t.fields.length > 0
   );
   if (validTables.length === 0) return null;
 
-  const entities = validTables.map((tbl, idx) => {
+  // Prefer a transactional/document table as ROOT over check/master lookup tables (#5)
+  const sortedTables = [
+    ...validTables.filter((t) => !isMasterOrCheckTable(t)),
+    ...validTables.filter((t) => isMasterOrCheckTable(t))
+  ];
+  let childSeq = 0;
+
+  const entities = sortedTables.map((tbl, idx) => {
+    const isRef = idx > 0 && isMasterOrCheckTable(tbl);
     const isRoot = idx === 0;
-    const suffix = isRoot ? '' : `_ITM${idx === 1 ? '' : idx}`;
+    const tblUpper = String(tbl.tableName).toUpperCase();
+    const suffix = isRoot ? '' : (isRef ? `_VH_${tblUpper.slice(0, 6)}` : `_ITM${++childSeq === 1 ? '' : childSeq}`);
     const entityName = `Z_I_${cleanTcode}${suffix}`;
     return createEntityRecord({
       name: entityName,
-      label: `${tbl.tableName} (${isRoot ? 'Header' : 'Item'})`,
-      entityType: isRoot ? 'ROOT' : 'CHILD',
-      dataSource: String(tbl.tableName).toUpperCase(),
+      label: `${tblUpper} (${isRoot ? 'Header' : isRef ? 'Reference / Value Help' : 'Item'})`,
+      entityType: isRoot ? 'ROOT' : (isRef ? 'REFERENCE' : 'CHILD'),
+      dataSource: tblUpper,
       persistenceStrategy: 'EXISTING_TABLE',
       sourceProvenance: 'LIVE_SAP_S21',
       fields: tbl.fields.map((fld) =>
         createFieldRecord({
           ...fld,
-          sourceFieldReference: `${String(tbl.tableName).toUpperCase()}.${fld.name}`
+          sourceFieldReference: `${tblUpper}.${fld.name}`
         })
       )
     });
   });
 
   const rootEntity = entities[0];
-  const relationships = entities.slice(1).map((child) =>
-    createRelationshipRecord({
-      name: `_${child.name}`,
+  const relationships = entities.slice(1).map((target) => {
+    const isRef = target.entityType === 'REFERENCE';
+    return createRelationshipRecord({
+      name: `_${target.name}`,
       sourceEntityId: rootEntity.entityId,
-      targetEntityId: child.entityId,
-      relationshipType: 'COMPOSITION',
-      cardinality: '0..*'
-    })
-  );
+      targetEntityId: target.entityId,
+      relationshipType: isRef ? 'ASSOCIATION' : 'COMPOSITION',
+      cardinality: isRef ? '0..1' : '0..*'
+    });
+  });
 
   return { entities, relationships };
 }
@@ -881,6 +902,55 @@ export class DataModelService {
     if (s21DdicModel && reqEntityMap.size === 0) {
       entities = s21DdicModel.entities;
       relationships = s21DdicModel.relationships;
+    } else if (s21DdicModel && reqEntityMap.size > 0) {
+      // #3: Preserve live S21 DDIC model as base and MERGE confirmed user/requirement entities & fields
+      const mergedEntities = s21DdicModel.entities.map((e) => ({ ...e, fields: [...(e.fields || [])] }));
+      const mergedRelationships = [...(s21DdicModel.relationships || [])];
+      const findMatchingEntity = (reqEnt, idx) => {
+        const reqLower = String(reqEnt.name || '').toLowerCase();
+        return (
+          mergedEntities.find((me) => String(me.name || '').toLowerCase() === reqLower) ||
+          (idx === 0 ? mergedEntities.find((me) => me.entityType === 'ROOT') || mergedEntities[0] : null)
+        );
+      };
+      const reqList = [...reqEntityMap.values()];
+      reqList.forEach((reqEnt, idx) => {
+        const target = findMatchingEntity(reqEnt, idx);
+        if (target) {
+          for (const rf of reqEnt.fields || []) {
+            const rfLower = String(rf.name || '').toLowerCase();
+            const existingIdx = target.fields.findIndex((ef) => String(ef.name || '').toLowerCase() === rfLower);
+            if (existingIdx >= 0) {
+              target.fields[existingIdx] = {
+                ...target.fields[existingIdx],
+                ...rf,
+                sourceProvenance: 'USER_CONFIRMED_OVER_S21'
+              };
+            } else {
+              target.fields.push(createFieldRecord({ ...rf, provenance: rf.provenance || 'USER_CONFIRMED' }));
+            }
+          }
+        } else {
+          const added = createEntityRecord({
+            name: reqEnt.name,
+            label: reqEnt.label,
+            entityType: 'CHILD',
+            sourceProvenance: 'USER_CONFIRMED',
+            fields: (reqEnt.fields || []).map((fld) => createFieldRecord(fld))
+          });
+          mergedEntities.push(added);
+          const rootEnt = mergedEntities.find((me) => me.entityType === 'ROOT') || mergedEntities[0];
+          mergedRelationships.push(createRelationshipRecord({
+            name: `_${added.name}`,
+            sourceEntityId: rootEnt.entityId,
+            targetEntityId: added.entityId,
+            relationshipType: 'COMPOSITION',
+            cardinality: '0..*'
+          }));
+        }
+      });
+      entities = mergedEntities;
+      relationships = mergedRelationships;
     } else if (reqEntityMap.size > 0) {
       const reqEntitiesList = [...reqEntityMap.values()];
       const rootName = reqEntitiesList[0].name;
@@ -1308,8 +1378,9 @@ export class DataModelService {
       throw err;
     }
 
+    const existing = fields[fIdx];
     const RESERVED_FIELD_MAP = {
-      date: 'FlightDate',
+      date: 'RecordDate',
       time: 'RecordTime',
       mode: 'EntryMode',
       type: 'RecordType',
@@ -1317,13 +1388,14 @@ export class DataModelService {
       group: 'GroupCode',
       key: 'KeyCode'
     };
-    if (RESERVED_FIELD_MAP[name.toLowerCase()]) {
-      name = RESERVED_FIELD_MAP[name.toLowerCase()];
+    const nextPatch = { ...patch };
+    if (nextPatch.name !== undefined) {
+      const candidate = String(nextPatch.name || '').trim();
+      nextPatch.name = RESERVED_FIELD_MAP[candidate.toLowerCase()] || candidate || existing.name;
     }
-    const existing = fields[fIdx];
     const updated = {
       ...existing,
-      ...patch,
+      ...nextPatch,
       fieldId: existing.fieldId // Immutable
     };
 

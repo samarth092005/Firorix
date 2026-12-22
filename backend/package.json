@@ -40,6 +40,7 @@
     "xlsx": "^0.18.5"
   },
   "devDependencies": {
+    "@abaplint/core": "^2.120.19",
     "playwright-core": "^1.65.2"
   }
 }

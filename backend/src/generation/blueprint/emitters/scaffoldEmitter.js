@@ -187,10 +187,15 @@ builder:
     'TODO.md': [
       `# TODO — ${bp.app.id}`,
       '',
+      '> **Scope note (#27):** This bundle provides a runnable **local Fiori Elements V4 mock scaffold** (`npm ci && npm run start-mock`) plus ABAP RAP starter artifacts. Live SAP S21 activation, posting logic, workflow, and security remain manual developer tasks.',
+      '',
       '- [ ] Publish OData V4 service binding `' + bp.naming.resolved.app.serviceBinding + '` in `/IWFND/V4_ADMIN` on S21.',
       '- [ ] Verify all items in `VERIFY_ON_S21.md` before activating or deploying.',
-      '- [ ] Configure SAP business catalog / tile / role mapping for intent `' + intent + '`.',
-      '- [ ] Complete any custom ABAP business logic (e.g., BAPI posting, Flexible Workflow / My Inbox integration).',
+      '- [ ] Configure SAP business catalog / space & page / target mapping / IAM app / PFCG role for intent `' + intent + '` (#41).',
+      '- [ ] Implement SNRO number range determination (#21) and T100 message class texts (#23).',
+      '- [ ] Implement standard document posting API (e.g. `I_MaterialDocumentTP` / BAPI) in save sequence (#36).',
+      '- [ ] Configure SAP Flexible Workflow / My Inbox (#37), Change Documents (#38), Output/Print (#39), and Attachments (#40) if required.',
+      '- [ ] Run ATC / Clean Core check on S21, UAT, user training, and legacy Z-table data migration (#42).',
       '',
     ].join('\n'),
   };

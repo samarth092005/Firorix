@@ -150,7 +150,8 @@ export function buildBlueprintFromProject(project = {}) {
   const numberRangeObject = `${ns}${moduleCode}${objShort}`.toUpperCase().slice(0, 10);
   const authorizationObject = `${ns}${moduleCode}_${objShort}`.toUpperCase().slice(0, 10);
 
-  const rawEntities = Array.isArray(project.entities) && project.entities.length > 0
+  const usedFallbackEntity = !(Array.isArray(project.entities) && project.entities.length > 0);
+  const rawEntities = !usedFallbackEntity
     ? project.entities
     : [
         {
@@ -161,6 +162,12 @@ export function buildBlueprintFromProject(project = {}) {
           fields: [{ name: 'DocumentNumber', label: 'Document Number', edmType: 'Edm.String', maxLength: 10, semanticKey: true }],
         },
       ];
+  const contextSummary = {
+    basis: usedFallbackEntity ? 'STARTER_ONLY' : 'STRUCTURED_MODEL',
+    warnings: usedFallbackEntity
+      ? ['No structured entities provided — generated minimal Header/DocumentNumber starter model. Add entities, fields, statuses, and actions for a full enterprise app.']
+      : [],
+  };
 
   // Build entities with safe table/CDS names and no duplicate admin fields (fixes B6, G3, G7)
   const resolvedEntities = {};
@@ -521,6 +528,7 @@ export function buildBlueprintFromProject(project = {}) {
 
   return {
     blueprintVersion: '2.0.0',
+    contextSummary,
     app: {
       id: appId,
       title: project.title || `Manage ${rootEnt.labelPlural}`,

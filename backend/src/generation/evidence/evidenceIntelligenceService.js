@@ -27,6 +27,11 @@ import { EVIDENCE_REVIEW_STATUSES } from './evidenceContract.js';
 import { defaultSecurityAuditLogger, SECURITY_ACTIONS } from '../../infrastructure/security/securityAuditLogger.js';
 import { synthesizeAsIsRequirements } from '../requirements/ruleSpecEngine.js';
 import { buildEvidenceModelFromRegister } from '../datamodel/dataModelService.js';
+import {
+  buildContextFingerprint,
+  evaluateContextMatch,
+  FIXED_FUNCTIONAL_CHECKLIST,
+} from './contextFingerprint.js';
 
 export const CONSENT_POLICY_VERSION = '2026-12-01';
 
@@ -840,12 +845,11 @@ export class EvidenceIntelligenceService {
       byType[f.type] = (byType[f.type] || 0) + 1;
       byConfidence[f.confidenceLevel] = (byConfidence[f.confidenceLevel] || 0) + 1;
     }
-    return {
-      success: true,
-      projectId,
-      providers: this.providerStatus(),
-      consent: register.processingConsent || { status: 'NOT_GRANTED', providers: [] },
-      processing: register.items.map((i) => ({
+    const fingerprint = buildContextFingerprint(project);
+    const processingWithContext = register.items.map((i) => {
+      const itemFindings = Array.isArray(i.extraction?.findings) ? i.extraction.findings : [];
+      const screenMeta = i.extraction?.screen || i.extraction?.vision?.screen || null;
+      return {
         evidenceId: i.evidenceId,
         originalFilename: i.originalFilename,
         detectedType: i.detectedType,
@@ -854,8 +858,18 @@ export class EvidenceIntelligenceService {
         processingStatus: i.processingStatus,
         methods: i.extraction?.methods || [],
         warnings: i.extraction?.warnings || [],
-        findingCount: i.extraction?.findings?.length || 0
-      })),
+        findingCount: itemFindings.length,
+        contextMatch: evaluateContextMatch(itemFindings, screenMeta, fingerprint),
+      };
+    });
+    return {
+      success: true,
+      projectId,
+      providers: this.providerStatus(),
+      consent: register.processingConsent || { status: 'NOT_GRANTED', providers: [] },
+      contextFingerprint: fingerprint,
+      functionalChecklist: FIXED_FUNCTIONAL_CHECKLIST,
+      processing: processingWithContext,
       summary: { findings: findings.length, byType, byConfidence, awaitingReview: findings.filter((f) => f.reviewStatus === FINDING_REVIEW_STATUSES.PROPOSED).length },
       findings,
       conflicts: this.detectConflicts(findings),

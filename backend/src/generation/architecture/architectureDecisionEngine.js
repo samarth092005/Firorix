@@ -111,6 +111,16 @@ export class ArchitectureDecisionEngine {
     const s21Archetype = project.assessmentContext?.s21Extraction?.analysis?.archetype || project.s21Extraction?.analysis?.archetype || null;
     const isStandardNonZ = Boolean(sourceTcode && !/^[ZY]/i.test(sourceTcode));
     const standardSapMeta = isStandardNonZ ? getSapTechnicalMetadata(sourceTcode) : null;
+    const touchesStandardSapTables = (() => {
+      const entityTables = entities
+        .filter((e) => e.persistenceStrategy === 'EXISTING_TABLE' && e.dataSource)
+        .map((e) => String(e.dataSource).toUpperCase().trim());
+      const s21Tables = (project.assessmentContext?.s21Extraction?.tables || project.s21Extraction?.tables || [])
+        .map((t) => String(typeof t === 'string' ? t : t?.tableName || t?.name || '').toUpperCase().trim())
+        .filter(Boolean);
+      const allReferenced = [...new Set([...entityTables, ...s21Tables])];
+      return allReferenced.some((tbl) => /^[A-X]/i.test(tbl));
+    })();
     const usesOnlyExistingSapTables =
       isStandardNonZ &&
       entities.length > 0 &&
@@ -131,7 +141,12 @@ export class ArchitectureDecisionEngine {
           ? PERSISTENCE_APPROACHES.ANALYTICAL_QUERY_ONLY
           : (selectedProfile === RAP_PROFILES.UNMANAGED_RAP ? PERSISTENCE_APPROACHES.UNMANAGED_LEGACY_API : PERSISTENCE_APPROACHES.CUSTOM_TABLES)
       );
-    } else if (s21Archetype === 'BAPI_HEAVY_UNMANAGED' || requiresLegacyBapi || (isStandardNonZ && standardSapMeta?.bapi) || (usesOnlyExistingSapTables && isTransactional)) {
+    } else if (
+      s21Archetype === 'BAPI_HEAVY_UNMANAGED' ||
+      requiresLegacyBapi ||
+      (isStandardNonZ && standardSapMeta?.bapi) ||
+      ((usesOnlyExistingSapTables || touchesStandardSapTables) && isTransactional)
+    ) {
       selectedProfile = RAP_PROFILES.UNMANAGED_RAP;
       rationale = (isStandardNonZ && standardSapMeta?.bapi)
         ? `Standard SAP transaction ${sourceTcode} writes to standard SAP tables (${(standardSapMeta.tables || []).join(', ')}). Unmanaged RAP delegates to ${standardSapMeta.bapi} instead of creating duplicate Z-tables.`

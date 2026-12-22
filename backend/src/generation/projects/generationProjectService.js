@@ -425,7 +425,9 @@ export class GenerationProjectService {
           businessContextText: effectiveBusinessContextText,
           screenshotBase64: effectiveScreenshotBase64,
           screenshotMimeType: effectiveScreenshotMimeType,
-          apiKey: payload.geminiApiKey || null
+          ddicTables: effectiveDdicTables,
+          apiKey: payload.geminiApiKey || null,
+          consent: payload.aiConsent || null
         });
       } else {
         // Instant <1ms cache lookup: avoid blocking workspace creation or split-brain background overwrites
@@ -549,9 +551,12 @@ export class GenerationProjectService {
           bulkActions: smartFloorplan === 'WORKLIST'
         };
 
-    const starterDataModel = aiBlueprint
+    // Phase 3 (#1): Never let AI blueprint overwrite verified S21 DDIC tables; AI output is PROPOSED fallback only
+    const hasVerifiedDdicModel = Array.isArray(effectiveDdicTables) && effectiveDdicTables.length > 0;
+    const starterDataModel = aiBlueprint && !hasVerifiedDdicModel
       ? {
           specVersion: 1,
+          provenance: 'PROPOSED',
           rootEntity: aiBlueprint.rootEntity.name,
           entities: [
             aiBlueprint.rootEntity,
@@ -936,7 +941,8 @@ export class GenerationProjectService {
       businessContextText: contextText,
       screenshotBase64: options.screenshotBase64 || null,
       screenshotMimeType: options.screenshotMimeType || 'image/png',
-      apiKey: options.geminiApiKey || null
+      apiKey: options.geminiApiKey || null,
+      consent: options.aiConsent || project.evidenceConsent || project.aiConsent || null
     });
 
     if (!aiBlueprint) {

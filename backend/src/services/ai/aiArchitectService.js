@@ -170,6 +170,27 @@ function sanitizeFields(rawFields = [], entityName = 'Header') {
   return fields.slice(0, 14);
 }
 
+export function buildBlueprintCacheKey({ tcode, description = '', businessArea = '', businessContextText = '', screenshotBase64 = null } = {}) {
+  const cleanTcode = String(tcode || 'ZCUSTOM').trim().toUpperCase().replace(/[^A-Z0-9_]/g, '');
+  const screenshotHash = screenshotBase64
+    ? crypto.createHash('sha256').update(String(screenshotBase64)).digest('hex')
+    : '';
+  return crypto
+    .createHash('sha256')
+    .update(`${cleanTcode}|${description}|${businessArea}|${businessContextText}|${screenshotHash}`)
+    .digest('hex');
+}
+
+export function hasExternalAiConsent(consent, env = process.env) {
+  if (env.FIORIX_EXTERNAL_AI_ENABLED !== 'true') return false;
+  if (!consent || consent.status !== 'GRANTED') return false;
+  if (consent.expiresAt) {
+    const exp = Date.parse(consent.expiresAt);
+    if (Number.isFinite(exp) && exp <= Date.now()) return false;
+  }
+  return true;
+}
+
 export class AiArchitectService {
   resolveApiKey(overrideKey = null) {
     return overrideKey || process.env.GEMINI_API_KEY || null;
@@ -180,11 +201,7 @@ export class AiArchitectService {
   }
 
   getCachedBlueprint({ tcode, description = '', businessArea = '', businessContextText = '', screenshotBase64 = null } = {}) {
-    const cleanTcode = String(tcode || 'ZCUSTOM').trim().toUpperCase().replace(/[^A-Z0-9_]/g, '');
-    const cacheKey = crypto
-      .createHash('sha256')
-      .update(`${cleanTcode}|${description}|${businessArea}|${businessContextText}|${screenshotBase64 ? screenshotBase64.slice(0, 128) : ''}`)
-      .digest('hex');
+    const cacheKey = buildBlueprintCacheKey({ tcode, description, businessArea, businessContextText, screenshotBase64 });
     loadPersistentCache();
     return blueprintCache.get(cacheKey) || null;
   }
@@ -261,16 +278,22 @@ export class AiArchitectService {
     businessContextText = '',
     screenshotBase64 = null,
     screenshotMimeType = 'image/png',
-    apiKey = null
+    ddicTables = [],
+    apiKey = null,
+    consent = null
   }) {
     if (!this.isConfigured(apiKey)) return null;
+    if (!hasExternalAiConsent(consent)) return null;
 
     const cleanTcode = String(tcode || 'ZCUSTOM').trim().toUpperCase().replace(/[^A-Z0-9_]/g, '');
     const stem = cleanTcode.replace(/^Z_?/i, '') || 'CUSTOM';
-    const cacheKey = crypto
-      .createHash('sha256')
-      .update(`${cleanTcode}|${description}|${businessArea}|${businessContextText}|${screenshotBase64 ? screenshotBase64.slice(0, 128) : ''}`)
-      .digest('hex');
+    const cacheKey = buildBlueprintCacheKey({
+      tcode: cleanTcode,
+      description,
+      businessArea,
+      businessContextText,
+      screenshotBase64
+    });
 
     loadPersistentCache();
     if (blueprintCache.has(cacheKey)) {
@@ -283,7 +306,10 @@ export class AiArchitectService {
       'Use realistic SAP business field names in PascalCase (e.g., ProductionOrderNumber, OrderType, MaterialNumber, PlantCode, WorkCenter, TargetQuantity, UnitOfMeasure, OrderStatus, ScheduledStartDate, ResponsibleUser) and valid ABAP Cloud types (abap.char, abap.curr, abap.cuky, abap.quan, abap.unit, abap.dats, abap.int4). ' +
       'For Standard SAP T-Codes, mirror the authentic SAP domain fields, status values, validations, and business actions.';
 
-    const promptText = `Analyze SAP Transaction "${cleanTcode}" (Description: "${description || 'SAP Business Transaction'}", Area: "${businessArea || 'Enterprise Operations'}", User Context: "${businessContextText || 'Modernize to SAP Fiori Horizon'}").
+    const ddicSummary = Array.isArray(ddicTables) && ddicTables.length > 0
+      ? ` Verified S21 DDIC Tables (DO NOT invent Z*_HDR/_ITM tables; ground design in these): ${ddicTables.slice(0, 12).map((t) => (typeof t === 'string' ? t : t.tableName || t.name)).filter(Boolean).join(', ')}.`
+      : '';
+    const promptText = `Analyze SAP Transaction "${cleanTcode}" (Description: "${description || 'SAP Business Transaction'}", Area: "${businessArea || 'Enterprise Operations'}", User Context: "${businessContextText || 'Modernize to SAP Fiori Horizon'}").${ddicSummary}
 Return JSON with this exact shape:
 {
   "recommendedFloorplan": "LIST_REPORT_OBJECT_PAGE | WORKLIST | ANALYTICAL_LIST_PAGE | OVERVIEW_PAGE | FREESTYLE_WIZARD",
