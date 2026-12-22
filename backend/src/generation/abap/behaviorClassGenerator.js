@@ -8,7 +8,7 @@
 
 import { createAbapArtifact, ABAP_ARTIFACT_TYPES } from './abapArtifactContract.js';
 import { RAP_PROFILES } from '../architecture/architectureContract.js';
-import { formatCdsViewName } from './cdsViewEntityGenerator.js';
+import { formatCdsViewName, resolveBlueprintEntityNames } from './cdsViewEntityGenerator.js';
 import { defaultAiArchitectService } from '../../services/ai/aiArchitectService.js';
 import { getSapTechnicalMetadata } from '../../services/standardTransactionKnowledge.js';
 import { resolveRequirementRules, resolveActionLifecycleRules } from '../requirements/ruleSpecEngine.js';
@@ -41,7 +41,8 @@ export function generateBehaviorImplementationClass(project, architecture, optio
   if (!rootEntity) return artifacts;
 
   const prefix = (rootEntity.name || 'CUSTOM').replace(/[^a-zA-Z0-9_]/g, '');
-  const rootInterfaceName = formatCdsViewName('ZI_', prefix);
+  const bp = architecture?.blueprint || project.blueprintSpec || null;
+  const rootInterfaceName = resolveBlueprintEntityNames(rootEntity, true, prefix, bp).interfaceName;
   const className = formatCdsViewName('ZBP_I_', prefix).toUpperCase();
 
   const confirmedValidations = requirements.filter(
@@ -208,14 +209,32 @@ export function generateBehaviorImplementationClass(project, architecture, optio
     code += `      RESULT DATA(lt_entities).\n\n`;
     code += `    result = VALUE #( FOR ls_ent IN lt_entities (\n`;
     code += `      %tky = ls_ent-%tky\n`;
+    const bpStatusValues = architecture?.blueprint?.codeLists?.find(
+      (c) => c.id === architecture?.blueprint?.lifecycle?.codeList
+    )?.values || [];
+    const toBpStatusCode = (rawVal) => {
+      const s = String(rawVal || '').trim();
+      if (/^\d{2}$/.test(s)) return s;
+      const up = s.toUpperCase();
+      const byText = bpStatusValues.find((v) => String(v.text || '').toUpperCase().includes(up) || up.includes(String(v.text || '').toUpperCase()));
+      if (byText?.code) return byText.code;
+      if (up.includes('DRAFT') || up.includes('NEW') || up.includes('PREP')) return '01';
+      if (up.includes('SUBMIT') || up.includes('REVIEW') || up.includes('PEND')) return '02';
+      if (up.includes('APPROV') || up.includes('RELEAS') || up.includes('CONFIRM')) return '03';
+      if (up.includes('COMPLET') || up.includes('POST')) return '04';
+      if (up.includes('REJECT')) return '05';
+      if (up.includes('CLOS')) return '06';
+      if (up.includes('CANCEL')) return '07';
+      return s;
+    };
     for (const fa of featureControlledActions) {
       const mName = toAbapMethodName('execute', fa.title).toLowerCase();
       const ar = actionRules.find((x) => String(x.actionLabel || '').toLowerCase() === String(fa.title || '').toLowerCase());
       if (ar?.allowedFrom?.length) {
-        const conds = ar.allowedFrom.map((s) => `ls_ent-${fallbackStatusField} = '${String(s).replace(/'/g, "''")}'`).join(' OR ');
+        const conds = ar.allowedFrom.map((s) => `ls_ent-${fallbackStatusField} = '${toBpStatusCode(s).replace(/'/g, "''")}'`).join(' OR ');
         code += `      %action-${mName} = COND #( WHEN ${conds} THEN if_abap_behv=>fc-o-enabled ELSE if_abap_behv=>fc-o-disabled )\n`;
       } else if (ar?.blockedFrom?.length) {
-        const conds = ar.blockedFrom.map((s) => `ls_ent-${fallbackStatusField} = '${String(s).replace(/'/g, "''")}'`).join(' OR ');
+        const conds = ar.blockedFrom.map((s) => `ls_ent-${fallbackStatusField} = '${toBpStatusCode(s).replace(/'/g, "''")}'`).join(' OR ');
         code += `      %action-${mName} = COND #( WHEN ${conds} THEN if_abap_behv=>fc-o-disabled ELSE if_abap_behv=>fc-o-enabled )\n`;
       } else if (ar?.blockedFromFlag?.field && ar?.blockedFromFlag?.value) {
         const fField = sanitizeAbapIdent(ar.blockedFromFlag.field, 'Cancelled');
@@ -585,15 +604,15 @@ export function generateBehaviorImplementationClass(project, architecture, optio
       return s;
     };
     const resolvedTargetStatus = normalizedSpecStatus(spec.targetValue || matchedRule?.targetStatus) || (
-      titleLower.includes('submit') ? (bpCodeFor('REVIEW') || bpCodeFor('SUBMIT') || (usesShortStatusCode ? '02' : '02'))
-      : (titleLower.includes('reject') ? (bpCodeFor('REJECT') || '06')
+      titleLower.includes('submit') ? (bpCodeFor('SUBMIT') || bpCodeFor('REVIEW') || '02')
+      : (titleLower.includes('reject') ? (bpCodeFor('REJECT') || '05')
       : (titleLower.includes('approve') ? (bpCodeFor('APPROV') || '03')
-      : (titleLower.includes('post') ? (bpCodeFor('POST') || '05')
-      : (titleLower.includes('release') ? (bpCodeFor('RELEAS') || '03')
-      : (titleLower.includes('close') ? (bpCodeFor('CLOS') || '07')
-      : (titleLower.includes('complete') ? (bpCodeFor('COMPLET') || '07')
-      : (titleLower.includes('confirm') ? (bpCodeFor('CONFIRM') || '03')
-      : (titleLower.includes('cancel') ? (bpCodeFor('CANCEL') || '08') : null))))))))
+      : (titleLower.includes('post') ? (bpCodeFor('POST') || bpCodeFor('COMPLET') || '04')
+      : (titleLower.includes('release') ? (bpCodeFor('RELEAS') || bpCodeFor('APPROV') || '03')
+      : (titleLower.includes('close') ? (bpCodeFor('CLOS') || '06')
+      : (titleLower.includes('complete') ? (bpCodeFor('COMPLET') || '04')
+      : (titleLower.includes('confirm') ? (bpCodeFor('CONFIRM') || bpCodeFor('APPROV') || '03')
+      : (titleLower.includes('cancel') ? (bpCodeFor('CANCEL') || '07') : null))))))))
     );
 
     if ((matchedRule?.formula === 'PERCENT_REDUCE' || matchedRule?.formula === 'PERCENT_INCREASE') && matchedRule?.targetField) {
@@ -804,7 +823,8 @@ export async function generateBehaviorImplementationClassHybrid(
   if (!rootEntity) return [];
 
   const prefix = (rootEntity.name || 'CUSTOM').replace(/[^a-zA-Z0-9_]/g, '');
-  const rootInterfaceName = formatCdsViewName('ZI_', prefix);
+  const bp = architecture?.blueprint || project.blueprintSpec || null;
+  const rootInterfaceName = resolveBlueprintEntityNames(rootEntity, true, prefix, bp).interfaceName;
   const requirements = (project.requirementsSpec?.items || []).filter(
     (r) => !r.isSuperseded && (r.status === 'CONFIRMED' || r.status === 'APPROVED')
   );

@@ -37,6 +37,38 @@ export function formatChildCdsViewName(prefixTag, rootName, childName) {
   return combined.slice(0, 30);
 }
 
+function sanitizeBpKey(raw) {
+  return String(raw || '')
+    .replace(/^Z_?[IC]_/i, '')
+    .replace(/[^A-Za-z0-9]/g, '')
+    .toLowerCase();
+}
+
+/**
+ * Single naming resolver (#10) shared by CDS, BDEF, SRVD, SRVB, and BP class.
+ * Looks up blueprint entities by sanitized name (never raw name) so both
+ * S21-style ("Z_I_ZMMSTOCKADJ") and user-style ("StockAdj") resolve identically.
+ */
+export function resolveBlueprintEntityNames(ent, isRoot, prefix, blueprint) {
+  const bpResolved = blueprint?.naming?.resolved || null;
+  const bpEntities = blueprint?.entities || [];
+  const rawName = String(ent?.name || 'Entity');
+  const cleanKey = sanitizeBpKey(rawName);
+  const bpEnt =
+    (isRoot ? bpEntities.find((e) => e.role === 'root') || bpEntities[0] : null) ||
+    bpEntities.find((e) => sanitizeBpKey(e.name) === cleanKey) ||
+    bpEntities.find((e) => sanitizeBpKey(e.entitySet) === cleanKey) ||
+    null;
+  const resolvedEntry = bpEnt ? bpResolved?.entity?.[bpEnt.name] : null;
+  return {
+    interfaceName: resolvedEntry?.interfaceCds || (isRoot ? formatCdsViewName('ZI_', prefix) : formatChildCdsViewName('ZI_', prefix, rawName)),
+    projectionName: resolvedEntry?.projectionCds || (isRoot ? formatCdsViewName('ZC_', prefix) : formatChildCdsViewName('ZC_', prefix, rawName)),
+    entitySet: bpEnt?.entitySet || rawName,
+    serviceDefinition: bpResolved?.app?.serviceDefinition || formatCdsViewName('ZUI_', prefix).toUpperCase(),
+    serviceBinding: bpResolved?.app?.serviceBinding || `${bpResolved?.app?.serviceDefinition || formatCdsViewName('ZUI_', prefix).toUpperCase()}_O4`.slice(0, 26),
+  };
+}
+
 export function generateCdsEntities(project, architecture) {
   const artifacts = [];
   const appSpec = buildAppSpec(project);
@@ -49,17 +81,21 @@ export function generateCdsEntities(project, architecture) {
   const rootConfirmedReqIds = confirmedReqs.map((r) => r.requirementId);
 
   const prefix = (rootEntity.name || 'CUSTOM').replace(/[^a-zA-Z0-9_]/g, '');
-  const rootInterfaceName = formatCdsViewName('ZI_', prefix);
-  const rootProjectionName = formatCdsViewName('ZC_', prefix);
+  const bp = architecture?.blueprint || project.blueprintSpec || null;
+  const rootResolved = resolveBlueprintEntityNames(rootEntity, true, prefix, bp);
+  const rootInterfaceName = rootResolved.interfaceName;
+  const rootProjectionName = rootResolved.projectionName;
 
-  // Helper map for entity interface and projection names
+  // Helper map for entity interface and projection names (unified via blueprint resolver — #10)
   const entityNames = new Map();
   for (const ent of entities) {
     if (ent.entityType === 'REFERENCE') continue; // #5: REFERENCE entities stay associations/value helps, never child views
     const isRoot = ent.entityId === rootEntity.entityId;
+    const resolved = resolveBlueprintEntityNames(ent, isRoot, prefix, bp);
     entityNames.set(ent.entityId, {
-      interfaceName: isRoot ? rootInterfaceName : formatChildCdsViewName('ZI_', prefix, ent.name),
-      projectionName: isRoot ? rootProjectionName : formatChildCdsViewName('ZC_', prefix, ent.name),
+      interfaceName: resolved.interfaceName,
+      projectionName: resolved.projectionName,
+      entitySet: resolved.entitySet,
       tableName: (isRoot ? architecture.rootEntity?.tableName : architecture.childEntities?.find((c) => c.entityId === ent.entityId)?.tableName) || ent.tableName || `Z${ent.name.toUpperCase().slice(0, 15)}`
     });
   }

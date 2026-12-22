@@ -11,7 +11,7 @@
  */
 
 import { createAbapArtifact, ABAP_ARTIFACT_TYPES } from './abapArtifactContract.js';
-import { formatCdsViewName, formatChildCdsViewName } from './cdsViewEntityGenerator.js';
+import { resolveBlueprintEntityNames } from './cdsViewEntityGenerator.js';
 
 export function generateServiceBindingProposal(project, architecture) {
   const entities = project.dataModelSpec?.entities || [];
@@ -19,19 +19,10 @@ export function generateServiceBindingProposal(project, architecture) {
   if (!rootEntity) return [];
 
   const prefix = (rootEntity.name || 'CUSTOM').replace(/[^a-zA-Z0-9_]/g, '');
-  const bpResolved = architecture?.blueprint?.naming?.resolved || project.blueprintSpec?.naming?.resolved || null;
-  const bpEntitySets = architecture?.blueprint?.entities || project.blueprintSpec?.entities || [];
-  const entitySetFor = (ent) => {
-    const clean = String(ent.name || '').replace(/[^A-Za-z0-9]/g, '');
-    const hit = bpEntitySets.find((be) => String(be.name || '').toLowerCase() === clean.toLowerCase());
-    return hit?.entitySet || ent.name;
-  };
-  const serviceDefinitionName = String(
-    bpResolved?.app?.serviceDefinition || formatCdsViewName('ZUI_', prefix)
-  ).toUpperCase();
-  const bindingName = String(
-    bpResolved?.app?.serviceBinding || `${serviceDefinitionName}_O4`
-  ).toUpperCase();
+  const bp = architecture?.blueprint || project.blueprintSpec || null;
+  const rootResolved = resolveBlueprintEntityNames(rootEntity, true, prefix, bp);
+  const serviceDefinitionName = rootResolved.serviceDefinition;
+  const bindingName = rootResolved.serviceBinding;
   const sapNamespace = project.targetPackage || 'ZCUSTOM_CORE';
   const targetRelease = project.targetRelease || 'SAP S/4HANA 2023 On-Premise';
   const expectedUrl = `/sap/opu/odata4/sap/${bindingName.toLowerCase()}/srvd/sap/${serviceDefinitionName.toLowerCase()}/0001/`;
@@ -60,15 +51,15 @@ export function generateServiceBindingProposal(project, architecture) {
     },
     entitySets: [
       {
-        entitySetName: entitySetFor(rootEntity),
-        cdsView: bpResolved?.entity?.[rootEntity.name]?.projectionCds || formatCdsViewName('ZC_', prefix)
+        entitySetName: rootResolved.entitySet,
+        cdsView: rootResolved.projectionName
       },
       ...entities
         .filter((e) => e.entityId !== rootEntity.entityId && e.entityType !== 'REFERENCE')
-        .map((c) => ({
-          entitySetName: entitySetFor(c),
-          cdsView: bpResolved?.entity?.[c.name]?.projectionCds || formatChildCdsViewName('ZC_', prefix, c.name)
-        }))
+        .map((c) => {
+          const cr = resolveBlueprintEntityNames(c, false, prefix, bp);
+          return { entitySetName: cr.entitySet, cdsView: cr.projectionName };
+        })
     ],
     odataV2Fallback: {
       bindingName: `${serviceDefinitionName}_O2`.toUpperCase(),

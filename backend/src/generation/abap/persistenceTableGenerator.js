@@ -184,7 +184,12 @@ export function generatePersistenceTables(project, architecture) {
       if (ADMIN_AND_CLIENT_COLS.has(fieldName) || seenCols.has(fieldName)) continue;
       seenCols.add(fieldName);
       const isKey = field.isKey;
-      const dictType = mapAbapTypeToDictionary(field.type, field.length, field.precision, field.scale ?? field.decimals);
+      const isBlueprintStatus = Boolean(
+        architecture?.blueprint?.codeLists?.length &&
+        (field.semanticRole === 'STATUS' || /status$/i.test(field.name || ''))
+      );
+      const effLength = isBlueprintStatus ? 2 : field.length;
+      const dictType = mapAbapTypeToDictionary(field.type, effLength, field.precision, field.scale ?? field.decimals);
       const notNull = isKey || field.isMandatory ? ' not null;' : ';';
       const keyPrefix = isKey ? 'key ' : '    ';
       if (field.type === 'abap.curr' || field.semanticRole === 'AMOUNT') {
@@ -236,7 +241,11 @@ export function generatePersistenceTables(project, architecture) {
         const fieldName = toDdicFieldName(field.name);
         if (ADMIN_AND_CLIENT_COLS.has(fieldName) || seenDraftCols.has(fieldName)) continue;
         seenDraftCols.add(fieldName);
-        const dictType = mapAbapTypeToDictionary(field.type, field.length, field.precision, field.scale ?? field.decimals);
+        const isDraftStatus = Boolean(
+          architecture?.blueprint?.codeLists?.length &&
+          (field.semanticRole === 'STATUS' || /status$/i.test(field.name || ''))
+        );
+        const dictType = mapAbapTypeToDictionary(field.type, isDraftStatus ? 2 : field.length, field.precision, field.scale ?? field.decimals);
         const keyPrefix = field.isKey ? 'key ' : '    ';
         const notNull = field.isKey ? ' not null;' : ';';
         if (field.type === 'abap.curr' || field.semanticRole === 'AMOUNT') {

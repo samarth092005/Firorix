@@ -7,7 +7,7 @@
 
 import { createAbapArtifact, ABAP_ARTIFACT_TYPES } from './abapArtifactContract.js';
 import { RAP_PROFILES } from '../architecture/architectureContract.js';
-import { formatCdsViewName, formatChildCdsViewName } from './cdsViewEntityGenerator.js';
+import { formatCdsViewName, resolveBlueprintEntityNames } from './cdsViewEntityGenerator.js';
 import { toDdicFieldName } from './persistenceTableGenerator.js';
 import { resolveProjectRuleSpecs } from '../requirements/ruleSpecEngine.js';
 import { buildAppSpec } from '../spec/appSpecBuilder.js';
@@ -64,8 +64,10 @@ export function generateBehaviorDefinition(project, architecture) {
   if (!rootEntity) return artifacts;
 
   const prefix = (rootEntity.name || 'CUSTOM').replace(/[^a-zA-Z0-9_]/g, '');
-  const rootInterfaceName = formatCdsViewName('ZI_', prefix);
-  const rootProjectionName = formatCdsViewName('ZC_', prefix);
+  const bp = architecture?.blueprint || project.blueprintSpec || null;
+  const rootResolved = resolveBlueprintEntityNames(rootEntity, true, prefix, bp);
+  const rootInterfaceName = rootResolved.interfaceName;
+  const rootProjectionName = rootResolved.projectionName;
   const rootImplClass = formatCdsViewName('ZBP_I_', prefix).toUpperCase();
 
   const isReadOnly = architecture.selectedProfile === RAP_PROFILES.READ_ONLY_QUERY;
@@ -279,7 +281,7 @@ export function generateBehaviorDefinition(project, architecture) {
   );
   for (const child of childEntities) {
     const childNames = architecture.childEntities?.find((c) => c.entityId === child.entityId);
-    const childViewName = formatChildCdsViewName('ZI_', prefix, child.name);
+    const childViewName = resolveBlueprintEntityNames(child, false, prefix, bp).interfaceName;
     const childTable = childNames?.tableName || child.tableName || `Z${child.name.toUpperCase()}`;
     const childDraftTable = childNames?.draftTableName;
 
@@ -404,7 +406,7 @@ export function generateBehaviorDefinition(project, architecture) {
   projBdef += `}\n\n`;
 
   for (const child of childEntities) {
-    const childProjName = formatChildCdsViewName('ZC_', prefix, child.name);
+    const childProjName = resolveBlueprintEntityNames(child, false, prefix, bp).projectionName;
     projBdef += `define behavior for ${childProjName} alias ${child.name}\n`;
     projBdef += `use etag\n`;
     projBdef += `{\n`;

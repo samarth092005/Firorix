@@ -47,10 +47,11 @@ const sampleArch = {
   draftDecision: { enabled: true },
   rootEntity: { tableName: 'ZMM_STKAJ_H', draftTableName: 'ZMM_STKAJ_HD' },
   blueprint: {
+    entities: [{ name: 'StockAdj', role: 'root', entitySet: 'MmStockAdj' }],
     naming: {
       resolved: {
-        service: { definition: 'ZUI_MMSTKAJ' },
-        entities: { StockAdj: { projectionCds: 'ZC_MMSTKAJ' } }
+        app: { serviceDefinition: 'ZUI_MMSTKAJ', serviceBinding: 'ZUI_MMSTKAJ_O4' },
+        entity: { StockAdj: { interfaceCds: 'ZI_MMSTKAJ', projectionCds: 'ZC_MMSTKAJ' } }
       }
     },
     lifecycle: { codeList: 'AdjStatus' },
@@ -87,7 +88,7 @@ test('serviceDefinitionGenerator honors blueprint naming.resolved (#10)', () => 
   const [srvd] = generateServiceDefinition(sampleProject, sampleArch);
   assert.equal(srvd.objectName, 'ZUI_MMSTKAJ');
   assert.match(srvd.content, /define service ZUI_MMSTKAJ/);
-  assert.match(srvd.content, /expose ZC_MMSTKAJ as StockAdj/);
+  assert.match(srvd.content, /expose ZC_MMSTKAJ as MmStockAdj/);
 });
 
 test('behaviorClassGenerator avoids S_TABU_DIS fallback (#19), uses short status code (#11), and forwards MODIFY failures (#22)', () => {

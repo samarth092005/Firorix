@@ -422,6 +422,8 @@ export function buildBlueprintFromProject(project = {}) {
             { code: '03', text: 'Approved', criticality: 'information' },
             { code: '04', text: 'Completed', criticality: 'positive' },
             { code: '05', text: 'Rejected', criticality: 'negative' },
+            { code: '06', text: 'Closed', criticality: 'neutral' },
+            { code: '07', text: 'Cancelled', criticality: 'negative' },
           ],
         },
       ];

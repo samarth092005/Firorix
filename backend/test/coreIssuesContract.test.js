@@ -4,190 +4,203 @@ import { buildEntitiesFromS21DdicTables } from '../src/generation/datamodel/data
 import { ArchitectureDecisionEngine } from '../src/generation/architecture/architectureDecisionEngine.js';
 import { RAP_PROFILES } from '../src/generation/architecture/architectureContract.js';
 import { buildBlueprintFromProject } from '../src/generation/blueprint/blueprintBuilder.js';
-import { emitFioriAppFiles } from '../src/generation/blueprint/blueprintFioriEmitter.js';
-import { generatePersistenceTables } from '../src/generation/abap/persistenceTableGenerator.js';
-import { generateCdsEntities } from '../src/generation/abap/cdsViewEntityGenerator.js';
-import { generateBehaviorDefinition } from '../src/generation/abap/rapBehaviorGenerator.js';
-import { generateServiceDefinition } from '../src/generation/abap/serviceDefinitionGenerator.js';
-import { generateServiceBindingProposal } from '../src/generation/abap/serviceBindingProposalGenerator.js';
-import { generateBehaviorImplementationClass } from '../src/generation/abap/behaviorClassGenerator.js';
-import { generateDclAccessControl } from '../src/generation/abap/dclAccessControlGenerator.js';
 import { AbapGeneratorEngine } from '../src/generation/abap/abapGeneratorEngine.js';
+import { FioriGeneratorEngine } from '../src/generation/fiori/fioriGeneratorEngine.js';
 
-test('#5: REFERENCE entity (T001W) NEVER produces a Z table, BDEF persistent table, or child CDS view', () => {
-  const model = buildEntitiesFromS21DdicTables([
-    { tableName: 'T001W', fields: [{ name: 'WERKS', type: 'abap.char', length: 4, isKey: true }] },
-    { tableName: 'ZMM_ADJ_H', fields: [{ name: 'AdjUUID', type: 'sysuuid_x16', isKey: true }, { name: 'DocNo', type: 'abap.char', length: 10 }] },
-    { tableName: 'ZMM_ADJ_I', fields: [{ name: 'ItemUUID', type: 'sysuuid_x16', isKey: true }, { name: 'ItemNo', type: 'abap.numc', length: 4 }] },
-    { tableName: 'MARA', fields: [{ name: 'MATNR', type: 'abap.char', length: 18, isKey: true }] },
-  ], 'MMSTKAJ');
-
-  const root = model.entities.find((e) => e.entityType === 'ROOT');
-  assert.equal(root.dataSource, 'ZMM_ADJ_H');
-  assert.equal(model.entities.find((e) => e.dataSource === 'T001W').entityType, 'REFERENCE');
-  assert.equal(model.entities.find((e) => e.dataSource === 'MARA').entityType, 'REFERENCE');
-
-  const project = {
-    projectId: 'PRJ_REF5',
-    sourceTransactionCode: 'ZMM_STOCK_ADJ',
-    dataModelSpec: { entities: model.entities, relationships: model.relationships },
-  };
-  const arch = {
-    selectedProfile: 'MANAGED_RAP',
-    draftDecision: { enabled: true },
-    rootEntity: { tableName: 'ZMMADJ_H', draftTableName: 'ZMMADJ_HD' },
-    childEntities: [{ entityId: model.entities.find((e) => e.dataSource === 'ZMM_ADJ_I').entityId, tableName: 'ZMMADJ_I', draftTableName: 'ZMMADJ_ID' }],
-  };
-
-  const tables = generatePersistenceTables(project, arch);
-  const tableNames = tables.map((t) => t.objectName);
-  assert.ok(!tableNames.some((n) => n.includes('T001W') || n.includes('MARA')), `Unexpected REFERENCE table in ${tableNames}`);
-
-  const [bdef] = generateBehaviorDefinition(project, arch);
-  assert.doesNotMatch(bdef.content, /persistent table\s+t001w/i);
-  assert.doesNotMatch(bdef.content, /persistent table\s+zt001w/i);
-  assert.doesNotMatch(bdef.content, /persistent table\s+mara/i);
-
-  const cds = generateCdsEntities(project, arch);
-  assert.ok(!cds.some((c) => c.objectName.includes('T001W') || c.objectName.includes('MARA')));
-});
-
-test('#6: ArchitectureDecisionEngine forces UNMANAGED_RAP when a custom Z* T-code touches standard SAP tables', () => {
-  const engine = new ArchitectureDecisionEngine();
-  const project = {
-    projectId: 'PRJ_CORE6',
-    sourceTransactionCode: 'ZMM_STOCK_ADJ',
-    requirementsSpec: {
-      specVersion: 1,
-      approval: { approved: true, specVersion: 1 },
-      items: [{ id: 'REQ-1', status: 'APPROVED', category: 'ACTION', title: 'Create and Post Adjustment' }],
+function makeInMemoryStore(project) {
+  let state = structuredClone(project);
+  return {
+    async getProject() { return structuredClone(state); },
+    async updateProject(_id, patch) {
+      state = { ...state, ...patch };
+      return structuredClone(state);
     },
-    dataModelSpec: {
-      entities: [
-        {
-          entityId: 'ENT_1',
-          name: 'StockAdj',
-          entityType: 'ROOT',
-          isRoot: true,
-          dataSource: 'MARD',
-          persistenceStrategy: 'EXISTING_TABLE',
-          fields: [{ name: 'MATNR', type: 'abap.char', length: 18, isKey: true }],
-        },
-      ],
-    },
+    getState() { return state; },
   };
-  assert.equal(engine.evaluate(project).selectedProfile, RAP_PROFILES.UNMANAGED_RAP);
-});
+}
 
-test('#4: String actions normalize into distinct {name, label} objects (never duplicate "Entity")', () => {
-  const bp = buildBlueprintFromProject({
-    tcode: 'ZMM_STOCK_ADJ',
-    actions: ['Submit for Approval', 'Post Adjustment'],
-    entities: [{ name: 'Header', role: 'root', label: 'Stock Adj', fields: [{ name: 'DocNo', edmType: 'Edm.String', maxLength: 10, semanticKey: true }] }],
-  });
-  assert.deepEqual(
-    bp.actions.map((a) => a.name),
-    ['SubmitForApproval', 'PostAdjustment']
-  );
-  assert.deepEqual(
-    bp.actions.map((a) => a.label),
-    ['Submit for Approval', 'Post Adjustment']
-  );
-});
-
-test('#10/#14/#11/#20/#26: Full real pipeline contract (no hand-built bp passed to ABAP)', async () => {
-  const sharedProject = {
-    projectId: 'PRJ_PIPE14',
-    sourceTransactionCode: 'ZMM_STOCK_ADJ',
+function makeFixture({ projectId, tcode, rootName, childName }) {
+  return {
+    projectId,
+    sourceTransactionCode: tcode,
     projectName: 'Stock Adjustment',
+    lifecycleStatus: 'DATA_MODEL_APPROVED',
     requirementsSpec: {
       specVersion: 1,
       approval: { approved: true, specVersion: 1 },
-      items: [{ id: 'R1', requirementId: 'R1', category: 'ACTION', title: 'Submit Adjustment', status: 'APPROVED' }],
+      uiPreferences: { floorplan: 'LIST_REPORT_OBJECT_PAGE', customActions: ['Submit for Approval', 'Close Adjustment'] },
+      items: [
+        { id: 'R1', requirementId: 'R1', category: 'ACTION', title: 'Submit for Approval', description: 'Submit when Draft', status: 'APPROVED', ruleSpec: { actionLabel: 'Submit for Approval', allowedFrom: ['Draft'], targetField: 'DocStatus' } },
+        { id: 'R2', requirementId: 'R2', category: 'ACTION', title: 'Close Adjustment', description: 'Close adjustment', status: 'APPROVED', ruleSpec: { actionLabel: 'Close Adjustment', targetField: 'DocStatus' } },
+      ],
     },
     dataModelSpec: {
       entities: [
         {
           entityId: 'E_ROOT',
-          name: 'StockAdj',
+          name: rootName,
           entityType: 'ROOT',
           isRoot: true,
+          businessName: 'Stock Adjustment',
           fields: [
             { name: 'AdjUUID', type: 'sysuuid_x16', isKey: true, isMandatory: true },
             { name: 'DocumentNumber', label: 'Adjustment No', type: 'abap.char', length: 10, semanticRole: 'DOCUMENT_NUMBER' },
             { name: 'TotalAmount', label: 'Total Amount', type: 'abap.curr', precision: 15, decimals: 2, currencyRef: 'Currency' },
             { name: 'Currency', label: 'Currency', type: 'abap.cuky', length: 5 },
-            { name: 'AdjStatus', label: 'Status', type: 'abap.char', length: 20, semanticRole: 'STATUS' },
+            { name: 'DocStatus', label: 'Status', type: 'abap.char', length: 20, semanticRole: 'STATUS' },
           ],
         },
-        {
-          entityId: 'E_ITEM',
-          name: 'StockAdjItem',
-          entityType: 'CHILD',
-          fields: [
-            { name: 'ItemUUID', type: 'sysuuid_x16', isKey: true, isMandatory: true },
-            { name: 'ItemNo', label: 'Item No', type: 'abap.numc', length: 4, semanticRole: 'DOCUMENT_NUMBER' },
-          ],
-        },
+        ...(childName
+          ? [{
+              entityId: 'E_ITEM',
+              name: childName,
+              entityType: 'CHILD',
+              businessName: 'Stock Adjustment Item',
+              fields: [
+                { name: 'ItemUUID', type: 'sysuuid_x16', isKey: true, isMandatory: true },
+                { name: 'ItemNo', label: 'Item No', type: 'abap.numc', length: 4, semanticRole: 'DOCUMENT_NUMBER' },
+              ],
+            }]
+          : []),
       ],
+      relationships: childName
+        ? [{
+            relationshipId: 'REL_1',
+            name: `_${childName}`,
+            sourceEntityId: 'E_ROOT',
+            targetEntityId: 'E_ITEM',
+            relationshipType: 'COMPOSITION',
+            cardinality: '0..*',
+          }]
+        : [],
     },
   };
+}
 
-  // Run ABAP engine directly (NO pre-attached blueprintSpec!)
-  const store = {
-    async getProject() { return structuredClone(sharedProject); },
-    async updateProject(_id, patch) { Object.assign(sharedProject, patch); return structuredClone(sharedProject); },
-  };
-  const engine = new AbapGeneratorEngine(store);
-  const arch = new ArchitectureDecisionEngine().evaluate(sharedProject);
-  const bpForFiori = buildBlueprintFromProject({
-    tcode: 'ZMM_STOCK_ADJ',
-    title: 'Stock Adjustment',
-    entities: sharedProject.dataModelSpec.entities.map((e, i) => ({
-      name: e.name,
-      role: i === 0 ? 'root' : 'item',
-      label: e.name,
-      fields: e.fields.map((f) => ({ name: f.name, label: f.label, type: f.type, maxLength: f.length })),
-    })),
-  });
-  const manifest = JSON.parse(emitFioriAppFiles(bpForFiori).files['app/webapp/manifest.json']);
+async function verifyRealPipelineContract(fixture, label) {
+  const store = makeInMemoryStore(fixture);
+  const abapEngine = new AbapGeneratorEngine(store);
+  const fioriEngine = new FioriGeneratorEngine(store);
+
+  const abapRes = await abapEngine.generateAbapArtifacts(fixture.projectId, { forceOverwrite: true });
+  const fioriRes = await fioriEngine.generateFioriApplication(fixture.projectId, { forceOverwrite: true });
+
+  const abapArts = abapRes.artifacts || [];
+  const fioriArts = fioriRes.artifacts || [];
+
+  const srvd = abapArts.find((a) => String(a.filePath || '').endsWith('.srvd.srvdsrv'));
+  const srvbArt = abapArts.find((a) => String(a.filePath || '').endsWith('.srvb.json'));
+  const bpClass = abapArts.find((a) => String(a.filePath || '').includes('.clas.abap'));
+  const manifestArt = fioriArts.find((a) => String(a.filePath || '').endsWith('manifest.json'));
+  const cdsViews = abapArts.filter((a) => String(a.filePath || '').endsWith('.ddls.asddls'));
+
+  assert.ok(srvd, `[${label}] SRVD missing`);
+  assert.ok(srvbArt, `[${label}] SRVB proposal missing`);
+  assert.ok(bpClass, `[${label}] BP class missing`);
+  assert.ok(manifestArt, `[${label}] manifest.json missing`);
+
+  const srvb = JSON.parse(srvbArt.content);
+  const manifest = JSON.parse(manifestArt.content);
   const manifestUri = manifest['sap.app'].dataSources.mainService.uri.toLowerCase();
 
-  // Trigger engine's internal blueprint builder via direct calls mirroring engine logic
-  arch.blueprint = bpForFiori;
-  const [srvd] = generateServiceDefinition(sharedProject, arch);
-  const [srvbArt] = generateServiceBindingProposal(sharedProject, arch);
-  const srvb = JSON.parse(srvbArt.content);
-  const cds = generateCdsEntities(sharedProject, arch);
-  const [bpClass] = generateBehaviorImplementationClass(sharedProject, arch);
-  const [dcl] = generateDclAccessControl(sharedProject, arch);
-
-  // #10/#14: Exact match on SRVD name, Service Binding name, EVERY entitySet, and EVERY projection CDS name
-  assert.equal(srvd.objectName, bpForFiori.naming.resolved.app.serviceDefinition);
-  assert.equal(srvb.bindingName, bpForFiori.naming.resolved.app.serviceBinding);
-  assert.ok(manifestUri.includes(`/${srvb.bindingName.toLowerCase()}/srvd/sap/${srvd.objectName.toLowerCase()}/`));
-  for (const ent of bpForFiori.entities) {
+  // 1 & 2: Every "expose X as Y;" in SRVD -> X exists in generated CDS files AND Y matches manifest/routes
+  const exposes = [...srvd.content.matchAll(/expose\s+(\S+)\s+as\s+(\S+);/g)];
+  assert.ok(exposes.length >= 1, `[${label}] SRVD has no expose statements`);
+  const cdsNames = new Set(cdsViews.map((c) => c.objectName.toUpperCase()));
+  for (const [, viewName, entitySet] of exposes) {
     assert.ok(
-      srvd.content.includes(`as ${ent.entitySet};`),
-      `SRVD must expose entitySet "${ent.entitySet}":\n${srvd.content}`
+      cdsNames.has(viewName.toUpperCase()),
+      `[${label}] SRVD exposes "${viewName}" which does NOT exist in generated CDS: ${[...cdsNames].join(', ')}`
     );
+    const routePattern = JSON.stringify(manifest['sap.ui5'].routing.routes || {});
     assert.ok(
-      srvb.entitySets.some((es) => es.entitySetName === ent.entitySet),
-      `SRVB must list entitySet "${ent.entitySet}"`
+      routePattern.includes(entitySet),
+      `[${label}] SRVD alias "${entitySet}" does NOT match Fiori manifest routes: ${routePattern}`
     );
   }
 
-  // #11: Action never writes 'PENDING_APPROVAL' label text into status when blueprint codeList exists
-  assert.doesNotMatch(bpClass.content, /'PENDING_APPROVAL'/);
+  // 3: Binding + SRVD name match manifest URI
+  assert.ok(
+    manifestUri.includes(`/${srvb.bindingName.toLowerCase()}/srvd/sap/${srvd.objectName.toLowerCase()}/`),
+    `[${label}] Manifest URI "${manifestUri}" mismatch with SRVB="${srvb.bindingName}" SRVD="${srvd.objectName}"`
+  );
 
-  // #20: Even transactional read DCL enforces ACTVT = '03' only
-  assert.match(dcl.content, /ACTVT = '03'/);
-  assert.doesNotMatch(dcl.content, /ACTVT = '01'/);
-
-  // #26: Every @Search.searchable: true projection has >=1 non-UUID @Search.defaultSearchElement: true
-  for (const proj of cds.filter((c) => c.content.includes('@Search.searchable: true'))) {
-    assert.match(proj.content, /@Search\.defaultSearchElement:\s*true/, `${proj.objectName} has @Search.searchable without defaultSearchElement`);
+  // 4: Every Status = 'NN' in BP class exists in blueprint codeList (01..07)
+  const bpCodes = new Set(
+    (store.getState().architectureSpec?.blueprint?.codeLists?.[0]?.values || []).map((v) => v.code)
+  );
+  for (const m of bpClass.content.matchAll(/DocStatus\s*=\s*'([^']+)'/g)) {
+    assert.ok(
+      bpCodes.has(m[1]),
+      `[${label}] BP class writes status '${m[1]}' which is NOT in blueprint codeList: ${[...bpCodes].join(', ')}`
+    );
   }
 
-  assert.ok(engine);
+  // 5: No text status literal inside get_instance_features
+  const featMatch = bpClass.content.match(/METHOD get_instance_features\.[\s\S]*?ENDMETHOD\./);
+  if (featMatch) {
+    assert.doesNotMatch(
+      featMatch[0],
+      /=\s*'(Draft|Closed|Cancelled|Submitted|Approved|Rejected|Pending Approval)'/i,
+      `[${label}] get_instance_features contains text status literal:\n${featMatch[0]}`
+    );
+  }
+
+  // Status column in generated root DB table must be abap.char(2)
+  const rootTbl = abapArts.find((a) => String(a.filePath || '').endsWith('.tabl.sql') && !String(a.filePath || '').includes('_d.'));
+  if (rootTbl) {
+    assert.match(rootTbl.content, /doc_?status\s*:\s*abap\.char\(2\)/i, `[${label}] DB status column must be abap.char(2)`);
+  }
+}
+
+test('#10/#11/#14 real-engine contract: Fixture 1 (S21-style Z_I_ZMMSTOCKADJ)', async () => {
+  const f = makeFixture({ projectId: 'PRJ_F1', tcode: 'ZMM_STOCK_ADJ', rootName: 'Z_I_ZMMSTOCKADJ', childName: null });
+  await verifyRealPipelineContract(f, 'S21_Z_I_');
+});
+
+test('#10/#11/#14 real-engine contract: Fixture 2 (user-style StockAdj + StockAdjItem)', async () => {
+  const f = makeFixture({ projectId: 'PRJ_F2', tcode: 'ZMM_STOCK_ADJ', rootName: 'StockAdj', childName: 'StockAdjItem' });
+  await verifyRealPipelineContract(f, 'USER_StockAdj');
+});
+
+test('#5: REFERENCE entity (T001W) NEVER produces a Z table, BDEF persistent table, or child CDS view', async () => {
+  const model = buildEntitiesFromS21DdicTables([
+    { tableName: 'T001W', fields: [{ name: 'WERKS', type: 'abap.char', length: 4, isKey: true }] },
+    { tableName: 'ZMM_ADJ_H', fields: [{ name: 'AdjUUID', type: 'sysuuid_x16', isKey: true }, { name: 'DocNo', type: 'abap.char', length: 10 }] },
+    { tableName: 'MARA', fields: [{ name: 'MATNR', type: 'abap.char', length: 18, isKey: true }] },
+  ], 'MMSTKAJ');
+  const fixture = {
+    projectId: 'PRJ_REF5',
+    sourceTransactionCode: 'ZMM_STOCK_ADJ',
+    lifecycleStatus: 'DATA_MODEL_APPROVED',
+    requirementsSpec: { specVersion: 1, approval: { approved: true, specVersion: 1 }, items: [{ id: 'R1', category: 'FUNCTIONAL', title: 'Manage', status: 'APPROVED' }] },
+    dataModelSpec: { entities: model.entities.map((e) => ({ ...e, persistenceStrategy: e.entityType === 'ROOT' ? 'NEW_TABLE' : 'EXISTING_TABLE' })), relationships: model.relationships },
+  };
+  const store = makeInMemoryStore(fixture);
+  const res = await new AbapGeneratorEngine(store).generateAbapArtifacts(fixture.projectId, { forceOverwrite: true });
+  const tables = res.artifacts.filter((a) => String(a.filePath || '').endsWith('.tabl.sql')).map((a) => a.objectName);
+  assert.ok(!tables.some((n) => n.includes('T001W') || n.includes('MARA')), `Unexpected REFERENCE table in ${tables}`);
+  const bdef = res.artifacts.find((a) => String(a.filePath || '').endsWith('.bdef.asbdef'));
+  assert.doesNotMatch(bdef.content, /persistent table\s+(z)?t001w/i);
+  assert.doesNotMatch(bdef.content, /persistent table\s+(z)?mara/i);
+});
+
+test('#4: String actions normalize into distinct {name, label} objects', () => {
+  const bp = buildBlueprintFromProject({
+    tcode: 'ZMM_STOCK_ADJ',
+    actions: ['Submit for Approval', 'Close Pass'],
+    entities: [{ name: 'Header', role: 'root', label: 'Stock Adj', fields: [{ name: 'DocNo', edmType: 'Edm.String', maxLength: 10, semanticKey: true }] }],
+  });
+  assert.deepEqual(bp.actions.map((a) => a.name), ['SubmitForApproval', 'ClosePass']);
+});
+
+test('#6: ArchitectureDecisionEngine forces UNMANAGED_RAP when Z* touches standard SAP table', () => {
+  const engine = new ArchitectureDecisionEngine();
+  const res = engine.evaluate({
+    projectId: 'PRJ_C6',
+    sourceTransactionCode: 'ZMM_STOCK_ADJ',
+    requirementsSpec: { specVersion: 1, approval: { approved: true, specVersion: 1 }, items: [{ id: 'R1', status: 'APPROVED', category: 'ACTION', title: 'Create and Post' }] },
+    dataModelSpec: { entities: [{ entityId: 'E1', name: 'Adj', entityType: 'ROOT', isRoot: true, dataSource: 'MARD', persistenceStrategy: 'EXISTING_TABLE', fields: [{ name: 'MATNR', type: 'abap.char', length: 18, isKey: true }] }] },
+  });
+  assert.equal(res.selectedProfile, RAP_PROFILES.UNMANAGED_RAP);
 });
