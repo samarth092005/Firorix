@@ -169,24 +169,71 @@ export function buildBlueprintFromProject(project = {}) {
       : [],
   };
 
-  // Build entities with safe table/CDS names and no duplicate admin fields (fixes B6, G3, G7)
+  // Task 1.1: Strict SAP naming budget helper (<= maxLen, unique, deterministic collision suffix)
+  const enforceSapNameBudget = (rawCandidate, { maxLen, usedSet, suffix = '', upper = false } = {}) => {
+    let base = String(rawCandidate || 'ZOBJ').replace(/[^A-Za-z0-9_]/g, '');
+    base = base.replace(/^([ZY])_+/, '$1');
+    if (upper) base = base.toUpperCase();
+    const sfx = upper ? suffix.toUpperCase() : suffix;
+    const bodyMax = Math.max(1, maxLen - sfx.length);
+    let candidate = `${base.slice(0, bodyMax)}${sfx}`;
+    let counter = 2;
+    while (usedSet.has(candidate.toUpperCase())) {
+      const tag = String(counter++);
+      candidate = `${base.slice(0, Math.max(1, bodyMax - tag.length))}${tag}${sfx}`;
+    }
+    usedSet.add(candidate.toUpperCase());
+    return candidate;
+  };
+
+  const stripRepeatedTcode = (pascalName, isRoot) => {
+    const cleanTcodeAlpha = tcode.replace(/[^A-Za-z0-9]/g, '').toLowerCase();
+    const cleanNoNs = cleanTcodeAlpha.replace(/^[zy]/, '');
+    const cleanObj = objCamel.toLowerCase();
+    let s = String(pascalName || '');
+    const sl = s.toLowerCase();
+    if (cleanTcodeAlpha.length >= 4 && sl.startsWith(cleanTcodeAlpha)) {
+      s = s.slice(cleanTcodeAlpha.length);
+    } else if (cleanNoNs.length >= 4 && sl.startsWith(cleanNoNs)) {
+      s = s.slice(cleanNoNs.length);
+    } else if (cleanObj.length >= 4 && sl.startsWith(cleanObj)) {
+      s = s.slice(cleanObj.length);
+    }
+    s = s.replace(/^_+/, '');
+    if (!s) return isRoot ? 'Header' : 'Item';
+    return s.charAt(0).toUpperCase() + s.slice(1);
+  };
+
+  // Build entities with safe table/CDS names and no duplicate admin fields (fixes B6, G3, G7, Task 1.1)
   const resolvedEntities = {};
   const entIndexByName = new Map();
+  const usedTables = new Set();
+  const usedCds = new Set();
+  const usedEntitySets = new Set();
+  const usedEntityNames = new Set();
   const entities = rawEntities.map((raw, idx) => {
     const isRoot = raw.role === 'root' || idx === 0;
-    const name = sanitizePascal(raw.name || (isRoot ? 'Header' : `Item${idx}`));
-    const entitySet = sanitizePascal(raw.entitySet || (isRoot ? objCamel : `${objCamel}${name}`));
+    const rawPascal = sanitizePascal(raw.name || (isRoot ? 'Header' : `Item${idx}`));
+    const shortName = stripRepeatedTcode(rawPascal, isRoot);
+    const name = enforceSapNameBudget(shortName, { maxLen: 24, usedSet: usedEntityNames });
+    const entitySetBase = raw.entitySet
+      ? sanitizePascal(raw.entitySet)
+      : (isRoot ? objCamel : `${objCamel}${name}`);
+    const entitySet = enforceSapNameBudget(entitySetBase, { maxLen: 30, usedSet: usedEntitySets });
     const suffix = String(raw.tableSuffix || (isRoot ? 'H' : String.fromCharCode(65 + Math.min(idx, 25)))).toUpperCase().slice(0, 2);
     const keyName = sanitizePascal(raw.keyField || (isRoot ? `${objCamel}UUID` : `${name}UUID`));
     entIndexByName.set(name, idx);
+    entIndexByName.set(rawPascal, idx);
 
+    const ifaceCds = enforceSapNameBudget(`${ns}I_${objCamel}${isRoot ? '' : name}`, { maxLen: 30, usedSet: usedCds });
+    const projCds = enforceSapNameBudget(`${ns}C_${objCamel}${isRoot ? '' : name}`, { maxLen: 30, usedSet: usedCds });
     resolvedEntities[name] = {
-      table: isAnalytical ? null : `${ns}${moduleCode}${objShort}_${suffix}`.toUpperCase().slice(0, 16),
-      draftTable: isAnalytical || !draftEnabled ? null : `${ns}${moduleCode}${objShort}_${suffix}_D`.toUpperCase().slice(0, 16),
-      interfaceCds: `${ns}I_${objCamel}${name}`.slice(0, 30),
-      projectionCds: `${ns}C_${objCamel}${name}`.slice(0, 30),
-      interfaceDcl: `${ns}I_${objCamel}${name}`.slice(0, 30),
-      projectionDcl: `${ns}C_${objCamel}${name}`.slice(0, 30),
+      table: isAnalytical ? null : enforceSapNameBudget(`${ns}${moduleCode}${objShort}`, { maxLen: 16, usedSet: usedTables, suffix: `_${suffix}`, upper: true }),
+      draftTable: isAnalytical || !draftEnabled ? null : enforceSapNameBudget(`${ns}${moduleCode}${objShort}`, { maxLen: 16, usedSet: usedTables, suffix: `_${suffix}_D`, upper: true }),
+      interfaceCds: ifaceCds,
+      projectionCds: projCds,
+      interfaceDcl: ifaceCds,
+      projectionDcl: projCds,
     };
 
     const fields = [

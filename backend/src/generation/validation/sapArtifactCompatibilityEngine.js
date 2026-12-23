@@ -32,11 +32,63 @@ export const SERVICE_BINDING_LIFECYCLE_STATES = Object.freeze({
   FAILED: 'FAILED'
 });
 
+export function resolveSystemReleaseFromContext(systemContext = {}, project = {}) {
+  const cvers = systemContext.cvers || project?.systemProfile?.cvers || project?.assessmentContext?.cvers || null;
+  const s4core =
+    systemContext.s4coreRelease ||
+    systemContext.softwareComponent ||
+    (cvers?.S4CORE ? `S4CORE ${cvers.S4CORE}` : null) ||
+    project?.systemProfile?.s4core ||
+    null;
+  const sapBasis =
+    systemContext.sapBasisRelease ||
+    (cvers?.SAP_BASIS ? String(cvers.SAP_BASIS) : null) ||
+    project?.systemProfile?.sapBasis ||
+    null;
+  const ui5Version =
+    systemContext.ui5Version ||
+    project?.systemProfile?.ui5Version ||
+    null;
+
+  if (!s4core && !sapBasis) {
+    return {
+      status: 'RELEASE_UNKNOWN',
+      targetRelease: 'RELEASE_UNKNOWN',
+      softwareComponent: null,
+      sapBasisRelease: null,
+      ui5Version,
+    };
+  }
+
+  const coreNum = String(s4core || '').match(/10(\d)/)?.[1];
+  const inferred =
+    systemContext.targetRelease ||
+    (coreNum === '8'
+      ? 'SAP S/4HANA 2023'
+      : coreNum === '7'
+      ? 'SAP S/4HANA 2022'
+      : coreNum === '6'
+      ? 'SAP S/4HANA 2021'
+      : coreNum === '5'
+      ? 'SAP S/4HANA 2020'
+      : coreNum === '4'
+      ? 'SAP S/4HANA 1909'
+      : `SAP S/4HANA (${s4core || `BASIS ${sapBasis}`})`);
+
+  return {
+    status: 'RELEASE_DETECTED',
+    targetRelease: inferred,
+    softwareComponent: s4core,
+    sapBasisRelease: sapBasis,
+    ui5Version,
+  };
+}
+
 export class SapArtifactCompatibilityEngine {
   constructor(options = {}) {
-    this.targetRelease = options.targetRelease || 'SAP S/4HANA 2023 Private Edition';
-    this.softwareComponent = options.softwareComponent || 'S4CORE 108';
-    this.sapBasisRelease = options.sapBasisRelease || '758';
+    this.targetRelease = options.targetRelease || null;
+    this.softwareComponent = options.softwareComponent || null;
+    this.sapBasisRelease = options.sapBasisRelease || null;
   }
 
   /**
@@ -52,7 +104,26 @@ export class SapArtifactCompatibilityEngine {
     const dataModelSpec = project?.dataModelSpec || {};
     const architectureSpec = project?.architectureSpec || {};
 
+    const resolvedRelease = resolveSystemReleaseFromContext(
+      {
+        targetRelease: systemContext.targetRelease || this.targetRelease,
+        softwareComponent: systemContext.softwareComponent || this.softwareComponent,
+        sapBasisRelease: systemContext.sapBasisRelease || this.sapBasisRelease,
+        cvers: systemContext.cvers,
+        ui5Version: systemContext.ui5Version,
+      },
+      project
+    );
     const findings = [];
+    if (resolvedRelease.status === 'RELEASE_UNKNOWN') {
+      findings.push({
+        ruleId: 'RELEASE_UNKNOWN',
+        code: 'RELEASE_UNKNOWN',
+        level: 'WARNING',
+        category: 'RELEASE_COMPATIBILITY',
+        message: 'Target SAP release could not be determined from CVERS (S4CORE/SAP_BASIS missing). Compatibility against a specific S/4HANA version is NOT assumed.',
+      });
+    }
     const entitySetNames = new Set();
     const cdsFieldNames = new Map(); // entityName -> Set of field names
     let srvdName = null;
@@ -339,10 +410,12 @@ export class SapArtifactCompatibilityEngine {
     return {
       rating,
       score,
-      targetRelease: this.targetRelease,
-      softwareComponent: this.softwareComponent,
+      releaseStatus: resolvedRelease.status,
+      targetRelease: resolvedRelease.targetRelease,
+      softwareComponent: resolvedRelease.softwareComponent,
+      sapBasisRelease: resolvedRelease.sapBasisRelease,
       summary: errors.length === 0
-        ? `Artifact package is compatible with ${this.targetRelease} (${warnings.length} non-blocking limitation(s)).`
+        ? `Artifact package evaluated against ${resolvedRelease.targetRelease} (${warnings.length} non-blocking limitation(s)).`
         : `Artifact package requires remediation (${errors.length} error(s), ${warnings.length} warning(s)).`,
       serviceBindingStatus: srvbLifecycleState,
       totalArtifactsInspected: artifacts.length,

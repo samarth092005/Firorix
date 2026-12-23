@@ -22,6 +22,7 @@ import { defaultSapArtifactCompatibilityEngine } from '../validation/sapArtifact
 import { buildTraceabilityMatrix, renderTraceabilityMarkdown } from './traceabilityEngine.js';
 import { renderFunctionalSpecMarkdown } from './functionalSpecGenerator.js';
 import { createZipArchive, readZipArchive } from './zipArchiver.js';
+import { buildAbapGitConfigXml, mapAbapArtifactToAbapGit } from './abapGitFormatter.js';
 import { ApplicationReleaseService, GENERATION_MANIFEST, assertConsistentGeneration } from '../runtime/applicationReleaseService.js';
 import { generateSbom, validateGeneratedDependencies, verifyLockfileIntegrity } from '../runtime/dependencyToolchain.js';
 
@@ -270,6 +271,10 @@ export class ExportManager {
     const entries = [];
     const artifactManifest = [];
 
+    // Ensure root .abapgit.xml exists for direct abapGit pull (Task 1.2)
+    if (!entries.some((e) => e.path === '.abapgit.xml')) {
+      entries.push({ path: '.abapgit.xml', content: Buffer.from(buildAbapGitConfigXml(), 'utf-8') });
+    }
     // 1. Group and sort ABAP & Fiori artifacts
     for (const art of rawArtifacts) {
       let exportPath;
@@ -281,15 +286,30 @@ export class ExportManager {
         continue;
       }
 
-      if (type === 'DDL_SOURCE' || fPath.includes('tables/')) {
-        exportPath = `abap/tables/${path.basename(fPath || `${objName}.tabl.sql`)}`;
-      } else if (type === 'CDS_INTERFACE_VIEW' || type === 'CDS_PROJECTION_VIEW' || type === 'CDS_CHILD_VIEW' || type === 'CDS_VIEW_ENTITY') {
-        exportPath = `abap/cds/${path.basename(fPath || `${objName}.ddls.asddls`)}`;
-      } else if (type === 'RAP_BEHAVIOR_DEFINITION') {
-        exportPath = `abap/behavior/${path.basename(fPath || `${objName}.bdef.asbdef`)}`;
-      } else if (type === 'RAP_BEHAVIOR_IMPLEMENTATION' || type === 'ABAP_BEHAVIOR_IMPLEMENTATION_CLASS' || type === 'RAP_BEHAVIOR_POOL') {
-        exportPath = `abap/behavior_classes/${path.basename(fPath || `${objName}.clas.abap`)}`;
-      } else if (type === 'RAP_SERVICE_DEFINITION' || type === 'RAP_SERVICE_BINDING_PROPOSAL' || fPath.includes('.srvb.')) {
+      // Task 1.2: Emit real abapGit flat src/ layout + metadata XML for ABAP objects
+      const gitMapped = mapAbapArtifactToAbapGit({
+        artifactType: type,
+        objectName: objName,
+        filePath: fPath,
+        content: art.content || '',
+      });
+      if (gitMapped) {
+        const srcBuf = Buffer.from(gitMapped.sourceContent ?? (art.content || ''), 'utf-8');
+        entries.push({ path: gitMapped.sourcePath, content: srcBuf });
+        artifactManifest.push({ artifactId: art.artifactId || objName, objectName: objName, artifactType: type, exportPath: gitMapped.sourcePath, sizeBytes: srcBuf.length, sha256: this._sha256(srcBuf) });
+        if (gitMapped.xmlPath && gitMapped.xmlContent) {
+          const xmlBuf = Buffer.from(gitMapped.xmlContent, 'utf-8');
+          entries.push({ path: gitMapped.xmlPath, content: xmlBuf });
+          artifactManifest.push({ artifactId: `${art.artifactId || objName}-xml`, objectName: objName, artifactType: 'ABAPGIT_METADATA_XML', exportPath: gitMapped.xmlPath, sizeBytes: xmlBuf.length, sha256: this._sha256(xmlBuf) });
+        }
+        if (gitMapped.extraDocPath) {
+          const docBuf = Buffer.from(gitMapped.extraDocContent || '', 'utf-8');
+          entries.push({ path: gitMapped.extraDocPath, content: docBuf });
+        }
+        continue;
+      }
+
+      if (type === 'RAP_SERVICE_BINDING_PROPOSAL' || fPath.includes('.srvb.')) {
         exportPath = `abap/services/${path.basename(fPath || `${objName}.srvd.srvdsrv`)}`;
       } else if (fPath.endsWith('.nrob.xml') || fPath.endsWith('.enqu.xml') || fPath.endsWith('.devc.xml')) {
         exportPath = `abap/objects/${path.basename(fPath || objName)}`;
