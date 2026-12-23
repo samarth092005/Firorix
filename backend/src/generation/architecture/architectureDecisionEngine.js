@@ -118,7 +118,15 @@ export class ArchitectureDecisionEngine {
       const s21Tables = (project.assessmentContext?.s21Extraction?.tables || project.s21Extraction?.tables || [])
         .map((t) => String(typeof t === 'string' ? t : t?.tableName || t?.name || '').toUpperCase().trim())
         .filter(Boolean);
-      const allReferenced = [...new Set([...entityTables, ...s21Tables])];
+      // Wave 2 wiring: also inspect abapCodeAnalyzer tableAccess (SELECT vs INSERT/UPDATE/MODIFY/DELETE)
+      const writtenStandardTables = (
+        project.assessmentContext?.s21Extraction?.analysis?.tableAccess ||
+        project.s21Extraction?.analysis?.tableAccess ||
+        []
+      )
+        .filter((ta) => Number(ta?.writes || 0) > 0 && /^[A-X]/i.test(String(ta?.table || '')))
+        .map((ta) => String(ta.table).toUpperCase().trim());
+      const allReferenced = [...new Set([...entityTables, ...s21Tables, ...writtenStandardTables])];
       return allReferenced.some((tbl) => /^[A-X]/i.test(tbl));
     })();
     const usesOnlyExistingSapTables =

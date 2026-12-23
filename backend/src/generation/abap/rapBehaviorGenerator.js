@@ -275,9 +275,9 @@ export function generateBehaviorDefinition(project, architecture) {
 
   bdef += `}\n\n`;
 
-  // 2. Child Entity Behavior Definitions (exclude REFERENCE check/master entities — #5)
+  // 2. Child Entity Behavior Definitions (exclude REFERENCE check/master entities — #5, and secondary independent ROOT BOs — Task 3.2)
   const childEntities = entities.filter(
-    (e) => e.entityId !== rootEntity.entityId && e.entityType !== 'REFERENCE'
+    (e) => e.entityId !== rootEntity.entityId && e.entityType !== 'REFERENCE' && e.entityType !== 'ROOT' && !e.isRoot
   );
   for (const child of childEntities) {
     const childNames = architecture.childEntities?.find((c) => c.entityId === child.entityId);
@@ -297,7 +297,16 @@ export function generateBehaviorDefinition(project, architecture) {
     bdef += `etag master LocalLastChangedAt\n`;
     bdef += `{\n`;
     bdef += `  update;\n`;
-    bdef += `  delete;\n\n`;
+    bdef += `  delete;\n`;
+    // Task 3.2: Emit composition create association for grandchild nodes (e.g. Item -> ScheduleLine)
+    const childOutgoingComps = relationships.filter(
+      (r) => r.sourceEntityId === child.entityId && r.relationshipType === 'COMPOSITION'
+    );
+    for (const gComp of childOutgoingComps) {
+      const gName = gComp.name?.startsWith('_') ? gComp.name : `_${gComp.name || 'SubItem'}`;
+      bdef += `  association ${gName} { create;${draftEnabled ? ' with draft;' : ''} }\n`;
+    }
+    bdef += `\n`;
 
     const childKey = (child.fields || []).find((f) => f.isKey);
     if (childKey) {

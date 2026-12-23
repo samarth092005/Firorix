@@ -133,6 +133,42 @@ export function buildClasXml(name, description = '') {
   ].join('\n');
 }
 
+/**
+ * Task 3.4: Generates official abapGit T100 Message Class XML (.msag.xml).
+ */
+export function buildMsagXml(msgClassName, description = '', messages = []) {
+  const name = String(msgClassName || 'ZFIORIFY_MSG').toUpperCase().slice(0, 20);
+  const t100Rows = (messages.length ? messages : [{ number: '001', text: 'Operation completed successfully.' }])
+    .map((m) => [
+      '    <T100>',
+      '     <SPRSL>E</SPRSL>',
+      `     <ARBGB>${xmlEsc(name)}</ARBGB>`,
+      `     <MSGNR>${xmlEsc(String(m.number || '001').padStart(3, '0'))}</MSGNR>`,
+      `     <TEXT>${xmlEsc(String(m.text || '').slice(0, 73))}</TEXT>`,
+      '    </T100>',
+    ].join('\n'))
+    .join('\n');
+
+  return [
+    '<?xml version="1.0" encoding="utf-8"?>',
+    '<abapGit version="v1.0.0" serializer="LCL_OBJECT_MSAG" serializer_version="v1.0.0">',
+    ' <asx:abap xmlns:asx="http://www.sap.com/abapxml" version="1.0">',
+    '  <asx:values>',
+    '   <T100A>',
+    `    <ARBGB>${xmlEsc(name)}</ARBGB>`,
+    '    <MASTERLANG>E</MASTERLANG>',
+    `    <STEXT>${xmlEsc(description || name)}</STEXT>`,
+    '   </T100A>',
+    '   <T100>',
+    t100Rows,
+    '   </T100>',
+    '  </asx:values>',
+    ' </asx:abap>',
+    '</abapGit>',
+    '',
+  ].join('\n');
+}
+
 export function buildSrvdXml(name, description = '') {
   return [
     '<?xml version="1.0" encoding="utf-8"?>',

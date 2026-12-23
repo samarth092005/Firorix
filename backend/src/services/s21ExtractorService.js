@@ -11,6 +11,11 @@
 
 import { defaultSapAdtReadAdapter, extractReferencedTables } from '../adapters/sapAdtReadAdapter.js';
 import { analyzeAbapSources, toRequirementItemsFromAbapAnalysis } from './abapCodeAnalyzer.js';
+import {
+  classifyTcodeType,
+  buildDdicMetadataEnrichment,
+  extractScreenAndGuiSummary
+} from './tcodeAndDdicClassifier.js';
 
 const TCODE_REGEX = /^[A-Z0-9_\/\-]{1,20}$/;
 
@@ -144,15 +149,58 @@ export class S21ExtractorService {
       : null;
     const requirementCandidates = analysis ? toRequirementItemsFromAbapAnalysis(analysis) : [];
 
+    // Wave 2 live wiring: T-code type (TSTCP), DDIC enrichment (DD04T/DD07/DD08), screen/GUI/T100 summary
+    const tcodeClassification = classifyTcodeType({
+      tcode: cleanTcode,
+      program: transaction?.program || program?.name || '',
+      packageName: transaction?.packageName || transaction?.devclass || '',
+      startScreen: transaction?.startScreen || '',
+      tstcpParams: transaction?.tstcpParams || options.tstcpParams || ''
+    });
+    const ddicEnrichment = buildDdicMetadataEnrichment({
+      dd04tRows: options.dd04tRows || [],
+      dd07Rows: options.dd07Rows || [],
+      dd08Rows: options.dd08Rows || []
+    });
+    const screenSummary = extractScreenAndGuiSummary({
+      dynproFields: options.dynproFields || [],
+      guiButtons: options.guiButtons || [],
+      textPool: options.textPool || [],
+      t100Messages: options.t100Messages || []
+    });
+
+    const includesTotal = Array.isArray(program?.includeList) ? program.includeList.length : (program?.includes?.length || 0);
+    const includesRead = program?.includes?.length || 0;
+    const dynamicCalls = (analysis?.rules || []).filter((r) => /DYNAMIC/i.test(r.kind || r.description || '')).length;
+    const screensRead = screenSummary.screenFields.length > 0 ? new Set(screenSummary.screenFields.map((f) => f.screen || '0100')).size : 0;
+    const guiStatusRead = screenSummary.actions.length > 0 ? 1 : 0;
+    const coverage = {
+      includesRead,
+      includesTotal,
+      includesTruncated: includesRead < includesTotal,
+      tablesRead: tables.length,
+      tablesTotal: tableCandidates.size,
+      tablesTruncated: tables.length < tableCandidates.size,
+      screensRead,
+      guiStatusRead,
+      t100Read: Object.keys(screenSummary.messages).length,
+      unresolvedDynamicCalls: dynamicCalls,
+      summaryText: `read ${includesRead} of ${includesTotal} includes, ${tables.length} of ${tableCandidates.size} tables, ${screensRead} screens, ${guiStatusRead} GUI status, ${dynamicCalls} unresolved dynamic calls`
+    };
+
     return {
       success: true,
       tcode: cleanTcode,
       status: 'FOUND',
       provenance: 'LIVE_SAP_S21_ADT_READ',
       transaction,
+      tcodeClassification,
       program,
       referencedTableNames: [...tableCandidates],
       tables,
+      ddicEnrichment,
+      screenSummary,
+      coverage,
       analysis,
       requirementCandidates,
       warnings

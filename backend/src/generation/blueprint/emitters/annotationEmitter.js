@@ -38,7 +38,11 @@ export function emitAnnotationXml(bp) {
   // Field-level UI.* & Common.* annotations
   for (const ent of bp.entities) {
     const t = T(ent.entitySet);
-    const semKeys = ent.fields.filter((f) => f.semanticKey).map((f) => f.name);
+    const explicitSemKeys = ent.fields.filter((f) => f.semanticKey).map((f) => f.name);
+    const fallbackSemKey = explicitSemKeys.length === 0
+      ? ent.fields.find((f) => !f.key && !f.hidden && !/uuid$/i.test(f.name) && f.edmType === 'Edm.String')?.name
+      : null;
+    const semKeys = explicitSemKeys.length ? explicitSemKeys : (fallbackSemKey ? [fallbackSemKey] : []);
     if (semKeys.length) {
       lines.push(`      <Annotations Target="${t}"><Annotation Term="Common.SemanticKey"><Collection>${semKeys.map((k) => `<PropertyPath>${k}</PropertyPath>`).join('')}</Collection></Annotation></Annotations>`);
     }
@@ -60,10 +64,19 @@ export function emitAnnotationXml(bp) {
     }
   }
 
-  // Value Helps (Dialog + FixedValues + Dependent In + Out + Optional Validation)
+  // Value Helps (Dialog + FixedValues + Dependent In + Out + Optional Validation) — Task 3.3 sanitized entity lookup
+  const sanitizeEntKey = (s) => String(s || '').replace(/^Z_?[IC]_/i, '').replace(/[^A-Za-z0-9]/g, '').toLowerCase();
+  const rootEntFallback = bp.entities.find((e) => e.role === 'root') || bp.entities[0] || null;
   for (const vh of bp.valueHelps || []) {
-    for (const u of vh.usedBy || []) {
-      const ent = entByName.get(u.entity);
+    const usages = Array.isArray(vh.usedBy) && vh.usedBy.length > 0
+      ? vh.usedBy
+      : (rootEntFallback ? [{ entity: rootEntFallback.name, field: vh.keyField }] : []);
+    for (const u of usages) {
+      const targetKey = sanitizeEntKey(u.entity);
+      const ent =
+        entByName.get(u.entity) ||
+        bp.entities.find((e) => sanitizeEntKey(e.name) === targetKey || sanitizeEntKey(e.entitySet) === targetKey) ||
+        rootEntFallback;
       if (!ent) continue;
       const params = [
         `<Record Type="Common.ValueListParameterInOut"><PropertyValue Property="LocalDataProperty" PropertyPath="${u.field}"/><PropertyValue Property="ValueListProperty" String="${vh.keyField}"/></Record>`,
