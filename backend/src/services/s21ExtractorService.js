@@ -34,9 +34,10 @@ export class S21ExtractorService {
       };
     }
 
-    const maxIncludes = Number.isInteger(options.maxIncludes) ? options.maxIncludes : 15;
-    const maxTables = Number.isInteger(options.maxTables) ? options.maxTables : 10;
-    const customOnly = typeof options.customOnly === 'boolean' ? options.customOnly : /^[ZY]/.test(cleanTcode);
+    // Task 2.2: Collect standard tables too (customOnly default false) and raise include/table caps with explicit coverage
+    const maxIncludes = Number.isInteger(options.maxIncludes) ? options.maxIncludes : 100;
+    const maxTables = Number.isInteger(options.maxTables) ? options.maxTables : 50;
+    const customOnly = typeof options.customOnly === 'boolean' ? options.customOnly : false;
     const warnings = [];
 
     // Step 1: Transaction metadata via ADT quickSearch + TRAN XML
